@@ -110,13 +110,15 @@ export interface StoredImageAsset {
 
 export interface BatchEvaluationItem {
   batchItemId: string;
-  pages: string; // e.g. "1-2" or "3" (photo index/range)
+  pages: string; // e.g. "1-2" or "3" (photo index/range or Word filename label)
   detectedName: string;
   matchedStudentId: string | null; // null => "Alumno no identificado - Asignar manualmente"
   matchConfidence: 'high' | 'medium' | 'unmatched';
   isContinuation?: boolean;
   actualModelUsed?: string;
   studentImages?: StoredImageAsset[];
+  sourceDocxFileName?: string;
+  extractedText?: string;
   selected: boolean;
   saved: boolean;
   draft: AiEvaluationDraft;
@@ -178,9 +180,11 @@ export interface EvaluationRecord {
   localReferenceImageCount?: number;
   localStudentImageCount?: number;
   driveImageUrls?: string[]; // Optional lightweight Google Drive links synced to Firestore
-  inputMode?: 'text' | 'image' | 'photo_batch' | 'pdf_batch';
+  inputMode?: 'text' | 'image' | 'docx' | 'photo_batch' | 'docx_batch' | 'pdf_batch';
   photoNumbers?: string;
   transcription?: string;
+  extractedText?: string; // Plain text extracted from a digital Word (.docx) submission (synced to Firestore & IndexedDB)
+  sourceDocxFileName?: string; // Original Word filename when submitted as .docx
   overallScore: number; // Over 10 (1 decimal)
   criteriaScores: Record<string, number>; // criterionId -> level (1..4)
   criteriaResults?: EvaluatedCriterionResult[];

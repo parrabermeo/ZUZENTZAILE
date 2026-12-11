@@ -699,6 +699,8 @@ export interface EvaluateStudentWorkParams {
   pendingCourse?: 'LH4' | 'LH5' | null;
   studentText?: string;
   images?: UploadedImageInput[];
+  isDigitalDocx?: boolean;
+  sourceFileName?: string;
 }
 
 const REFERENCE_TRUTH_DIRECTIVE =
@@ -708,7 +710,9 @@ export async function evaluateStudentWorkWithAI(
   params: EvaluateStudentWorkParams
 ): Promise<AiEvaluationDraft> {
   const ai = createGeminiClient(params.userApiKey);
-  const hasImages = Boolean(params.images && params.images.length > 0);
+  const isDigitalDocx = Boolean(params.isDigitalDocx);
+  // Never send image inlineData when the student work comes from a digital Word (.docx) file
+  const hasImages = !isDigitalDocx && Boolean(params.images && params.images.length > 0);
   const hasReferenceImages = Boolean(params.referenceImages && params.referenceImages.length > 0);
   const hasReferenceText = Boolean(params.exerciseContext?.trim());
   const langName =
@@ -767,11 +771,19 @@ Además de corregir la prueba actual de 6º de Primaria según el Decreto 77/202
 - "justificacion": explicación breve y clara (2-3 frases en ${langName}) justificando el motivo según los criterios mínimos de ${pendingGradeLabel} (comprensión básica, estructura, ortografía/gramática mínima de ese curso).`
       : '';
 
-  const inputInstruction = hasImages
-    ? `TRABAJO DEL ALUMNO: Se adjuntan ${params.images!.length} imagen(es) del cuaderno manuscrito del alumno (después de las imágenes de la prueba de referencia, si las hubiera).
+  const inputInstruction = isDigitalDocx
+    ? `TRABAJO DEL ALUMNO (DOCUMENTO DIGITAL DE WORD .docx${params.sourceFileName ? ` — archivo: "${params.sourceFileName}"` : ''}):
+El siguiente texto proviene directamente de un documento digital de Word (.docx) entregado por el alumno (NO es un escaneo ni escritura manuscrita, por lo que NO hay errores de OCR).
+Evalúa con TOTAL PRECISIÓN la ortografía, tildes/acentuación, puntuación, gramática, coherencia, cohesión y todos los criterios de la rúbrica sobre este texto digital exacto:
+"""
+${params.studentText?.trim() || ''}
+"""
+Devuelve este texto exactamente tal cual (sin corregir sus errores) en el campo "transcripcion".`
+    : hasImages
+      ? `TRABAJO DEL ALUMNO: Se adjuntan ${params.images!.length} imagen(es) del cuaderno manuscrito del alumno (después de las imágenes de la prueba de referencia, si las hubiera).
 1. Primero, transcribe fielmente el texto manuscrito del alumno en el campo "transcripcion" (respetando la ortografía y errores reales del alumno sin corregirlos en la transcripción, para que el docente pueda revisar lo que escribió exactamente).
 2. Si también se ha escrito texto auxiliar, tenlo en cuenta: ${params.studentText?.trim() ? `\n"""\n${params.studentText.trim()}\n"""` : '(sin texto adicional)'}`
-    : `TRABAJO DEL ALUMNO (texto introducido):\n"""\n${params.studentText?.trim() || ''}\n"""\nDevuelve este texto en el campo "transcripcion".`;
+      : `TRABAJO DEL ALUMNO (texto introducido):\n"""\n${params.studentText?.trim() || ''}\n"""\nDevuelve este texto en el campo "transcripcion".`;
 
   const promptText = `Eres un docente especialista de 6º de Educación Primaria (LH6, 11-12 años) en Euskadi, experto en evaluación competencial según el Decreto 77/2023.
 
@@ -899,7 +911,10 @@ INSTRUCCIONES DE EVALUACIÓN:
   );
 
   return {
-    transcription: parsed.transcripcion?.trim() || params.studentText?.trim() || '',
+    transcription:
+      isDigitalDocx && params.studentText?.trim()
+        ? params.studentText.trim()
+        : parsed.transcripcion?.trim() || params.studentText?.trim() || '',
     criteria,
     finalScore: computedScore,
     strengths: (parsed.puntosFuertes || []).map((s) => s.trim()).filter(Boolean),
@@ -1368,6 +1383,343 @@ INSTRUCCIONES CRÍTICAS PARA ESTA FOTO (${photoLabel}):
         },
       };
     });
+}
+
+export interface EvaluateBatchDocxParams {
+  userApiKey: string;
+  itemNumber: number;
+  totalItems: number;
+  fileName: string;
+  extractedText: string;
+  preMatchedStudent?: Student | null;
+  preMatchConfidence?: 'high' | 'medium';
+  evalLanguage: Language;
+  skill: SkillMode;
+  typologyLabel?: string;
+  activityTitle: string;
+  exerciseContext?: string;
+  referenceImages?: UploadedImageInput[];
+  rubric: Rubric;
+  roster: Student[];
+  signal?: AbortSignal;
+  onAttemptStatus?: (info: { attempt: number; model: string; retryingAfterError?: string }) => void;
+}
+
+/**
+ * Evaluates a single digital Word (.docx) submission inside a classroom batch.
+ * NEVER sends image inlineData for the student's work — sends the extracted text
+ * directly inside the prompt using the same resilient Gemini cascade.
+ */
+export async function evaluateBatchDocxWithAI(
+  params: EvaluateBatchDocxParams
+): Promise<BatchEvaluationItem[]> {
+  const ai = createGeminiClient(params.userApiKey);
+  const langName =
+    params.evalLanguage === 'eu' ? 'Euskara (Batua, hezkuntza-erregistroa)' : 'Castellano';
+
+  const safeRoster = Array.isArray(params.roster) ? params.roster : [];
+  const safeRubricCriteria = Array.isArray(params.rubric?.criteria) ? params.rubric.criteria : [];
+  const hasReferenceImages = Boolean(params.referenceImages && params.referenceImages.length > 0);
+  const hasReferenceText = Boolean(params.exerciseContext?.trim());
+  const cleanExtractedText = params.extractedText.trim();
+
+  const rosterBlock = safeRoster
+    .map((s) => {
+      const pendingForSubject =
+        params.evalLanguage === 'eu'
+          ? s.pendingSubjects?.euskera ?? null
+          : s.pendingSubjects?.lengua ?? null;
+      return `- studentId: "${s.id}" | Código: ${s.code} | Nombre completo: "${s.fullName}"${
+        s.tags.length > 0 ? ` | Etiquetas: ${s.tags.join(', ')}` : ''
+      }${
+        pendingForSubject
+          ? ` | ASIGNATURA PENDIENTE DE CURSO ANTERIOR: ${
+              params.evalLanguage === 'eu' ? 'Euskera' : 'Lengua Castellana'
+            } ${pendingForSubject}`
+          : ''
+      }`;
+    })
+    .join('\n');
+
+  const hasAnyPendingInRoster = safeRoster.some((s) =>
+    params.evalLanguage === 'eu'
+      ? Boolean(s.pendingSubjects?.euskera)
+      : Boolean(s.pendingSubjects?.lengua)
+  );
+
+  const rubricBlock = safeRubricCriteria
+    .map(
+      (c) =>
+        `- criterionId: "${c.id}" | Código: ${c.code} | Nombre: "${c.name}" | Peso: ${c.weight} / 10 pt
+   * Nivel 1 (Hasiberria / Iniciado): ${c.levels[1]}
+   * Nivel 2 (Garapenean / En desarrollo): ${c.levels[2]}
+   * Nivel 3 (Aurreratua / Avanzado): ${c.levels[3]}
+   * Nivel 4 (Bikaina / Experto): ${c.levels[4]}`
+    )
+    .join('\n\n');
+
+  const subjectLabel = params.evalLanguage === 'eu' ? 'Euskara (Euskera)' : 'Lengua Castellana';
+
+  const linguisticFocus =
+    params.evalLanguage === 'eu'
+      ? `Al ser una prueba de EUSKERA (LH6, Decreto 77/2023), identifica en "correccionLinguistica" los errores más relevantes del euskera: ortografía (h, s/z/x, ts/tz/tx, puntuación), deklinabidea (ergatiboa -k), aditza (NOR / NOR-NORI / NOR-NORK / NOR-NORI-NORK), léxico y coherencia/cohesión.`
+      : `Al ser una prueba de LENGUA CASTELLANA (6º Primaria, Decreto 77/2023), identifica en "correccionLinguistica" los errores más relevantes del castellano: acentuación/tildes, ortografía (b/v, h, g/j, puntuación), concordancia verbal y nominal, conectores, léxico y adecuación.`;
+
+  const referenceDirectiveBlock =
+    hasReferenceText || hasReferenceImages
+      ? `\nFUENTE DE VERDAD DE LA PRUEBA:\n${REFERENCE_TRUTH_DIRECTIVE}\n${
+          hasReferenceImages
+            ? `Se adjuntan ${params.referenceImages!.length} imagen(es) de la prueba original / lectura / preguntas como referencia para verificar las respuestas del documento Word del alumno.`
+            : ''
+        }`
+      : '';
+
+  const contextSection = hasReferenceText
+    ? `\nTEXTO BASE / CONSIGNA / PREGUNTAS DE LA PRUEBA:\n"""\n${params.exerciseContext!.trim()}\n"""\n`
+    : '';
+
+  const itemLabel = String(params.itemNumber);
+  const preMatchHint = params.preMatchedStudent
+    ? `\nALUMNO IDENTIFICADO POR EL NOMBRE DEL ARCHIVO WORD ("${params.fileName}"):
+- studentId: "${params.preMatchedStudent.id}" | Nombre: "${params.preMatchedStudent.fullName}".
+Usa este alumno salvo que dentro del propio texto figure explícitamente otro alumno distinto de la lista oficial.`
+    : `\nNOMBRE DEL ARCHIVO WORD: "${params.fileName}". Intenta identificar al alumno de la LISTA OFICIAL usando el nombre del archivo o la cabecera dentro del texto; si no coincide con seguridad, devuelve "studentId": "" y "confianzaEmparejamiento": "unmatched".`;
+
+  const promptText = `Eres un docente especialista de 6º de Educación Primaria (LH6) en Euskadi (Decreto 77/2023) evaluando un documento digital de Word (.docx) entregado por un alumno.
+
+ELEMENTO ACTUAL: Documento Word ${itemLabel} de ${params.totalItems} archivos del lote ("${params.fileName}").
+IDIOMA OBLIGATORIO PARA TODA LA EVALUACIÓN (justificaciones, puntosFuertes, aspectosMejorar, explicaciones lingüísticas y feedbackAlumno): ${langName}.
+
+DATOS DE LA ACTIVIDAD:
+- Asignatura: ${subjectLabel}
+- Título: ${params.activityTitle || 'Actividad de aula LH6'}
+- Modalidad: ${params.skill === 'writing' ? `Expresión Escrita (Idazmena) - ${params.typologyLabel || ''}` : 'Comprensión Escrita (Irakurmenaren Ulermena)'}
+- Rúbrica activa: ${params.rubric.title}
+${referenceDirectiveBlock}${contextSection}${preMatchHint}
+
+LISTA OFICIAL DEL ALUMNADO DEL GRUPO (Módulo 1):
+${rosterBlock || '(Sin alumnos registrados en el grupo)'}
+
+RÚBRICA OFICIAL A APLICAR (escala 1-4, ponderada sobre 10):
+${rubricBlock}
+
+TEXTO DIGITAL EXTRAÍDO DEL DOCUMENTO WORD (.docx) DEL ALUMNO:
+(NOTA IMPORTANTE: Este texto proviene directamente de un documento digital de Word escrito por el alumno, NO de OCR manuscrito. Evalúa ortografía, puntuación, acentuación, gramática, coherencia y rúbrica con total precisión.)
+"""
+${cleanExtractedText}
+"""
+
+INSTRUCCIONES CRÍTICAS:
+1. Devuelve en "evaluacionesLote" exactamente 1 elemento correspondiente a este documento Word.
+2. Indica "paginas": "${itemLabel}".
+3. Pon OBLIGATORIAMENTE "continuacionAlumnoAnterior": false (cada archivo .docx es una entrega independiente).
+4. En "transcripcion", conserva el texto exacto del alumno sin corregir sus errores.
+5. Evalúa TODOS los ${safeRubricCriteria.length} criterios de la rúbrica usando su "criterionId" exacto (niveles 1 a 4, justificación breve de 1 frase) y calcula "notaFinal" sobre 10 (1 decimal).
+6. ${linguisticFocus}
+7. Redacta un "feedbackAlumno" breve (2-3 frases), cercano y motivador en ${langName}.${
+    hasAnyPendingInRoster
+      ? `\n8. VALORACIÓN DE ASIGNATURA PENDIENTE (LH4/LH5): Si el alumno emparejado tiene indicada una ASIGNATURA PENDIENTE DE CURSO ANTERIOR en la lista oficial, incluye OBLIGATORIAMENTE "valoracionPendiente" ({ "cursoPendiente": "LH4"|"LH5", "suficiente": true|false, "justificacion": "..." en ${langName} }) valorando explícitamente si el nivel demostrado en el ejercicio es suficiente para aprobar esa materia pendiente según sus criterios mínimos.\n9. Devuelve ÚNICAMENTE JSON válido con la clave "evaluacionesLote", sin markdown ni texto adicional.`
+      : `\n8. Devuelve ÚNICAMENTE JSON válido con la clave "evaluacionesLote", sin markdown ni texto adicional.`
+  }`;
+
+  const parts: Part[] = [{ text: promptText }];
+  // Only optional reference test images (Step 4) are attached; NEVER student image inlineData
+  if (hasReferenceImages) {
+    params.referenceImages!.forEach((refImg, idx) => {
+      parts.push({
+        text: `--- PRUEBA / LECTURA DE REFERENCIA (IMAGEN ${idx + 1} de ${params.referenceImages!.length}) ---`,
+      });
+      parts.push({
+        inlineData: {
+          mimeType: refImg.mimeType,
+          data: refImg.base64Data,
+        },
+      });
+    });
+  }
+
+  const { response, modelUsed } = await callGeminiWithResilience({
+    ai,
+    contents: [{ role: 'user', parts }],
+    responseSchema: BATCH_PDF_RESPONSE_SCHEMA,
+    maxOutputTokens: 8192,
+    temperature: 0.25,
+    timeoutMs: 150000,
+    label: `evaluateBatchDocx(${itemLabel})`,
+    signal: params.signal,
+    onAttemptStatus: params.onAttemptStatus,
+  });
+
+  const finishReason = response?.candidates?.[0]?.finishReason;
+  const rawText = response?.text ?? '';
+
+  let parsed: BatchPdfRawResponse | BatchPdfRawItem[];
+  try {
+    parsed = cleanAndParseJson<BatchPdfRawResponse | BatchPdfRawItem[]>(
+      rawText,
+      `evaluateBatchDocx(${itemLabel}):${modelUsed}`
+    );
+  } catch (err) {
+    const baseMsg = err instanceof Error ? err.message : String(err);
+    const reasonSuffix = finishReason ? ` [finishReason: ${finishReason}]` : '';
+    throw new Error(`${baseMsg}${reasonSuffix}`);
+  }
+
+  const rawList: BatchPdfRawItem[] = Array.isArray(parsed)
+    ? parsed
+    : Array.isArray(parsed?.evaluacionesLote)
+      ? parsed.evaluacionesLote
+      : [];
+
+  if (rawList.length === 0) {
+    return [];
+  }
+
+  const validRosterIds = new Set(safeRoster.map((s) => s.id));
+  const rawItem = rawList[0];
+  if (!rawItem || typeof rawItem !== 'object') return [];
+
+  const rawStudentId = typeof rawItem?.studentId === 'string' ? rawItem.studentId.trim() : '';
+  const detectedName =
+    (typeof rawItem?.nombreDetectado === 'string' ? rawItem.nombreDetectado.trim() : '') ||
+    params.preMatchedStudent?.fullName ||
+    params.fileName.replace(/\.docx$/i, '');
+
+  let matchedStudentId: string | null =
+    rawStudentId && validRosterIds.has(rawStudentId)
+      ? rawStudentId
+      : params.preMatchedStudent?.id || null;
+
+  if (!matchedStudentId && detectedName) {
+    const normDetected = normalizeNameForFallbackMatch(detectedName);
+    if (normDetected.length >= 3) {
+      const exactMatch = safeRoster.find(
+        (s) => normalizeNameForFallbackMatch(s?.fullName || '') === normDetected
+      );
+      if (exactMatch) {
+        matchedStudentId = exactMatch.id;
+      }
+    }
+  }
+
+  const rawConf =
+    typeof rawItem?.confianzaEmparejamiento === 'string'
+      ? rawItem.confianzaEmparejamiento.toLowerCase()
+      : '';
+  const matchConfidence: BatchEvaluationItem['matchConfidence'] = !matchedStudentId
+    ? 'unmatched'
+    : params.preMatchedStudent && matchedStudentId === params.preMatchedStudent.id
+      ? params.preMatchConfidence || 'high'
+      : rawConf === 'high' || rawConf === 'medium'
+        ? rawConf
+        : 'medium';
+
+  const rawCriterios = Array.isArray(rawItem?.criterios) ? rawItem.criterios : [];
+  const returnedById = new Map(
+    rawCriterios
+      .filter((c) => c && typeof c?.criterionId === 'string')
+      .map((c) => [c.criterionId, c])
+  );
+
+  const criteria: EvaluatedCriterionResult[] = safeRubricCriteria.map((rubCrit, idx) => {
+    const matched = returnedById.get(rubCrit.id) || rawCriterios[idx];
+    const rawLevel = typeof matched?.nivel === 'number' ? matched.nivel : 2;
+    const clampedLevel = Math.min(4, Math.max(1, Math.round(rawLevel))) as 1 | 2 | 3 | 4;
+    return {
+      criterionId: rubCrit.id,
+      code: rubCrit.code || `C${idx + 1}`,
+      name: rubCrit.name || `Criterio ${idx + 1}`,
+      weight: typeof rubCrit.weight === 'number' ? rubCrit.weight : 2,
+      level: clampedLevel,
+      justification:
+        typeof matched?.justificacion === 'string' ? matched.justificacion.trim() : '',
+    };
+  });
+
+  const computedScore = calculateWeightedScore(criteria);
+
+  const rawCorrections = Array.isArray(rawItem?.correccionLinguistica)
+    ? rawItem.correccionLinguistica
+    : [];
+  const linguisticCorrections: LinguisticCorrection[] = rawCorrections
+    .filter((item) => item && (item?.original?.trim() || item?.correccion?.trim()))
+    .map((item, idx) => {
+      const cat = typeof item?.tipo === 'string' ? item.tipo.toLowerCase() : '';
+      const category: LinguisticCorrection['category'] =
+        cat === 'orthography' ||
+        cat === 'grammar' ||
+        cat === 'punctuation' ||
+        cat === 'vocabulary'
+          ? cat
+          : 'grammar';
+      return {
+        id: `lc-docx-${Date.now()}-${params.itemNumber}-${idx}`,
+        original: typeof item?.original === 'string' ? item.original.trim() : '',
+        correction: typeof item?.correccion === 'string' ? item.correccion.trim() : '',
+        explanation: typeof item?.explicacion === 'string' ? item.explicacion.trim() : '',
+        category,
+      };
+    });
+
+  const strengths = Array.isArray(rawItem?.puntosFuertes)
+    ? rawItem.puntosFuertes
+        .filter((s): s is string => typeof s === 'string')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+
+  const improvements = Array.isArray(rawItem?.aspectosMejorar)
+    ? rawItem.aspectosMejorar
+        .filter((s): s is string => typeof s === 'string')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+
+  const uniqueBatchId =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? `batch-${crypto.randomUUID()}`
+      : `batch-docx-${Date.now()}-${params.itemNumber}-${Math.random().toString(36).slice(2, 8)}`;
+
+  const matchedStudentObj = matchedStudentId
+    ? safeRoster.find((s) => s.id === matchedStudentId)
+    : undefined;
+  const expectedPendingCourse = matchedStudentObj
+    ? params.evalLanguage === 'eu'
+      ? matchedStudentObj.pendingSubjects?.euskera ?? null
+      : matchedStudentObj.pendingSubjects?.lengua ?? null
+    : null;
+  const pendingSubjectAssessment = normalizePendingAssessment(
+    rawItem?.valoracionPendiente,
+    params.evalLanguage,
+    expectedPendingCourse
+  );
+
+  return [
+    {
+      batchItemId: uniqueBatchId,
+      pages: itemLabel,
+      detectedName,
+      matchedStudentId,
+      matchConfidence,
+      isContinuation: false,
+      actualModelUsed: modelUsed,
+      sourceDocxFileName: params.fileName,
+      extractedText: cleanExtractedText,
+      selected: Boolean(matchedStudentId),
+      saved: false,
+      draft: {
+        transcription: cleanExtractedText,
+        criteria,
+        finalScore: computedScore,
+        strengths,
+        improvements,
+        linguisticCorrections,
+        studentFeedback:
+          typeof rawItem?.feedbackAlumno === 'string' ? rawItem.feedbackAlumno.trim() : '',
+        ...(pendingSubjectAssessment ? { pendingSubjectAssessment } : {}),
+      },
+    },
+  ];
 }
 
 function normalizeNameForFallbackMatch(name: string): string {

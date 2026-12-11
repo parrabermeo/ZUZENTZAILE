@@ -49,11 +49,20 @@ import {
 } from '../utils/subjects';
 import {
   calculateWeightedScore,
+  evaluateBatchDocxWithAI,
   evaluateBatchPhotoWithAI,
   evaluateStudentWorkWithAI,
   resolveGeminiApiKey,
   type UploadedImageInput,
 } from '../services/geminiService';
+import {
+  STUDENT_UPLOAD_ACCEPT,
+  extractTextFromDocx,
+  isDocxFile,
+  isSupportedImageFile,
+  matchStudentByDocxFileName,
+  type ParsedDocxResult,
+} from '../services/docxParserService';
 import { TEXT_TYPOLOGIES, getBaseRubric } from '../data/defaultRubrics';
 import {
   optimizeImageForStorage,
@@ -98,6 +107,12 @@ interface ReferencePhotoItem extends UploadedImageInput {
   previewUrl: string;
   sizeKb: number;
   storageAsset: StoredImageAsset;
+}
+
+interface IndividualDocxState extends ParsedDocxResult {
+  id: string;
+  matchedStudentId?: string | null;
+  matchedStudentName?: string;
 }
 
 function getTodayIsoDate(): string {
@@ -256,6 +271,9 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
   );
   const [studentText, setStudentText] = useState<string>('');
   const [images, setImages] = useState<PreviewImage[]>([]);
+  const [individualDocx, setIndividualDocx] = useState<IndividualDocxState | null>(null);
+  const [docxPreviewOpen, setDocxPreviewOpen] = useState<boolean>(false);
+  const [parsingDocx, setParsingDocx] = useState<boolean>(false);
   const [reasoningLevel, setReasoningLevel] = useState<ReasoningEffort>('medium');
 
   // 4. Individual AI Evaluation State
@@ -378,6 +396,8 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
   const clearWorkForNextStudent = () => {
     images.forEach((img) => URL.revokeObjectURL(img.previewUrl));
     setImages([]);
+    setIndividualDocx(null);
+    setDocxPreviewOpen(false);
     setStudentText('');
     setDraft(null);
     setEvalError(null);
@@ -457,10 +477,47 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
 
   const handleImageFiles = async (fileList: FileList | File[] | null) => {
     if (!fileList || fileList.length === 0) return;
+    const incoming = Array.from(fileList);
+
+    // Check if a Word (.docx) document was selected/dropped in individual mode
+    const docxFile = incoming.find((f) => isDocxFile(f));
+    if (docxFile) {
+      setParsingDocx(true);
+      setEvalError(null);
+      try {
+        const parsed = await extractTextFromDocx(docxFile);
+        const match = matchStudentByDocxFileName(docxFile.name, groupStudents);
+        images.forEach((img) => URL.revokeObjectURL(img.previewUrl));
+        setImages([]);
+        setIndividualDocx({
+          ...parsed,
+          id: `docx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          matchedStudentId: match?.student.id || null,
+          matchedStudentName: match?.student.fullName,
+        });
+        setDocxPreviewOpen(false);
+        setInputMode('image');
+        setDraft(null);
+        setSavedForCurrentStudent(false);
+
+        if (match?.student) {
+          setSelectedStudentId(match.student.id);
+        }
+        onNotify(t.evaluate.docxLoadedToast(parsed.fileName, parsed.wordCount), 'success');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setEvalError(msg);
+        onNotify(msg, 'error');
+      } finally {
+        setParsingDocx(false);
+      }
+      return;
+    }
+
     const additions: PreviewImage[] = [];
 
-    for (const file of Array.from(fileList)) {
-      if (!file.type.startsWith('image/')) continue;
+    for (const file of incoming) {
+      if (!isSupportedImageFile(file)) continue;
       const opt = await optimizeJpegForGemini(file, { maxWidth: 1200, quality: 0.7 });
       const id = `img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       additions.push({
@@ -479,6 +536,8 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
     }
 
     if (additions.length > 0) {
+      setIndividualDocx(null);
+      setDocxPreviewOpen(false);
       setImages((prev) => [...prev, ...additions]);
       setInputMode('image');
       setEvalError(null);
@@ -560,7 +619,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
 
     const hasContent =
       (inputMode === 'text' && studentText.trim().length > 0) ||
-      (inputMode === 'image' && images.length > 0);
+      (inputMode === 'image' && (images.length > 0 || individualDocx !== null));
 
     if (!hasContent) {
       setEvalError(t.evaluate.needInputWarning);
@@ -595,6 +654,11 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
           ? selectedStudent.pendingSubjects?.euskera ?? null
           : selectedStudent.pendingSubjects?.lengua ?? null;
 
+      const isUsingDocx = inputMode === 'image' && individualDocx !== null;
+      const combinedDocxText = isUsingDocx
+        ? [individualDocx.extractedText, studentText.trim()].filter(Boolean).join('\n\n')
+        : studentText.trim();
+
       const result = await evaluateStudentWorkWithAI({
         userApiKey: settings.geminiApiKey,
         model: settings.geminiModel,
@@ -609,8 +673,10 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
         studentName: selectedStudent.fullName,
         studentTags: selectedStudent.tags,
         pendingCourse,
-        studentText: studentText.trim(),
-        images: inputMode === 'image' ? images : undefined,
+        studentText: combinedDocxText,
+        images: !isUsingDocx && inputMode === 'image' ? images : undefined,
+        isDigitalDocx: isUsingDocx,
+        sourceFileName: isUsingDocx ? individualDocx.fileName : undefined,
       });
 
       setDraft(result);
@@ -640,7 +706,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
     }));
 
     setDraft({
-      transcription: studentText.trim(),
+      transcription: individualDocx?.extractedText || studentText.trim(),
       criteria: baseCriteria,
       finalScore: calculateWeightedScore(baseCriteria),
       strengths: [''],
@@ -672,7 +738,8 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
         ? `eval-${crypto.randomUUID()}`
         : `eval-${Date.now()}`;
 
-    const record: EvaluationRecord = {
+      const isDocxSubmission = inputMode === 'image' && individualDocx !== null;
+      const record: EvaluationRecord = {
       id: recordId,
       studentId: selectedStudent.id,
       groupId: selectedGroupId,
@@ -691,11 +758,18 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
           ? referencePhotos.map((p) => p.storageAsset)
           : undefined,
       studentImages:
-        inputMode === 'image' && images.length > 0
+        !isDocxSubmission && inputMode === 'image' && images.length > 0
           ? images.map((img) => img.storageAsset)
           : undefined,
-      inputMode,
-      transcription: draft.transcription.trim(),
+      inputMode: isDocxSubmission ? 'docx' : inputMode,
+      transcription:
+        draft.transcription.trim() || (isDocxSubmission ? individualDocx.extractedText : ''),
+      ...(isDocxSubmission
+        ? {
+            extractedText: individualDocx.extractedText,
+            sourceDocxFileName: individualDocx.fileName,
+          }
+        : {}),
       overallScore: draft.finalScore,
       criteriaScores,
       criteriaResults: draft.criteria,
@@ -729,47 +803,76 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
     }
   };
 
-  // Batch Image Photos Handlers (all image/* -> canvas 1200px 0.70 -> 1 photo/req + resilience cascade)
-  const handleAddBatchPhotos = (incoming: FileList | File[]) => {
+  // Batch Files Handlers (Images -> canvas 1200px 0.70, Word .docx -> client mammoth extraction + filename auto-match)
+  const handleAddBatchPhotos = async (incoming: FileList | File[]) => {
     const fileArr = Array.from(incoming);
-    const validJpgs = fileArr.filter((f) => {
-      const lower = f.name.toLowerCase();
-      return (
-        f.type.startsWith('image/') ||
-        lower.endsWith('.jpg') ||
-        lower.endsWith('.jpeg') ||
-        lower.endsWith('.png') ||
-        lower.endsWith('.webp') ||
-        lower.endsWith('.heic')
-      );
-    });
+    const validFiles = fileArr.filter((f) => isSupportedImageFile(f) || isDocxFile(f));
 
-    if (validJpgs.length === 0) {
+    if (validFiles.length === 0) {
       setBatchError(t.evaluate.batchPhotos.onlyJpgError);
       return;
     }
 
-    // Sort newly dropped files naturally by filename (e.g. foto_1.jpg, foto_2.jpg, foto_10.jpg)
-    validJpgs.sort((a, b) =>
+    // Sort newly dropped files naturally by filename (e.g. foto_1.jpg, foto_2.jpg, Aimar_Bejarano.docx)
+    validFiles.sort((a, b) =>
       a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
     );
 
-    const newItems: BatchPhotoItem[] = validJpgs.map((file, idx) => ({
-      id: `bphoto-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-      file,
-      name: file.name,
-      sizeBytes: file.size,
-      previewUrl: URL.createObjectURL(file),
-    }));
+    const newItems: BatchPhotoItem[] = [];
+    const docxErrors: string[] = [];
 
-    setBatchError(null);
-    setBatchPhotos((prev) => [...prev, ...newItems]);
+    for (let idx = 0; idx < validFiles.length; idx++) {
+      const file = validFiles[idx];
+      const itemId = `bfile-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
+
+      if (isDocxFile(file)) {
+        try {
+          const parsed = await extractTextFromDocx(file);
+          const match = matchStudentByDocxFileName(file.name, groupStudents);
+          newItems.push({
+            id: itemId,
+            file,
+            name: file.name,
+            sizeBytes: file.size,
+            previewUrl: '',
+            kind: 'docx',
+            extractedText: parsed.extractedText,
+            wordCount: parsed.wordCount,
+            preMatchedStudentId: match?.student.id || null,
+            preMatchedStudentName: match?.student.fullName,
+          });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          docxErrors.push(t.evaluate.docxBatchReadError(file.name, msg));
+          onNotify(t.evaluate.docxBatchReadError(file.name, msg), 'error');
+        }
+      } else {
+        newItems.push({
+          id: itemId,
+          file,
+          name: file.name,
+          sizeBytes: file.size,
+          previewUrl: URL.createObjectURL(file),
+          kind: 'image',
+        });
+      }
+    }
+
+    if (docxErrors.length > 0) {
+      setBatchError(docxErrors.join(' · '));
+    } else {
+      setBatchError(null);
+    }
+
+    if (newItems.length > 0) {
+      setBatchPhotos((prev) => [...prev, ...newItems]);
+    }
   };
 
   const handleRemoveBatchPhoto = (photoId: string) => {
     setBatchPhotos((prev) => {
       const target = prev.find((p) => p.id === photoId);
-      if (target) URL.revokeObjectURL(target.previewUrl);
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
       return prev.filter((p) => p.id !== photoId);
     });
     optimizedCacheRef.current.delete(photoId);
@@ -790,7 +893,9 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
   const handleClearBatchPhotos = () => {
     batchAbortRef.current?.abort();
     batchAbortRef.current = null;
-    batchPhotos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
+    batchPhotos.forEach((p) => {
+      if (p.previewUrl) URL.revokeObjectURL(p.previewUrl);
+    });
     optimizedCacheRef.current.clear();
     setBatchPhotos([]);
     setBatchItems([]);
@@ -878,92 +983,159 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
       });
 
       try {
-        // Optimize JPEG via lightweight <canvas> (max width 1200px, quality 0.70) & cache for retries
-        let optimized = optimizedCacheRef.current.get(photo.id);
-        if (!optimized) {
-          optimized = await optimizeJpegForGemini(photo.file, {
+        if (photo.kind === 'docx') {
+          // Digital Word (.docx): send extracted text directly to Gemini (NEVER image inlineData)
+          const extractedText =
+            photo.extractedText || (await extractTextFromDocx(photo.file)).extractedText;
+          const filenameMatch = matchStudentByDocxFileName(photo.name, groupStudents);
+          const preMatchedStudent =
+            (photo.preMatchedStudentId
+              ? groupStudents.find((s) => s.id === photo.preMatchedStudentId)
+              : null) ||
+            filenameMatch?.student ||
+            null;
+
+          if (abortController.signal.aborted) {
+            onNotify(t.evaluate.batchPhotos.cancelledNotice, 'info');
+            break;
+          }
+
+          const docxResults = await evaluateBatchDocxWithAI({
+            userApiKey: settings.geminiApiKey,
+            itemNumber: photoNumber,
+            totalItems: totalPhotosCount,
+            fileName: photo.name,
+            extractedText,
+            preMatchedStudent,
+            preMatchConfidence: filenameMatch?.confidence,
+            evalLanguage: evalLang,
+            skill,
+            typologyLabel: typologyMeta ? typologyMeta.title[evalLang] : undefined,
+            activityTitle: effectiveTitle,
+            exerciseContext,
+            referenceImages: referencePhotos.length > 0 ? referencePhotos : undefined,
+            rubric: activeRubric,
+            roster: groupStudents,
+            signal: abortController.signal,
+            onAttemptStatus: ({ attempt, model }) => {
+              setBatchProgress((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      activeAttempt: attempt,
+                      activeModelName: model,
+                    }
+                  : prev
+              );
+            },
+          });
+
+          if (abortController.signal.aborted) {
+            onNotify(t.evaluate.batchPhotos.cancelledNotice, 'info');
+            break;
+          }
+
+          if (Array.isArray(docxResults) && docxResults.length > 0) {
+            detectedCount += docxResults.length;
+            recoveredCount += 1;
+            // Do not carry Word student into a following handwritten photo continuation
+            lastDetectedStudentName = undefined;
+            appendOrMergePhotoResults(docxResults, isSelectiveRetry);
+          } else {
+            recoveredCount += 1;
+          }
+
+          if (isSelectiveRetry) {
+            setFailedPhotos((prev) => prev.filter((fp) => fp.photoId !== photo.id));
+          }
+        } else {
+          // Optimize JPEG via lightweight <canvas> (max width 1200px, quality 0.70) & cache for retries
+          let optimized = optimizedCacheRef.current.get(photo.id);
+          if (!optimized) {
+            optimized = await optimizeJpegForGemini(photo.file, {
+              maxWidth: 1200,
+              quality: 0.7,
+            });
+            optimizedCacheRef.current.set(photo.id, optimized);
+          }
+
+          // Prepare compressed archival JPEG (1200px, quality 0.70) kept in local IndexedDB
+          const storageThumb = await optimizeImageForStorage(photo.file, {
             maxWidth: 1200,
             quality: 0.7,
           });
-          optimizedCacheRef.current.set(photo.id, optimized);
-        }
+          const studentThumbAsset: StoredImageAsset = {
+            id: `stimg-${photo.id}`,
+            name: photo.name,
+            dataUrl: storageThumb.dataUrl,
+            sizeKb: storageThumb.sizeKb,
+          };
 
-        // Prepare compressed archival JPEG (1200px, quality 0.70) safe for individual Firestore doc (< 1 MB)
-        const storageThumb = await optimizeImageForStorage(photo.file, {
-          maxWidth: 1200,
-          quality: 0.7,
-        });
-        const studentThumbAsset: StoredImageAsset = {
-          id: `stimg-${photo.id}`,
-          name: photo.name,
-          dataUrl: storageThumb.dataUrl,
-          sizeKb: storageThumb.sizeKb,
-        };
-
-        if (abortController.signal.aborted) {
-          onNotify(t.evaluate.batchPhotos.cancelledNotice, 'info');
-          break;
-        }
-
-        const photoResults = await evaluateBatchPhotoWithAI({
-          userApiKey: settings.geminiApiKey,
-          photoNumber,
-          totalPhotos: totalPhotosCount,
-          base64Data: optimized.base64Data,
-          mimeType: 'image/jpeg',
-          previousStudentHint: lastDetectedStudentName,
-          evalLanguage: evalLang,
-          skill,
-          typologyLabel: typologyMeta ? typologyMeta.title[evalLang] : undefined,
-          activityTitle: effectiveTitle,
-          exerciseContext,
-          referenceImages: referencePhotos.length > 0 ? referencePhotos : undefined,
-          rubric: activeRubric,
-          roster: groupStudents,
-          signal: abortController.signal,
-          onAttemptStatus: ({ attempt, model }) => {
-            setBatchProgress((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    activeAttempt: attempt,
-                    activeModelName: model,
-                  }
-                : prev
-            );
-          },
-        });
-
-        if (abortController.signal.aborted) {
-          onNotify(t.evaluate.batchPhotos.cancelledNotice, 'info');
-          break;
-        }
-
-        if (Array.isArray(photoResults) && photoResults.length > 0) {
-          const resultsWithThumb = photoResults.map((res) => ({
-            ...res,
-            studentImages: [studentThumbAsset],
-          }));
-          const nonContCount = resultsWithThumb.filter((r) => !r.isContinuation).length;
-          detectedCount += nonContCount;
-          recoveredCount += 1;
-
-          const lastItem = resultsWithThumb[resultsWithThumb.length - 1];
-          const matchedStu = lastItem.matchedStudentId
-            ? groupStudents.find((s) => s.id === lastItem.matchedStudentId)
-            : undefined;
-          if (!lastItem.isContinuation) {
-            lastDetectedStudentName =
-              matchedStu?.fullName || lastItem.detectedName || lastDetectedStudentName;
+          if (abortController.signal.aborted) {
+            onNotify(t.evaluate.batchPhotos.cancelledNotice, 'info');
+            break;
           }
 
-          appendOrMergePhotoResults(resultsWithThumb, isSelectiveRetry);
-        } else {
-          recoveredCount += 1;
-        }
+          const photoResults = await evaluateBatchPhotoWithAI({
+            userApiKey: settings.geminiApiKey,
+            photoNumber,
+            totalPhotos: totalPhotosCount,
+            base64Data: optimized.base64Data,
+            mimeType: 'image/jpeg',
+            previousStudentHint: lastDetectedStudentName,
+            evalLanguage: evalLang,
+            skill,
+            typologyLabel: typologyMeta ? typologyMeta.title[evalLang] : undefined,
+            activityTitle: effectiveTitle,
+            exerciseContext,
+            referenceImages: referencePhotos.length > 0 ? referencePhotos : undefined,
+            rubric: activeRubric,
+            roster: groupStudents,
+            signal: abortController.signal,
+            onAttemptStatus: ({ attempt, model }) => {
+              setBatchProgress((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      activeAttempt: attempt,
+                      activeModelName: model,
+                    }
+                  : prev
+              );
+            },
+          });
 
-        if (isSelectiveRetry) {
-          setFailedPhotos((prev) => prev.filter((fp) => fp.photoId !== photo.id));
+          if (abortController.signal.aborted) {
+            onNotify(t.evaluate.batchPhotos.cancelledNotice, 'info');
+            break;
+          }
+
+          if (Array.isArray(photoResults) && photoResults.length > 0) {
+            const resultsWithThumb = photoResults.map((res) => ({
+              ...res,
+              studentImages: [studentThumbAsset],
+            }));
+            const nonContCount = resultsWithThumb.filter((r) => !r.isContinuation).length;
+            detectedCount += nonContCount;
+            recoveredCount += 1;
+
+            const lastItem = resultsWithThumb[resultsWithThumb.length - 1];
+            const matchedStu = lastItem.matchedStudentId
+              ? groupStudents.find((s) => s.id === lastItem.matchedStudentId)
+              : undefined;
+            if (!lastItem.isContinuation) {
+              lastDetectedStudentName =
+                matchedStu?.fullName || lastItem.detectedName || lastDetectedStudentName;
+            }
+
+            appendOrMergePhotoResults(resultsWithThumb, isSelectiveRetry);
+          } else {
+            recoveredCount += 1;
+          }
+
+          if (isSelectiveRetry) {
+            setFailedPhotos((prev) => prev.filter((fp) => fp.photoId !== photo.id));
+          }
         }
       } catch (photoErr) {
         if (photoErr instanceof Error && photoErr.message === 'CANCELLED') {
@@ -1143,12 +1315,18 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
             ? referencePhotos.map((p) => p.storageAsset)
             : undefined,
         studentImages:
-          item.studentImages && item.studentImages.length > 0
+          !item.sourceDocxFileName && item.studentImages && item.studentImages.length > 0
             ? item.studentImages
             : undefined,
-        inputMode: 'photo_batch',
+        inputMode: item.sourceDocxFileName ? 'docx_batch' : 'photo_batch',
         photoNumbers: item.pages,
-        transcription: item.draft.transcription.trim(),
+        transcription: item.draft.transcription.trim() || item.extractedText || '',
+        ...(item.sourceDocxFileName
+          ? {
+              extractedText: item.extractedText || item.draft.transcription.trim(),
+              sourceDocxFileName: item.sourceDocxFileName,
+            }
+          : {}),
         overallScore: item.draft.finalScore,
         criteriaScores,
         criteriaResults: item.draft.criteria,
@@ -1189,7 +1367,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
       ? batchPhotos.length > 0
       : inputMode === 'text'
         ? studentText.trim().length > 0
-        : images.length > 0;
+        : images.length > 0 || individualDocx !== null;
   const step5Done =
     inputMode === 'photo_batch'
       ? batchItems.length > 0 && batchItems.every((i) => i.saved)
@@ -1849,9 +2027,9 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
               >
                 <Camera className="h-3 w-3" />
                 {t.evaluate.inputModePhoto}
-                {images.length > 0 && (
+                {(images.length > 0 || individualDocx) && (
                   <span className="rounded-full bg-indigo-600 px-1.5 text-[10px] text-white">
-                    {images.length}
+                    {individualDocx ? 'DOCX' : images.length}
                   </span>
                 )}
               </button>
@@ -1973,7 +2151,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                       <input
                         ref={fileInputRef}
                         type="file"
-                        accept="image/*"
+                        accept={STUDENT_UPLOAD_ACCEPT}
                         multiple
                         onChange={(e) => {
                           void handleImageFiles(e.target.files);
@@ -2003,7 +2181,11 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                         className="cursor-pointer rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/60 px-6 py-7 text-center transition hover:border-teal-500 hover:bg-teal-50/30"
                       >
                         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-teal-600 shadow-xs border border-slate-100 mb-3">
-                          <Camera className="h-6 w-6" />
+                          {parsingDocx ? (
+                            <Loader2 className="h-6 w-6 animate-spin text-blue-600" />
+                          ) : (
+                            <Camera className="h-6 w-6" />
+                          )}
                         </div>
                         <p className="text-sm font-bold text-slate-900">
                           {t.evaluate.photoDropTitle}
@@ -2039,6 +2221,76 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                         t={t}
                         compact
                       />
+
+                      {/* Uploaded Word (.docx) Document Card with Collapsible Extracted Text Preview */}
+                      {individualDocx && (
+                        <div className="panel-slide-down rounded-2xl border border-blue-200 bg-gradient-to-br from-blue-50/70 via-white to-indigo-50/40 p-4 shadow-2xs space-y-3">
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div className="flex items-start gap-3 min-w-0 flex-1">
+                              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-xs">
+                                <FileText className="h-5 w-5" />
+                              </div>
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="rounded-md bg-blue-100 px-2 py-0.5 font-mono text-[10px] font-extrabold text-blue-800">
+                                    WORD (.docx)
+                                  </span>
+                                  <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                                    {t.evaluate.wordCount(individualDocx.wordCount)}
+                                  </span>
+                                  {individualDocx.matchedStudentName && (
+                                    <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                                      ✓ {t.evaluate.docxAutoLinked(individualDocx.matchedStudentName)}
+                                    </span>
+                                  )}
+                                </div>
+                                <p
+                                  className="truncate text-sm font-extrabold text-slate-900"
+                                  title={individualDocx.fileName}
+                                >
+                                  {individualDocx.fileName}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setDocxPreviewOpen((v) => !v)}
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-white px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-50 transition"
+                              >
+                                <span>
+                                  {docxPreviewOpen
+                                    ? t.evaluate.docxHidePreview
+                                    : t.evaluate.docxShowPreview}
+                                </span>
+                                {docxPreviewOpen ? (
+                                  <ChevronUp className="h-3.5 w-3.5" />
+                                ) : (
+                                  <ChevronDown className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIndividualDocx(null);
+                                  setDocxPreviewOpen(false);
+                                }}
+                                aria-label="Remove Word document"
+                                className="rounded-xl border border-slate-200 bg-white p-1.5 text-slate-500 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 transition"
+                              >
+                                <X className="h-4 w-4" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {docxPreviewOpen && (
+                            <div className="panel-slide-down max-h-60 overflow-y-auto rounded-xl border border-blue-100 bg-white p-3.5 text-xs leading-relaxed text-slate-800 whitespace-pre-wrap">
+                              {individualDocx.extractedText}
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       {/* Image Thumbnails */}
                       {images.length > 0 && (

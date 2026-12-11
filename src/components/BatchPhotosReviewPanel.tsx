@@ -22,6 +22,8 @@ import {
   RefreshCw,
   Trash2,
   MailCheck,
+  FileText,
+  Eye,
 } from 'lucide-react';
 import type {
   AiEvaluationDraft,
@@ -33,6 +35,7 @@ import type {
 } from '../types';
 import type { Translations } from '../i18n/translations';
 import { DEFAULT_GEMINI_MODEL } from '../services/geminiService';
+import { STUDENT_UPLOAD_ACCEPT } from '../services/docxParserService';
 import { EvaluationEditorPanel } from './EvaluationEditorPanel';
 import { GoogleDriveLinkInput } from './GoogleDriveLinkInput';
 
@@ -42,6 +45,11 @@ export interface BatchPhotoItem {
   name: string;
   sizeBytes: number;
   previewUrl: string;
+  kind?: 'image' | 'docx';
+  extractedText?: string;
+  wordCount?: number;
+  preMatchedStudentId?: string | null;
+  preMatchedStudentName?: string;
 }
 
 export interface BatchPhotoProgressState {
@@ -122,6 +130,7 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>({});
   const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [previewDocxId, setPreviewDocxId] = useState<string | null>(null);
 
   const safeGroupStudents = Array.isArray(groupStudents) ? groupStudents : [];
   const safeBatchItems = Array.isArray(batchItems) ? batchItems : [];
@@ -212,7 +221,7 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
         <input
           ref={fileInputRef}
           type="file"
-          accept="image/*"
+          accept={STUDENT_UPLOAD_ACCEPT}
           multiple
           onChange={(e) => {
             if (e.target.files && e.target.files.length > 0) {
@@ -380,91 +389,193 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
               />
             )}
 
-            {/* Compact Small Numbered Thumbnails Row */}
-            <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-8 gap-2">
-              {safePhotos.map((photo, idx) => (
-                <div
-                  key={photo.id}
-                  draggable={!processing}
-                  onDragStart={() => setDragIndex(idx)}
-                  onDragOver={(e) => {
-                    if (dragIndex !== null && dragIndex !== idx) {
-                      e.preventDefault();
-                    }
-                  }}
-                  onDrop={(e) => {
-                    if (dragIndex === null || dragIndex === idx) return;
-                    e.preventDefault();
-                    e.stopPropagation();
-                    const step = dragIndex < idx ? 1 : -1;
-                    let curr = dragIndex;
-                    while (curr !== idx) {
-                      onMovePhoto(curr, step);
-                      curr += step;
-                    }
-                    setDragIndex(null);
-                  }}
-                  onDragEnd={() => setDragIndex(null)}
-                  className={`group relative flex flex-col overflow-hidden rounded-lg border bg-white shadow-2xs transition ${
-                    dragIndex === idx
-                      ? 'border-indigo-500 opacity-60 ring-2 ring-indigo-300'
-                      : 'border-slate-200 hover:border-indigo-300'
-                  }`}
-                >
-                  <div className="relative aspect-[4/3] w-full bg-slate-100 overflow-hidden">
-                    <img
-                      src={photo.previewUrl}
-                      alt={photo.name}
-                      className="h-full w-full object-cover"
-                    />
-                    <span className="absolute left-1 top-1 flex h-5 min-w-5 items-center justify-center rounded bg-slate-900/85 px-1 font-mono text-[10px] font-extrabold text-white">
-                      {idx + 1}
-                    </span>
-                    {!processing && (
-                      <button
-                        type="button"
-                        onClick={() => onRemovePhoto(photo.id)}
-                        className="absolute right-1 top-1 rounded-full bg-slate-900/75 p-0.5 text-white hover:bg-rose-600 transition"
-                        aria-label="Remove photo"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    )}
-                  </div>
+            {/* Compact Small Numbered Thumbnails & Word Document Cards Row */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2">
+              {safePhotos.map((photo, idx) => {
+                const isDocx = photo.kind === 'docx';
+                const isPreviewOpen = previewDocxId === photo.id;
 
-                  <div className="flex items-center justify-between gap-0.5 px-1.5 py-1 border-t border-slate-100">
-                    <p
-                      className="truncate text-[9px] font-semibold text-slate-600 flex-1"
-                      title={`${photo.name} (${formatFileSize(photo.sizeBytes)})`}
-                    >
-                      {photo.name}
-                    </p>
-                    {!processing && safePhotos.length > 1 && (
-                      <div className="flex items-center shrink-0">
-                        <button
-                          type="button"
-                          disabled={idx === 0}
-                          onClick={() => onMovePhoto(idx, -1)}
-                          title={t.evaluate.batchPhotos.moveLeft}
-                          className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-25"
-                        >
-                          <ChevronLeft className="h-3 w-3" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={idx === safePhotos.length - 1}
-                          onClick={() => onMovePhoto(idx, 1)}
-                          title={t.evaluate.batchPhotos.moveRight}
-                          className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-25"
-                        >
-                          <ChevronRight className="h-3 w-3" />
-                        </button>
+                return (
+                  <div
+                    key={photo.id}
+                    draggable={!processing}
+                    onDragStart={() => setDragIndex(idx)}
+                    onDragOver={(e) => {
+                      if (dragIndex !== null && dragIndex !== idx) {
+                        e.preventDefault();
+                      }
+                    }}
+                    onDrop={(e) => {
+                      if (dragIndex === null || dragIndex === idx) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const step = dragIndex < idx ? 1 : -1;
+                      let curr = dragIndex;
+                      while (curr !== idx) {
+                        onMovePhoto(curr, step);
+                        curr += step;
+                      }
+                      setDragIndex(null);
+                    }}
+                    onDragEnd={() => setDragIndex(null)}
+                    className={`group relative flex flex-col overflow-hidden rounded-lg border bg-white shadow-2xs transition ${
+                      dragIndex === idx
+                        ? 'border-indigo-500 opacity-60 ring-2 ring-indigo-300'
+                        : isDocx
+                          ? isPreviewOpen
+                            ? 'border-blue-500 ring-2 ring-blue-300/70'
+                            : 'border-blue-200 hover:border-blue-400'
+                          : 'border-slate-200 hover:border-indigo-300'
+                    }`}
+                  >
+                    {isDocx ? (
+                      <div className="relative aspect-[4/3] w-full bg-gradient-to-br from-blue-50 via-indigo-50/70 to-white p-2 flex flex-col items-center justify-center text-center gap-1 overflow-hidden">
+                        <span className="absolute left-1 top-1 flex h-5 min-w-5 items-center justify-center rounded bg-blue-700/90 px-1 font-mono text-[10px] font-extrabold text-white">
+                          {idx + 1}
+                        </span>
+                        {!processing && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (previewDocxId === photo.id) setPreviewDocxId(null);
+                              onRemovePhoto(photo.id);
+                            }}
+                            className="absolute right-1 top-1 rounded-full bg-slate-900/75 p-0.5 text-white hover:bg-rose-600 transition"
+                            aria-label="Remove document"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        )}
+                        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-white shadow-2xs">
+                          <FileText className="h-4 w-4" />
+                        </div>
+                        <span className="rounded bg-blue-100 px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-blue-800">
+                          DOCX · {t.evaluate.wordCount(photo.wordCount || 0)}
+                        </span>
+                        {photo.preMatchedStudentName && (
+                          <span
+                            className="max-w-full truncate rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-800"
+                            title={photo.preMatchedStudentName}
+                          >
+                            ✓ {photo.preMatchedStudentName}
+                          </span>
+                        )}
+                        {photo.extractedText && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPreviewDocxId(isPreviewOpen ? null : photo.id);
+                            }}
+                            className="inline-flex items-center gap-0.5 rounded-md border border-blue-200 bg-white px-1.5 py-0.5 text-[9px] font-bold text-blue-700 hover:bg-blue-50 transition"
+                          >
+                            <Eye className="h-2.5 w-2.5" />
+                            <span>
+                              {isPreviewOpen
+                                ? t.evaluate.docxHidePreview
+                                : t.evaluate.docxShowPreview}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="relative aspect-[4/3] w-full bg-slate-100 overflow-hidden">
+                        <img
+                          src={photo.previewUrl}
+                          alt={photo.name}
+                          className="h-full w-full object-cover"
+                        />
+                        <span className="absolute left-1 top-1 flex h-5 min-w-5 items-center justify-center rounded bg-slate-900/85 px-1 font-mono text-[10px] font-extrabold text-white">
+                          {idx + 1}
+                        </span>
+                        {!processing && (
+                          <button
+                            type="button"
+                            onClick={() => onRemovePhoto(photo.id)}
+                            className="absolute right-1 top-1 rounded-full bg-slate-900/75 p-0.5 text-white hover:bg-rose-600 transition"
+                            aria-label="Remove photo"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        )}
                       </div>
                     )}
+
+                    <div className="flex items-center justify-between gap-0.5 px-1.5 py-1 border-t border-slate-100">
+                      <p
+                        className="truncate text-[9px] font-semibold text-slate-600 flex-1"
+                        title={`${photo.name} (${formatFileSize(photo.sizeBytes)})`}
+                      >
+                        {photo.name}
+                      </p>
+                      {!processing && safePhotos.length > 1 && (
+                        <div className="flex items-center shrink-0">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => onMovePhoto(idx, -1)}
+                            title={t.evaluate.batchPhotos.moveLeft}
+                            className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-25"
+                          >
+                            <ChevronLeft className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === safePhotos.length - 1}
+                            onClick={() => onMovePhoto(idx, 1)}
+                            title={t.evaluate.batchPhotos.moveRight}
+                            className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-25"
+                          >
+                            <ChevronRight className="h-3 w-3" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Collapsible Extracted Text Preview Drawer for selected Batch Word (.docx) item */}
+            {previewDocxId && (() => {
+              const targetDocx = safePhotos.find(
+                (p) => p.id === previewDocxId && p.kind === 'docx'
+              );
+              if (!targetDocx?.extractedText) return null;
+              return (
+                <div className="panel-slide-down rounded-xl border border-blue-200 bg-white p-3.5 shadow-2xs space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <span className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                        <FileText className="h-3 w-3" />
+                        WORD (.docx)
+                      </span>
+                      <span className="truncate text-xs font-bold text-slate-900">
+                        {targetDocx.name}
+                      </span>
+                      <span className="text-[11px] font-semibold text-slate-500">
+                        ({t.evaluate.wordCount(targetDocx.wordCount || 0)})
+                      </span>
+                      {targetDocx.preMatchedStudentName && (
+                        <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                          {t.evaluate.docxAutoLinked(targetDocx.preMatchedStudentName)}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewDocxId(null)}
+                      className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <div className="max-h-48 overflow-y-auto rounded-lg border border-slate-200/80 bg-slate-50/70 p-3 text-xs leading-relaxed text-slate-800 whitespace-pre-wrap">
+                    {targetDocx.extractedText}
                   </div>
                 </div>
-              ))}
-            </div>
+              );
+            })()}
 
             {!hasApiKey && (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">
@@ -729,6 +840,16 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
                       <span className="shrink-0 rounded-lg bg-slate-100 border border-slate-200 px-2 py-1 font-mono text-[11px] font-bold text-slate-700">
                         {t.evaluate.batchPhotos.photoBadge(item.pages)}
                       </span>
+
+                      {item.sourceDocxFileName && (
+                        <span
+                          className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 text-[10px] font-bold text-blue-800"
+                          title={item.sourceDocxFileName}
+                        >
+                          <FileText className="h-3 w-3 text-blue-600" />
+                          DOCX
+                        </span>
+                      )}
 
                       <div className="flex-1 min-w-[220px] max-w-sm">
                         <select

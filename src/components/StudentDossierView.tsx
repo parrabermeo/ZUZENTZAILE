@@ -479,15 +479,23 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
           </section>
         )}
 
-        {/* 2. Transcription / Student Text Extract */}
-        {ev.transcription && (
+        {/* 2. Transcription / Student Text Extract (Handwriting OCR or Digital Word .docx) */}
+        {(ev.transcription || ev.extractedText) && (
           <section className="space-y-2">
-            <h4 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-500">
-              <FileText className="h-4 w-4 text-slate-500" />
-              {t.dossier.transcriptionTitle}
-            </h4>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                <FileText className="h-4 w-4 text-slate-500" />
+                {t.dossier.transcriptionTitle}
+              </h4>
+              {ev.sourceDocxFileName && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[10px] font-bold text-blue-800">
+                  <FileText className="h-3 w-3 text-blue-600" />
+                  Word · {ev.sourceDocxFileName}
+                </span>
+              )}
+            </div>
             <div className="rounded-xl border border-slate-200/90 bg-slate-50/70 p-4 text-sm leading-relaxed text-slate-800 whitespace-pre-wrap">
-              {ev.transcription}
+              {ev.transcription || ev.extractedText}
             </div>
           </section>
         )}
