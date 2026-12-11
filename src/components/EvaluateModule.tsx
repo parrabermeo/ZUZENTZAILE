@@ -59,8 +59,10 @@ import {
   STUDENT_UPLOAD_ACCEPT,
   extractTextFromDocx,
   isDocxFile,
+  isSupportedExamFile,
   isSupportedImageFile,
   matchStudentByDocxFileName,
+  parseBatchExamFiles,
   type ParsedDocxResult,
 } from '../services/docxParserService';
 import { TEXT_TYPOLOGIES, getBaseRubric } from '../data/defaultRubrics';
@@ -477,7 +479,13 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
 
   const handleImageFiles = async (fileList: FileList | File[] | null) => {
     if (!fileList || fileList.length === 0) return;
-    const incoming = Array.from(fileList);
+    const incoming = Array.from(fileList).filter((f) => isSupportedExamFile(f));
+
+    if (incoming.length === 0) {
+      setEvalError(t.evaluate.batchPhotos.onlyJpgError);
+      onNotify(t.evaluate.batchPhotos.onlyJpgError, 'warning');
+      return;
+    }
 
     // Check if a Word (.docx) document was selected/dropped in individual mode
     const docxFile = incoming.find((f) => isDocxFile(f));
@@ -803,69 +811,31 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
     }
   };
 
-  // Batch Files Handlers (Images -> canvas 1200px 0.70, Word .docx -> client mammoth extraction + filename auto-match)
+  // Batch Files Handlers (Images -> canvas 1200px 0.70, Word .docx -> parallel Promise.all extraction + filename auto-match)
   const handleAddBatchPhotos = async (incoming: FileList | File[]) => {
-    const fileArr = Array.from(incoming);
-    const validFiles = fileArr.filter((f) => isSupportedImageFile(f) || isDocxFile(f));
+    const { hasSupportedFiles, items, errors } = await parseBatchExamFiles(
+      incoming,
+      groupStudents,
+      'bfile'
+    );
 
-    if (validFiles.length === 0) {
+    if (!hasSupportedFiles) {
       setBatchError(t.evaluate.batchPhotos.onlyJpgError);
       return;
     }
 
-    // Sort newly dropped files naturally by filename (e.g. foto_1.jpg, foto_2.jpg, Aimar_Bejarano.docx)
-    validFiles.sort((a, b) =>
-      a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
-    );
-
-    const newItems: BatchPhotoItem[] = [];
-    const docxErrors: string[] = [];
-
-    for (let idx = 0; idx < validFiles.length; idx++) {
-      const file = validFiles[idx];
-      const itemId = `bfile-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
-
-      if (isDocxFile(file)) {
-        try {
-          const parsed = await extractTextFromDocx(file);
-          const match = matchStudentByDocxFileName(file.name, groupStudents);
-          newItems.push({
-            id: itemId,
-            file,
-            name: file.name,
-            sizeBytes: file.size,
-            previewUrl: '',
-            kind: 'docx',
-            extractedText: parsed.extractedText,
-            wordCount: parsed.wordCount,
-            preMatchedStudentId: match?.student.id || null,
-            preMatchedStudentName: match?.student.fullName,
-          });
-        } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          docxErrors.push(t.evaluate.docxBatchReadError(file.name, msg));
-          onNotify(t.evaluate.docxBatchReadError(file.name, msg), 'error');
-        }
-      } else {
-        newItems.push({
-          id: itemId,
-          file,
-          name: file.name,
-          sizeBytes: file.size,
-          previewUrl: URL.createObjectURL(file),
-          kind: 'image',
-        });
-      }
-    }
-
-    if (docxErrors.length > 0) {
-      setBatchError(docxErrors.join(' · '));
+    if (errors.length > 0) {
+      const formattedErrors = errors.map((e) =>
+        t.evaluate.docxBatchReadError(e.fileName, e.message)
+      );
+      setBatchError(formattedErrors.join(' · '));
+      formattedErrors.forEach((msg) => onNotify(msg, 'error'));
     } else {
       setBatchError(null);
     }
 
-    if (newItems.length > 0) {
-      setBatchPhotos((prev) => [...prev, ...newItems]);
+    if (items.length > 0) {
+      setBatchPhotos((prev) => [...prev, ...items]);
     }
   };
 

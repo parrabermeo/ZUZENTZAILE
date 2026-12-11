@@ -21,20 +21,120 @@ export interface DocxStudentMatch {
 }
 
 export function isDocxFile(file: File): boolean {
-  const lower = (file.name || '').toLowerCase();
-  return lower.endsWith('.docx') || file.type === DOCX_MIME_TYPE;
+  if (!file) return false;
+  const lower = (file.name || '').trim().toLowerCase();
+  return file.type === DOCX_MIME_TYPE || lower.endsWith('.docx');
 }
 
 export function isSupportedImageFile(file: File): boolean {
-  const lower = (file.name || '').toLowerCase();
+  if (!file) return false;
+  const lower = (file.name || '').trim().toLowerCase();
   return (
-    file.type.startsWith('image/') ||
+    (typeof file.type === 'string' && file.type.startsWith('image/')) ||
     lower.endsWith('.jpg') ||
     lower.endsWith('.jpeg') ||
     lower.endsWith('.png') ||
     lower.endsWith('.webp') ||
     lower.endsWith('.heic')
   );
+}
+
+/**
+ * Reliable exam-file validator across Windows/Chrome/Android (where `.docx` files
+ * frequently have `file.type === ""` or `application/octet-stream`).
+ */
+export function isSupportedExamFile(file: File): boolean {
+  if (!file) return false;
+  return isSupportedImageFile(file) || isDocxFile(file);
+}
+
+export interface ParsedBatchExamItem {
+  id: string;
+  file: File;
+  name: string;
+  sizeBytes: number;
+  previewUrl: string;
+  kind: 'image' | 'docx';
+  extractedText?: string;
+  wordCount?: number;
+  preMatchedStudentId?: string | null;
+  preMatchedStudentName?: string;
+}
+
+/**
+ * Validates and prepares one or multiple uploaded exam files (images and/or `.docx`)
+ * in parallel using `Promise.all`, extracting Word text and auto-matching students by filename.
+ */
+export async function parseBatchExamFiles(
+  incoming: FileList | File[],
+  roster: Student[],
+  idPrefix = 'bfile'
+): Promise<{
+  hasSupportedFiles: boolean;
+  items: ParsedBatchExamItem[];
+  errors: Array<{ fileName: string; message: string }>;
+}> {
+  const validFiles = Array.from(incoming).filter((file) => isSupportedExamFile(file));
+
+  if (validFiles.length === 0) {
+    return { hasSupportedFiles: false, items: [], errors: [] };
+  }
+
+  validFiles.sort((a, b) =>
+    a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+  );
+
+  const settled = await Promise.all(
+    validFiles.map(async (file, idx) => {
+      const id = `${idPrefix}-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
+
+      if (isDocxFile(file)) {
+        try {
+          const parsed = await extractTextFromDocx(file);
+          const match = matchStudentByDocxFileName(file.name, roster);
+          const item: ParsedBatchExamItem = {
+            id,
+            file,
+            name: file.name,
+            sizeBytes: file.size,
+            previewUrl: '',
+            kind: 'docx',
+            extractedText: parsed.extractedText,
+            wordCount: parsed.wordCount,
+            preMatchedStudentId: match?.student.id || null,
+            preMatchedStudentName: match?.student.fullName,
+          };
+          return { ok: true as const, item };
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          return { ok: false as const, fileName: file.name, message };
+        }
+      }
+
+      const item: ParsedBatchExamItem = {
+        id,
+        file,
+        name: file.name,
+        sizeBytes: file.size,
+        previewUrl: URL.createObjectURL(file),
+        kind: 'image',
+      };
+      return { ok: true as const, item };
+    })
+  );
+
+  const items: ParsedBatchExamItem[] = [];
+  const errors: Array<{ fileName: string; message: string }> = [];
+
+  for (const res of settled) {
+    if (res.ok) {
+      items.push(res.item);
+    } else {
+      errors.push({ fileName: res.fileName, message: res.message });
+    }
+  }
+
+  return { hasSupportedFiles: true, items, errors };
 }
 
 /**

@@ -13,6 +13,8 @@ import {
   PenTool,
   Image as ImageIcon,
   Images,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import type {
   AiEvaluationDraft,
@@ -30,11 +32,22 @@ import type { GroupedTestSession } from './TestHistoryModule';
 import { TEXT_TYPOLOGIES, getBaseRubric } from '../data/defaultRubrics';
 import {
   calculateWeightedScore,
+  evaluateBatchDocxWithAI,
   evaluateBatchPhotoWithAI,
   evaluateStudentWorkWithAI,
   resolveGeminiApiKey,
   type UploadedImageInput,
 } from '../services/geminiService';
+import {
+  STUDENT_UPLOAD_ACCEPT,
+  extractTextFromDocx,
+  isDocxFile,
+  isSupportedExamFile,
+  isSupportedImageFile,
+  matchStudentByDocxFileName,
+  parseBatchExamFiles,
+  type ParsedDocxResult,
+} from '../services/docxParserService';
 import {
   optimizeImageForStorage,
   optimizeJpegForGemini,
@@ -74,6 +87,12 @@ interface LatePhotoPreview extends UploadedImageInput {
   id: string;
   previewUrl: string;
   storageAsset: StoredImageAsset;
+}
+
+interface LateDocxPreview extends ParsedDocxResult {
+  id: string;
+  matchedStudentId?: string | null;
+  matchedStudentName?: string;
 }
 
 function dataUrlToUploadedImage(asset: StoredImageAsset): UploadedImageInput | null {
@@ -210,6 +229,9 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
   const [inputMode, setInputMode] = useState<'image' | 'text'>('image');
   const [studentText, setStudentText] = useState<string>('');
   const [photos, setPhotos] = useState<LatePhotoPreview[]>([]);
+  const [individualDocx, setIndividualDocx] = useState<LateDocxPreview | null>(null);
+  const [docxPreviewOpen, setDocxPreviewOpen] = useState<boolean>(false);
+  const [parsingDocx, setParsingDocx] = useState<boolean>(false);
   const [evaluating, setEvaluating] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<AiEvaluationDraft | null>(null);
@@ -259,38 +281,38 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
     .map(dataUrlToUploadedImage)
     .filter((img): img is UploadedImageInput => Boolean(img));
 
-  // ---------- Batch Multi-Image Handlers ----------
-  const handleAddBatchPhotos = (files: FileList | File[]) => {
-    const validFiles = Array.from(files).filter((f) => {
-      const lower = f.name.toLowerCase();
-      return (
-        f.type.startsWith('image/') ||
-        lower.endsWith('.jpg') ||
-        lower.endsWith('.jpeg') ||
-        lower.endsWith('.png') ||
-        lower.endsWith('.webp') ||
-        lower.endsWith('.heic')
-      );
-    });
-    if (validFiles.length === 0) {
+  // ---------- Batch Multi-File (Images + Word .docx) Handlers ----------
+  const handleAddBatchPhotos = async (files: FileList | File[]) => {
+    const { hasSupportedFiles, items, errors } = await parseBatchExamFiles(
+      files,
+      groupStudents,
+      'hist-file'
+    );
+
+    if (!hasSupportedFiles) {
       setBatchError(t.evaluate.batchPhotos.onlyJpgError);
       return;
     }
-    const additions: BatchPhotoItem[] = validFiles.map((file) => ({
-      id: `hist-photo-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      file,
-      name: file.name,
-      sizeBytes: file.size,
-      previewUrl: URL.createObjectURL(file),
-    }));
-    setBatchPhotos((prev) => [...prev, ...additions]);
-    setBatchError(null);
+
+    if (errors.length > 0) {
+      const formattedErrors = errors.map((e) =>
+        t.evaluate.docxBatchReadError(e.fileName, e.message)
+      );
+      setBatchError(formattedErrors.join(' · '));
+      formattedErrors.forEach((msg) => onNotify(msg, 'error'));
+    } else {
+      setBatchError(null);
+    }
+
+    if (items.length > 0) {
+      setBatchPhotos((prev) => [...prev, ...items]);
+    }
   };
 
   const handleRemoveBatchPhoto = (photoId: string) => {
     setBatchPhotos((prev) => {
       const target = prev.find((p) => p.id === photoId);
-      if (target) URL.revokeObjectURL(target.previewUrl);
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
       optimizedCacheRef.current.delete(photoId);
       return prev.filter((p) => p.id !== photoId);
     });
@@ -309,7 +331,9 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
   };
 
   const handleClearBatchPhotos = () => {
-    batchPhotos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
+    batchPhotos.forEach((p) => {
+      if (p.previewUrl) URL.revokeObjectURL(p.previewUrl);
+    });
     optimizedCacheRef.current.clear();
     setBatchPhotos([]);
     setBatchItems([]);
@@ -349,62 +373,109 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
       });
 
       try {
-        let optimized = optimizedCacheRef.current.get(photo.id);
-        if (!optimized) {
-          optimized = await optimizeJpegForGemini(photo.file, {
+        let returnedItems: BatchEvaluationItem[] = [];
+
+        if (photo.kind === 'docx') {
+          const extractedText =
+            photo.extractedText || (await extractTextFromDocx(photo.file)).extractedText;
+          const filenameMatch = matchStudentByDocxFileName(photo.name, groupStudents);
+          const preMatchedStudent =
+            (photo.preMatchedStudentId
+              ? groupStudents.find((s) => s.id === photo.preMatchedStudentId)
+              : null) ||
+            filenameMatch?.student ||
+            null;
+
+          returnedItems = await evaluateBatchDocxWithAI({
+            userApiKey: settings.geminiApiKey,
+            itemNumber: photoNumber,
+            totalItems: totalPhotosCount,
+            fileName: photo.name,
+            extractedText,
+            preMatchedStudent,
+            preMatchConfidence: filenameMatch?.confidence,
+            evalLanguage: evalLang,
+            skill: session.type,
+            typologyLabel: typologyMeta ? typologyMeta.title[evalLang] : undefined,
+            activityTitle: session.title,
+            exerciseContext: session.context,
+            referenceImages: reusedRefImages.length > 0 ? reusedRefImages : undefined,
+            rubric: activeRubric,
+            roster: groupStudents,
+            signal: abortController.signal,
+            onAttemptStatus: ({ attempt, model }) => {
+              setBatchProgress((prev) =>
+                prev
+                  ? { ...prev, activeAttempt: attempt, activeModelName: model }
+                  : {
+                      currentPhoto: photoNumber,
+                      totalPhotos: totalPhotosCount,
+                      percent: Math.max(4, Math.round((i / entriesToRun.length) * 100)),
+                      detectedSoFar: detectedCount,
+                      activeAttempt: attempt,
+                      activeModelName: model,
+                    }
+              );
+            },
+          });
+        } else {
+          let optimized = optimizedCacheRef.current.get(photo.id);
+          if (!optimized) {
+            optimized = await optimizeJpegForGemini(photo.file, {
+              maxWidth: 1200,
+              quality: 0.7,
+            });
+            optimizedCacheRef.current.set(photo.id, optimized);
+          }
+
+          const storageThumb = await optimizeImageForStorage(photo.file, {
             maxWidth: 1200,
             quality: 0.7,
           });
-          optimizedCacheRef.current.set(photo.id, optimized);
+          const studentThumbAsset: StoredImageAsset = {
+            id: `stimg-${photo.id}`,
+            name: photo.name,
+            dataUrl: storageThumb.dataUrl,
+            sizeKb: storageThumb.sizeKb,
+          };
+
+          const rawReturned = await evaluateBatchPhotoWithAI({
+            userApiKey: settings.geminiApiKey,
+            photoNumber,
+            totalPhotos: totalPhotosCount,
+            base64Data: optimized.base64Data,
+            mimeType: 'image/jpeg',
+            previousStudentHint: lastDetectedStudentName,
+            evalLanguage: evalLang,
+            skill: session.type,
+            typologyLabel: typologyMeta ? typologyMeta.title[evalLang] : undefined,
+            activityTitle: session.title,
+            exerciseContext: session.context,
+            referenceImages: reusedRefImages.length > 0 ? reusedRefImages : undefined,
+            rubric: activeRubric,
+            roster: groupStudents,
+            signal: abortController.signal,
+            onAttemptStatus: ({ attempt, model }) => {
+              setBatchProgress((prev) =>
+                prev
+                  ? { ...prev, activeAttempt: attempt, activeModelName: model }
+                  : {
+                      currentPhoto: photoNumber,
+                      totalPhotos: totalPhotosCount,
+                      percent: Math.max(4, Math.round((i / entriesToRun.length) * 100)),
+                      detectedSoFar: detectedCount,
+                      activeAttempt: attempt,
+                      activeModelName: model,
+                    }
+              );
+            },
+          });
+
+          returnedItems = rawReturned.map((item) => ({
+            ...item,
+            studentImages: [studentThumbAsset],
+          }));
         }
-
-        const storageThumb = await optimizeImageForStorage(photo.file, {
-          maxWidth: 1200,
-          quality: 0.7,
-        });
-        const studentThumbAsset: StoredImageAsset = {
-          id: `stimg-${photo.id}`,
-          name: photo.name,
-          dataUrl: storageThumb.dataUrl,
-          sizeKb: storageThumb.sizeKb,
-        };
-
-        const rawReturned = await evaluateBatchPhotoWithAI({
-          userApiKey: settings.geminiApiKey,
-          photoNumber,
-          totalPhotos: totalPhotosCount,
-          base64Data: optimized.base64Data,
-          mimeType: 'image/jpeg',
-          previousStudentHint: lastDetectedStudentName,
-          evalLanguage: evalLang,
-          skill: session.type,
-          typologyLabel: typologyMeta ? typologyMeta.title[evalLang] : undefined,
-          activityTitle: session.title,
-          exerciseContext: session.context,
-          referenceImages: reusedRefImages.length > 0 ? reusedRefImages : undefined,
-          rubric: activeRubric,
-          roster: groupStudents,
-          signal: abortController.signal,
-          onAttemptStatus: ({ attempt, model }) => {
-            setBatchProgress((prev) =>
-              prev
-                ? { ...prev, activeAttempt: attempt, activeModelName: model }
-                : {
-                    currentPhoto: photoNumber,
-                    totalPhotos: totalPhotosCount,
-                    percent: Math.max(4, Math.round((i / entriesToRun.length) * 100)),
-                    detectedSoFar: detectedCount,
-                    activeAttempt: attempt,
-                    activeModelName: model,
-                  }
-            );
-          },
-        });
-
-        const returnedItems = rawReturned.map((item) => ({
-          ...item,
-          studentImages: [studentThumbAsset],
-        }));
 
         if (isSelectiveRetry) {
           recoveredCount += 1;
@@ -435,7 +506,10 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
           });
 
           const lastItem = returnedItems[returnedItems.length - 1];
-          if (!lastItem.isContinuation) {
+          if (photo.kind === 'docx') {
+            lastDetectedStudentName = undefined;
+            detectedCount += returnedItems.length;
+          } else if (!lastItem.isContinuation) {
             const matchedRosterStudent = lastItem.matchedStudentId
               ? groupStudents.find((s) => s.id === lastItem.matchedStudentId)
               : undefined;
@@ -583,10 +657,18 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
         context: session.context,
         pruebaImagenes: session.pruebaImagenes,
         studentImages:
-          item.studentImages && item.studentImages.length > 0 ? item.studentImages : undefined,
-        inputMode: 'photo_batch',
+          !item.sourceDocxFileName && item.studentImages && item.studentImages.length > 0
+            ? item.studentImages
+            : undefined,
+        inputMode: item.sourceDocxFileName ? 'docx_batch' : 'photo_batch',
         photoNumbers: item.pages,
-        transcription: item.draft.transcription.trim(),
+        transcription: item.draft.transcription.trim() || item.extractedText || '',
+        ...(item.sourceDocxFileName
+          ? {
+              extractedText: item.extractedText || item.draft.transcription.trim(),
+              sourceDocxFileName: item.sourceDocxFileName,
+            }
+          : {}),
         overallScore: item.draft.finalScore,
         criteriaScores,
         criteriaResults: item.draft.criteria,
@@ -612,13 +694,52 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
     onClose();
   };
 
-  // ---------- Individual Student Handlers ----------
+  // ---------- Individual Student Handlers (Images + Word .docx) ----------
   const handlePhotoFiles = async (fileList: FileList | File[] | null) => {
     if (!fileList || fileList.length === 0) return;
+    const incoming = Array.from(fileList).filter((f) => isSupportedExamFile(f));
+
+    if (incoming.length === 0) {
+      setError(t.evaluate.batchPhotos.onlyJpgError);
+      onNotify(t.evaluate.batchPhotos.onlyJpgError, 'warning');
+      return;
+    }
+
+    const docxFile = incoming.find((f) => isDocxFile(f));
+    if (docxFile) {
+      setParsingDocx(true);
+      setError(null);
+      try {
+        const parsed = await extractTextFromDocx(docxFile);
+        const match = matchStudentByDocxFileName(docxFile.name, groupStudents);
+        photos.forEach((p) => URL.revokeObjectURL(p.previewUrl));
+        setPhotos([]);
+        setIndividualDocx({
+          ...parsed,
+          id: `late-docx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          matchedStudentId: match?.student.id || null,
+          matchedStudentName: match?.student.fullName,
+        });
+        setDocxPreviewOpen(false);
+        setDraft(null);
+        if (match?.student) {
+          setSelectedStudentId(match.student.id);
+        }
+        onNotify(t.evaluate.docxLoadedToast(parsed.fileName, parsed.wordCount), 'success');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setError(msg);
+        onNotify(msg, 'error');
+      } finally {
+        setParsingDocx(false);
+      }
+      return;
+    }
+
     const additions: LatePhotoPreview[] = [];
 
-    for (const file of Array.from(fileList)) {
-      if (!file.type.startsWith('image/')) continue;
+    for (const file of incoming) {
+      if (!isSupportedImageFile(file)) continue;
       const opt = await optimizeJpegForGemini(file, { maxWidth: 1200, quality: 0.7 });
       const id = `late-img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       additions.push({
@@ -637,6 +758,8 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
     }
 
     if (additions.length > 0) {
+      setIndividualDocx(null);
+      setDocxPreviewOpen(false);
       setPhotos((prev) => [...prev, ...additions]);
       setError(null);
     }
@@ -658,7 +781,7 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
     }
 
     const hasContent =
-      (inputMode === 'image' && photos.length > 0) ||
+      (inputMode === 'image' && (photos.length > 0 || individualDocx !== null)) ||
       (inputMode === 'text' && studentText.trim().length > 0);
 
     if (!hasContent) {
@@ -678,6 +801,8 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
           ? selectedStudent.pendingSubjects?.euskera ?? null
           : selectedStudent.pendingSubjects?.lengua ?? null;
 
+      const isUsingDocx = inputMode === 'image' && individualDocx !== null;
+
       const result = await evaluateStudentWorkWithAI({
         userApiKey: settings.geminiApiKey,
         model: settings.geminiModel,
@@ -692,8 +817,10 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
         studentName: selectedStudent.fullName,
         studentTags: selectedStudent.tags,
         pendingCourse,
-        studentText: studentText.trim(),
-        images: inputMode === 'image' ? photos : undefined,
+        studentText: isUsingDocx ? individualDocx.extractedText : studentText.trim(),
+        images: !isUsingDocx && inputMode === 'image' ? photos : undefined,
+        isDigitalDocx: isUsingDocx,
+        sourceFileName: isUsingDocx ? individualDocx.fileName : undefined,
       });
 
       setDraft(result);
@@ -719,6 +846,8 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
         ? `eval-${crypto.randomUUID()}`
         : `eval-${Date.now()}`;
 
+    const isDocxSubmission = inputMode === 'image' && individualDocx !== null;
+
     const record: EvaluationRecord = {
       id: recordId,
       studentId: selectedStudent.id,
@@ -735,11 +864,18 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
       context: session.context,
       pruebaImagenes: session.pruebaImagenes,
       studentImages:
-        inputMode === 'image' && photos.length > 0
+        !isDocxSubmission && inputMode === 'image' && photos.length > 0
           ? photos.map((p) => p.storageAsset)
           : undefined,
-      inputMode,
-      transcription: draft.transcription.trim(),
+      inputMode: isDocxSubmission ? 'docx' : inputMode,
+      transcription:
+        draft.transcription.trim() || (isDocxSubmission ? individualDocx.extractedText : ''),
+      ...(isDocxSubmission
+        ? {
+            extractedText: individualDocx.extractedText,
+            sourceDocxFileName: individualDocx.fileName,
+          }
+        : {}),
       overallScore: draft.finalScore,
       criteriaScores,
       criteriaResults: draft.criteria,
@@ -995,7 +1131,7 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
                     <input
                       ref={fileInputRef}
                       type="file"
-                      accept="image/*"
+                      accept={STUDENT_UPLOAD_ACCEPT}
                       multiple
                       onChange={(e) => {
                         void handlePhotoFiles(e.target.files);
@@ -1024,7 +1160,11 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
                       className="cursor-pointer rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/70 px-4 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 hover:border-indigo-400 hover:bg-indigo-50/30 transition"
                     >
                       <div className="flex items-center gap-3">
-                        <Camera className="h-5 w-5 text-indigo-600 shrink-0" />
+                        {parsingDocx ? (
+                          <Loader2 className="h-5 w-5 animate-spin text-blue-600 shrink-0" />
+                        ) : (
+                          <Camera className="h-5 w-5 text-indigo-600 shrink-0" />
+                        )}
                         <div>
                           <p className="text-xs font-bold text-slate-800">
                             {t.evaluate.photoDropTitle}
@@ -1051,6 +1191,66 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
                       t={t}
                       compact
                     />
+
+                    {individualDocx && (
+                      <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-3.5 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
+                              <FileText className="h-4 w-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-extrabold text-slate-900">
+                                {individualDocx.fileName}
+                              </p>
+                              <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                                <span className="rounded bg-blue-100 px-1.5 py-0.5 font-mono text-[9px] font-bold text-blue-800">
+                                  WORD · {t.evaluate.wordCount(individualDocx.wordCount)}
+                                </span>
+                                {individualDocx.matchedStudentName && (
+                                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[9px] font-bold text-emerald-800">
+                                    ✓ {t.evaluate.docxAutoLinked(individualDocx.matchedStudentName)}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setDocxPreviewOpen((v) => !v)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-50"
+                            >
+                              <span>
+                                {docxPreviewOpen
+                                  ? t.evaluate.docxHidePreview
+                                  : t.evaluate.docxShowPreview}
+                              </span>
+                              {docxPreviewOpen ? (
+                                <ChevronUp className="h-3 w-3" />
+                              ) : (
+                                <ChevronDown className="h-3 w-3" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIndividualDocx(null);
+                                setDocxPreviewOpen(false);
+                              }}
+                              className="rounded-lg border border-slate-200 bg-white p-1 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        {docxPreviewOpen && (
+                          <div className="max-h-48 overflow-y-auto rounded-lg border border-blue-100 bg-white p-3 text-xs leading-relaxed text-slate-800 whitespace-pre-wrap">
+                            {individualDocx.extractedText}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {photos.length > 0 && (
                       <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
