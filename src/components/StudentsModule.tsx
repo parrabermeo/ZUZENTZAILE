@@ -8,17 +8,20 @@ import {
   Pencil,
   Trash2,
   Eye,
-  Tag,
-  GraduationCap,
-  ClipboardCheck,
   Wand2,
   ChevronDown,
   ChevronUp,
   Mail,
   AlertTriangle,
+  TrendingUp,
+  TrendingDown,
+  Minus,
 } from 'lucide-react';
-import type { ClassGroup, GroupColor, Language, Student } from '../types';
-import { PRESET_TAGS, getTagDisplay, type Translations } from '../i18n/translations';
+import type { ClassGroup, GroupColor, Language, Student, SubjectId } from '../types';
+import { getTagDisplay, type Translations } from '../i18n/translations';
+import { computeStudentTrend, type StudentTrendResult } from '../utils/analytics';
+import { getScoreBadgeClasses } from '../utils/scoreStyles';
+import { resolveEvaluationSubject } from '../utils/subjects';
 import { SmartImporterModal } from './SmartImporterModal';
 import { StudentFormModal, type StudentFormSaveData } from './StudentFormModal';
 import { ClassGroupModal } from './ClassGroupModal';
@@ -40,6 +43,14 @@ interface StudentsModuleProps {
   onImportStudents: (newStudents: Student[]) => void;
   onLoadSampleClassroom: () => void;
   onOpenStudentDossier: (studentId: string) => void;
+}
+
+interface StudentMetricsSummary {
+  totalEvals: number;
+  globalAvg: number | null;
+  readingAvg: number | null;
+  writingAvg: number | null;
+  trend: StudentTrendResult;
 }
 
 const GROUP_DOT_CLASSES: Record<GroupColor, string> = {
@@ -74,6 +85,33 @@ function getInitials(name: string): string {
   return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
+function avgScores(nums: number[]): number | null {
+  if (nums.length === 0) return null;
+  const sum = nums.reduce((acc, v) => acc + v, 0);
+  return Number((sum / nums.length).toFixed(1));
+}
+
+function computeMetricsForSubject(student: Student, subject: SubjectId): StudentMetricsSummary {
+  const evals = (student.evaluations || []).filter(
+    (ev) => resolveEvaluationSubject(ev) === subject
+  );
+  const allScores = evals.map((ev) => Number(ev.overallScore) || 0);
+  const readingScores = evals
+    .filter((ev) => ev.type === 'reading')
+    .map((ev) => Number(ev.overallScore) || 0);
+  const writingScores = evals
+    .filter((ev) => ev.type === 'writing')
+    .map((ev) => Number(ev.overallScore) || 0);
+
+  return {
+    totalEvals: evals.length,
+    globalAvg: avgScores(allScores),
+    readingAvg: avgScores(readingScores),
+    writingAvg: avgScores(writingScores),
+    trend: computeStudentTrend(evals),
+  };
+}
+
 export const StudentsModule: React.FC<StudentsModuleProps> = ({
   groups,
   students,
@@ -89,10 +127,22 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
   onLoadSampleClassroom,
   onOpenStudentDossier,
 }) => {
+  // Active subject filter for the 5 per-student indicators (defaults to Euskera unless only Castellano exists)
+  const [activeSubject, setActiveSubject] = useState<SubjectId>(() => {
+    let hasEu = false;
+    let hasEs = false;
+    for (const st of students) {
+      for (const ev of st.evaluations || []) {
+        if (resolveEvaluationSubject(ev) === 'euskera') hasEu = true;
+        else hasEs = true;
+      }
+    }
+    return !hasEu && hasEs ? 'castellano' : 'euskera';
+  });
+
   // Independent per-class accordion state — ALL collapsed initially by default
   const [expandedGroupIds, setExpandedGroupIds] = useState<Record<string, boolean>>({});
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedTagFilter, setSelectedTagFilter] = useState<string>('all');
 
   const [importerOpen, setImporterOpen] = useState(false);
   const [studentModalOpen, setStudentModalOpen] = useState(false);
@@ -101,7 +151,7 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
   const [groupModalOpen, setGroupModalOpen] = useState(false);
   const [editingGroup, setEditingGroup] = useState<ClassGroup | null>(null);
 
-  const hasActiveFilter = searchQuery.trim().length > 0 || selectedTagFilter !== 'all';
+  const hasActiveFilter = searchQuery.trim().length > 0;
 
   const filteredStudentsByGroup = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -111,9 +161,6 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
     }
 
     for (const s of students) {
-      if (selectedTagFilter !== 'all' && !s.tags.includes(selectedTagFilter)) {
-        continue;
-      }
       if (q) {
         const match =
           s.fullName.toLowerCase().includes(q) ||
@@ -135,7 +182,15 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
     }
 
     return map;
-  }, [groups, students, searchQuery, selectedTagFilter, lang]);
+  }, [groups, students, searchQuery, lang]);
+
+  const metricsByStudentId = useMemo(() => {
+    const map = new Map<string, StudentMetricsSummary>();
+    for (const st of students) {
+      map.set(st.id, computeMetricsForSubject(st, activeSubject));
+    }
+    return map;
+  }, [students, activeSubject]);
 
   const totalCountByGroup = useMemo(() => {
     const counts = new Map<string, number>();
@@ -152,17 +207,6 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
     }
     return total;
   }, [filteredStudentsByGroup]);
-
-  const allUniqueTags = useMemo(() => {
-    const set = new Set<string>(PRESET_TAGS.map((p) => p.id));
-    students.forEach((s) => s.tags.forEach((tag) => set.add(tag)));
-    return Array.from(set);
-  }, [students]);
-
-  const withTagsCount = useMemo(
-    () => students.filter((s) => s.tags.length > 0).length,
-    [students]
-  );
 
   const toggleGroupExpanded = (groupId: string) => {
     setExpandedGroupIds((prev) => ({
@@ -190,19 +234,61 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
     setStudentModalOpen(true);
   };
 
+  const renderTrendBadge = (trend: StudentTrendResult, compact = false) => {
+    if (trend.direction === 'none' || trend.delta === null) {
+      return <span className="text-xs font-medium text-slate-300">—</span>;
+    }
+    const sign = trend.delta > 0 ? `+${trend.delta.toFixed(1)}` : trend.delta.toFixed(1);
+    if (trend.direction === 'up') {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-bold text-emerald-800 whitespace-nowrap">
+          <TrendingUp className="h-3 w-3 text-emerald-600 shrink-0" />
+          <span>{compact ? sign : `${t.reports.trendUp} (${sign})`}</span>
+        </span>
+      );
+    }
+    if (trend.direction === 'down') {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 border border-rose-200 px-2 py-0.5 text-[11px] font-bold text-rose-800 whitespace-nowrap">
+          <TrendingDown className="h-3 w-3 text-rose-600 shrink-0" />
+          <span>{compact ? sign : `${t.reports.trendDown} (${sign})`}</span>
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 border border-slate-200 px-2 py-0.5 text-[11px] font-bold text-slate-700 whitespace-nowrap">
+        <Minus className="h-3 w-3 text-slate-500 shrink-0" />
+        <span>{compact ? sign : `${t.reports.trendStable} (${sign})`}</span>
+      </span>
+    );
+  };
+
+  const renderScorePill = (score: number | null) => {
+    if (score === null) {
+      return <span className="text-xs font-semibold text-slate-300">—</span>;
+    }
+    return (
+      <span
+        className={`inline-flex items-center justify-center rounded-lg border px-2 py-0.5 text-xs font-extrabold tabular-nums ${getScoreBadgeClasses(
+          score
+        )}`}
+      >
+        {score.toFixed(1)}
+      </span>
+    );
+  };
+
   return (
-    <div className="space-y-6">
-      {/* Top Page Header (Emerald Theme) */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 mb-2">
-            <Users className="h-3.5 w-3.5 text-emerald-600" />
-            {t.nav.students}
-          </div>
-          <h2 className="text-2xl font-extrabold tracking-tight text-slate-900">
-            {t.students.title}
+    <div className="space-y-4">
+      {/* Clean Page Header (No Top Summary KPI Cards) */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <h2 className="text-2xl font-extrabold tracking-tight text-slate-900 flex items-center gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+              <Users className="h-5 w-5" />
+            </span>
+            <span className="truncate">{t.nav.students}</span>
           </h2>
-          <p className="text-sm text-slate-500 mt-1">{t.students.subtitle}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -212,142 +298,90 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
               setEditingGroup(null);
               setGroupModalOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-emerald-300 hover:bg-emerald-50/40"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-emerald-300 hover:bg-emerald-50/40 min-h-[38px]"
           >
             <FolderPlus className="h-4 w-4 text-emerald-600" />
-            {t.students.newGroup}
+            <span>{t.students.newGroup}</span>
           </button>
           <button
             type="button"
             onClick={() => openAddStudentForGroup()}
-            className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-white px-4 py-2.5 text-xs font-semibold text-emerald-800 shadow-xs transition hover:bg-emerald-50"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-white px-3.5 py-2 text-xs font-semibold text-emerald-800 shadow-2xs transition hover:bg-emerald-50 min-h-[38px]"
           >
             <UserPlus className="h-4 w-4 text-emerald-600" />
-            {t.students.addStudent}
+            <span>{t.students.addStudent}</span>
           </button>
           <button
             type="button"
             onClick={() => setImporterOpen(true)}
-            className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm shadow-emerald-600/20 transition hover:bg-emerald-700"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm shadow-emerald-600/20 transition hover:bg-emerald-700 min-h-[38px]"
           >
             <Sparkles className="h-4 w-4" />
-            {t.students.smartImport}
+            <span>{t.students.smartImport}</span>
           </button>
         </div>
       </div>
 
-      {/* KPI Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="rounded-2xl border border-slate-200/80 border-t-2 border-t-emerald-500 bg-white p-4 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">
-              {t.students.stats.totalStudents}
-            </span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-teal-50 text-teal-600">
-              <Users className="h-4 w-4" />
-            </span>
-          </div>
-          <p className="mt-2 text-2xl font-extrabold text-slate-900">{students.length}</p>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">{t.students.stats.groups}</span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
-              <GraduationCap className="h-4 w-4" />
-            </span>
-          </div>
-          <p className="mt-2 text-2xl font-extrabold text-slate-900">{groups.length}</p>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">
-              {t.students.stats.withTags}
-            </span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-violet-50 text-violet-600">
-              <Tag className="h-4 w-4" />
-            </span>
-          </div>
-          <p className="mt-2 text-2xl font-extrabold text-slate-900">{withTagsCount}</p>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">
-              {t.students.stats.pendingEval}
-            </span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
-              <ClipboardCheck className="h-4 w-4" />
-            </span>
-          </div>
-          <p className="mt-2 text-2xl font-extrabold text-slate-900">{students.length}</p>
-        </div>
-      </div>
-
-      {/* Search & Tag Filters Toolbar */}
+      {/* Slim Subject Selector + Quick Search Bar */}
       {students.length > 0 && (
-        <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs md:flex-row md:items-center md:justify-between">
-          <div className="relative flex-1 max-w-md">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div
+            className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-1 shadow-2xs self-start"
+            role="group"
+            aria-label={t.subjects.label}
+          >
+            <button
+              type="button"
+              onClick={() => setActiveSubject('euskera')}
+              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                activeSubject === 'euskera'
+                  ? 'bg-emerald-600 text-white shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {t.subjects.euskera}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSubject('castellano')}
+              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                activeSubject === 'castellano'
+                  ? 'bg-indigo-600 text-white shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {t.subjects.castellano}
+            </button>
+          </div>
+
+          <div className="relative w-full sm:max-w-xs">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t.students.searchPlaceholder}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-2 pl-10 pr-4 text-xs text-slate-800 placeholder:text-slate-400 focus:border-teal-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+              className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs text-slate-800 placeholder:text-slate-400 shadow-2xs focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/15"
             />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setSelectedTagFilter('all')}
-              className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
-                selectedTagFilter === 'all'
-                  ? 'border-slate-900 bg-slate-900 text-white'
-                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-              }`}
-            >
-              {t.students.filterAllTags}
-            </button>
-            {allUniqueTags.map((tag) => {
-              const disp = getTagDisplay(tag, lang);
-              const active = selectedTagFilter === tag;
-              return (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => setSelectedTagFilter(active ? 'all' : tag)}
-                  className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
-                    active
-                      ? 'border-teal-600 bg-teal-600 text-white'
-                      : `${disp.classes} opacity-80 hover:opacity-100`
-                  }`}
-                >
-                  {disp.label}
-                </button>
-              );
-            })}
           </div>
         </div>
       )}
 
-      {/* Empty global state (0 students in any class) */}
+      {/* Empty Global State (0 students) */}
       {students.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200/80 bg-white shadow-2xs flex flex-col items-center justify-center px-6 py-16 text-center">
-          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-teal-50 text-teal-600 mb-4">
-            <Users className="h-8 w-8" />
+        <div className="rounded-2xl border border-slate-200/80 bg-white shadow-2xs flex flex-col items-center justify-center px-6 py-14 text-center">
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 mb-3">
+            <Users className="h-7 w-7" />
           </div>
           <h3 className="text-base font-bold text-slate-900">{t.students.emptyTitle}</h3>
-          <p className="mt-1.5 max-w-md text-xs leading-relaxed text-slate-500">
+          <p className="mt-1 max-w-md text-xs leading-relaxed text-slate-500">
             {t.students.emptyDesc}
           </p>
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
             <button
               type="button"
               onClick={() => setImporterOpen(true)}
-              className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-teal-700 transition"
+              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 transition"
             >
               <Sparkles className="h-4 w-4" />
               {t.students.smartImport}
@@ -363,7 +397,7 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
             <button
               type="button"
               onClick={onLoadSampleClassroom}
-              className="inline-flex items-center gap-2 rounded-xl border border-teal-200 bg-teal-50/70 px-4 py-2.5 text-xs font-semibold text-teal-800 hover:bg-teal-100/70 transition"
+              className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100/70 transition"
             >
               <Wand2 className="h-4 w-4" />
               {t.students.loadSample}
@@ -371,27 +405,20 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
           </div>
         </div>
       ) : hasActiveFilter && totalFilteredCount === 0 ? (
-        <div className="rounded-2xl border border-slate-200/80 bg-white shadow-2xs flex flex-col items-center justify-center px-6 py-14 text-center">
+        <div className="rounded-2xl border border-slate-200/80 bg-white shadow-2xs flex flex-col items-center justify-center px-6 py-12 text-center">
           <p className="text-sm font-bold text-slate-800">{t.students.noResultsTitle}</p>
           <p className="mt-1 text-xs text-slate-500">{t.students.noResultsDesc}</p>
           <button
             type="button"
-            onClick={() => {
-              setSearchQuery('');
-              setSelectedTagFilter('all');
-            }}
+            onClick={() => setSearchQuery('')}
             className="mt-4 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
             {t.students.clearFilters}
           </button>
         </div>
       ) : (
-        /* Hierarchical Per-Class Accordion List (All Collapsed Initially by Default) */
+        /* Direct Collapsible Class Accordion List (All Collapsed Initially by Default) */
         <div className="space-y-3">
-          {!hasActiveFilter && (
-            <p className="text-xs font-medium text-slate-500 px-1">{t.students.accordionHint}</p>
-          )}
-
           {groups.map((group) => {
             const classStudents = filteredStudentsByGroup.get(group.id) || [];
             const totalInClass = totalCountByGroup.get(group.id) || 0;
@@ -435,20 +462,18 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                     <span
                       className={`h-3 w-3 shrink-0 rounded-full ${GROUP_DOT_CLASSES[group.color]}`}
                     />
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-base font-extrabold text-slate-900 truncate">
-                          {group.name}
-                        </h3>
-                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
-                          {group.academicYear}
-                        </span>
-                        <span className="rounded-full bg-emerald-50 border border-emerald-200/80 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
-                          {t.students.studentCount(
-                            hasActiveFilter ? classStudents.length : totalInClass
-                          )}
-                        </span>
-                      </div>
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <h3 className="text-base font-extrabold text-slate-900 truncate">
+                        {group.name}
+                      </h3>
+                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                        {group.academicYear}
+                      </span>
+                      <span className="rounded-full bg-emerald-50 border border-emerald-200/80 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                        {t.students.studentCount(
+                          hasActiveFilter ? classStudents.length : totalInClass
+                        )}
+                      </span>
                     </div>
                   </div>
 
@@ -504,7 +529,7 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                   </div>
                 </div>
 
-                {/* Expanded Class Student Roster */}
+                {/* Expanded Student Roster with the 5 Subject Metrics (Responsive PC Row + Mobile Card) */}
                 {isExpanded && (
                   <div className="panel-slide-down">
                     {classStudents.length === 0 ? (
@@ -520,32 +545,45 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                         </button>
                       </div>
                     ) : (
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-left border-collapse">
-                          <thead className="bg-slate-50/80 border-b border-slate-100 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                            <tr>
-                              <th className="py-2.5 pl-5 pr-3">{t.students.columns.student}</th>
-                              <th className="py-2.5 px-3 hidden sm:table-cell">
-                                {t.students.columns.code}
-                              </th>
-                              <th className="py-2.5 px-3 hidden md:table-cell">
-                                {t.students.columns.tags}
-                              </th>
-                              <th className="py-2.5 px-3">{t.students.columns.records}</th>
-                              <th className="py-2.5 pl-3 pr-5 text-right">
-                                {t.students.columns.actions}
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100 text-sm">
-                            {classStudents.map((student) => (
-                              <tr
+                      <div>
+                        {/* Desktop Column Headers (hidden on mobile; mobile cards self-label each metric) */}
+                        <div className="hidden lg:grid lg:grid-cols-12 items-center gap-3 bg-slate-50/90 border-b border-slate-100 px-5 py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                          <div className="col-span-4">{t.students.columns.student}</div>
+                          <div className="col-span-1 text-center">{t.reports.colEvals}</div>
+                          <div className="col-span-1 text-center">{t.reports.colGlobal}</div>
+                          <div className="col-span-1 text-center">{t.reports.colReading}</div>
+                          <div className="col-span-1 text-center">{t.reports.colWriting}</div>
+                          <div className="col-span-2 text-center">{t.reports.colTrend}</div>
+                          <div className="col-span-2 text-right">{t.students.columns.actions}</div>
+                        </div>
+
+                        <div className="divide-y divide-slate-100">
+                          {classStudents.map((student) => {
+                            const metrics = metricsByStudentId.get(student.id) || {
+                              totalEvals: 0,
+                              globalAvg: null,
+                              readingAvg: null,
+                              writingAvg: null,
+                              trend: { direction: 'none', delta: null } as StudentTrendResult,
+                            };
+
+                            return (
+                              <div
                                 key={student.id}
+                                role="button"
+                                tabIndex={0}
                                 onClick={() => onOpenStudentDossier(student.id)}
-                                className="group cursor-pointer transition hover:bg-slate-50/80"
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    onOpenStudentDossier(student.id);
+                                  }
+                                }}
+                                className="group cursor-pointer px-4 py-3.5 sm:px-5 transition hover:bg-emerald-50/35 lg:grid lg:grid-cols-12 lg:items-center lg:gap-3"
                               >
-                                <td className="py-3 pl-5 pr-3">
-                                  <div className="flex items-center gap-3">
+                                {/* Student Identity + Pending Badges + Tags (+ Mobile Actions) */}
+                                <div className="flex items-start justify-between gap-2 lg:col-span-4 min-w-0">
+                                  <div className="flex items-center gap-3 min-w-0 flex-1">
                                     <div
                                       className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-bold ${getAvatarBg(
                                         student.fullName
@@ -553,13 +591,13 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                                     >
                                       {getInitials(student.fullName)}
                                     </div>
-                                    <div className="min-w-0 space-y-0.5">
+                                    <div className="min-w-0 space-y-0.5 flex-1">
                                       <div className="flex flex-wrap items-center gap-1.5">
-                                        <p className="font-semibold text-slate-900 truncate group-hover:text-teal-700 transition-colors">
+                                        <p className="text-sm font-bold text-slate-900 truncate group-hover:text-emerald-700 transition-colors">
                                           {student.fullName}
                                         </p>
                                         {student.pendingSubjects?.euskera && (
-                                          <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                                          <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 shrink-0">
                                             <AlertTriangle className="h-2.5 w-2.5 text-amber-600" />
                                             {t.studentForm.pendingBadgeEu(
                                               student.pendingSubjects.euskera
@@ -567,7 +605,7 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                                           </span>
                                         )}
                                         {student.pendingSubjects?.lengua && (
-                                          <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                                          <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 shrink-0">
                                             <AlertTriangle className="h-2.5 w-2.5 text-amber-600" />
                                             {t.studentForm.pendingBadgeEs(
                                               student.pendingSubjects.lengua
@@ -575,75 +613,34 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                                           </span>
                                         )}
                                       </div>
-                                      <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+
+                                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
                                         {student.email && (
-                                          <span className="inline-flex items-center gap-1 text-slate-500 truncate max-w-[220px]">
+                                          <span className="inline-flex items-center gap-1 text-slate-500 truncate max-w-[200px]">
                                             <Mail className="h-3 w-3 text-indigo-400 shrink-0" />
                                             <span className="truncate">{student.email}</span>
                                           </span>
                                         )}
-                                        {student.notes && (
-                                          <span className="truncate max-w-xs hidden sm:inline">
-                                            {student.notes}
-                                          </span>
-                                        )}
+                                        {student.tags.map((tag) => {
+                                          const disp = getTagDisplay(tag, lang);
+                                          return (
+                                            <span
+                                              key={tag}
+                                              className={`rounded-full border px-1.5 py-0.5 text-[9px] font-semibold ${disp.classes}`}
+                                            >
+                                              {disp.label}
+                                            </span>
+                                          );
+                                        })}
                                       </div>
                                     </div>
                                   </div>
-                                </td>
 
-                                <td className="py-3 px-3 hidden sm:table-cell">
-                                  <code className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-mono font-semibold text-slate-700">
-                                    {student.code}
-                                  </code>
-                                </td>
-
-                                <td className="py-3 px-3 hidden md:table-cell">
-                                  {student.tags.length === 0 ? (
-                                    <span className="text-xs text-slate-300">—</span>
-                                  ) : (
-                                    <div className="flex flex-wrap gap-1">
-                                      {student.tags.map((tag) => {
-                                        const disp = getTagDisplay(tag, lang);
-                                        return (
-                                          <span
-                                            key={tag}
-                                            className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${disp.classes}`}
-                                          >
-                                            {disp.label}
-                                          </span>
-                                        );
-                                      })}
-                                    </div>
-                                  )}
-                                </td>
-
-                                <td className="py-3 px-3">
-                                  <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-50 border border-slate-200/80 px-2.5 py-0.5 text-[11px] font-medium text-slate-600 whitespace-nowrap">
-                                    <span
-                                      className={`h-1.5 w-1.5 rounded-full ${
-                                        student.evaluations.length > 0
-                                          ? 'bg-emerald-500'
-                                          : 'bg-slate-300'
-                                      }`}
-                                    />
-                                    {t.students.evaluationsCount(student.evaluations.length)}
-                                  </span>
-                                </td>
-
-                                <td
-                                  className="py-3 pl-3 pr-5 text-right"
-                                  onClick={(e) => e.stopPropagation()}
-                                >
-                                  <div className="inline-flex items-center justify-end gap-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => onOpenStudentDossier(student.id)}
-                                      title={t.students.actions.viewDossier}
-                                      className="rounded-lg p-2 text-slate-400 hover:bg-teal-50 hover:text-teal-700 transition"
-                                    >
-                                      <Eye className="h-4 w-4" />
-                                    </button>
+                                  {/* Mobile-only compact edit/delete buttons */}
+                                  <div
+                                    className="flex lg:hidden items-center gap-0.5 shrink-0"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
                                     <button
                                       type="button"
                                       onClick={() => {
@@ -651,24 +648,125 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                                         setStudentModalOpen(true);
                                       }}
                                       title={t.students.actions.edit}
-                                      className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition"
+                                      className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                                     >
-                                      <Pencil className="h-4 w-4" />
+                                      <Pencil className="h-3.5 w-3.5" />
                                     </button>
                                     <button
                                       type="button"
                                       onClick={() => handleConfirmDeleteStudent(student)}
                                       title={t.students.actions.delete}
-                                      className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition"
+                                      className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
                                     >
-                                      <Trash2 className="h-4 w-4" />
+                                      <Trash2 className="h-3.5 w-3.5" />
                                     </button>
                                   </div>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
+                                </div>
+
+                                {/* MOBILE / TABLET (< lg): Clean 5-indicator responsive grid (no overflow) */}
+                                <div className="mt-3 grid grid-cols-2 sm:grid-cols-5 gap-2 lg:hidden">
+                                  <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5 flex items-center justify-between sm:flex-col sm:items-center sm:justify-center gap-0.5">
+                                    <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                                      {t.reports.colEvals}
+                                    </span>
+                                    <span className="text-xs font-extrabold text-slate-800 tabular-nums">
+                                      {metrics.totalEvals}
+                                    </span>
+                                  </div>
+
+                                  <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5 flex items-center justify-between sm:flex-col sm:items-center sm:justify-center gap-0.5">
+                                    <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                                      {t.reports.colGlobal}
+                                    </span>
+                                    {renderScorePill(metrics.globalAvg)}
+                                  </div>
+
+                                  <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5 flex items-center justify-between sm:flex-col sm:items-center sm:justify-center gap-0.5">
+                                    <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                                      {t.reports.colReading}
+                                    </span>
+                                    {renderScorePill(metrics.readingAvg)}
+                                  </div>
+
+                                  <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5 flex items-center justify-between sm:flex-col sm:items-center sm:justify-center gap-0.5">
+                                    <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                                      {t.reports.colWriting}
+                                    </span>
+                                    {renderScorePill(metrics.writingAvg)}
+                                  </div>
+
+                                  <div className="col-span-2 sm:col-span-1 rounded-xl border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5 flex items-center justify-between sm:flex-col sm:items-center sm:justify-center gap-0.5">
+                                    <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                                      {t.reports.colTrend}
+                                    </span>
+                                    {renderTrendBadge(metrics.trend)}
+                                  </div>
+                                </div>
+
+                                {/* DESKTOP (lg+): Aligned 5-Indicator Columns + Actions */}
+                                <div className="hidden lg:flex lg:col-span-1 justify-center">
+                                  <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 border border-slate-200/80 px-2.5 py-0.5 text-xs font-extrabold text-slate-700 tabular-nums">
+                                    <span
+                                      className={`h-1.5 w-1.5 rounded-full ${
+                                        metrics.totalEvals > 0 ? 'bg-emerald-500' : 'bg-slate-300'
+                                      }`}
+                                    />
+                                    {metrics.totalEvals}
+                                  </span>
+                                </div>
+
+                                <div className="hidden lg:flex lg:col-span-1 justify-center">
+                                  {renderScorePill(metrics.globalAvg)}
+                                </div>
+
+                                <div className="hidden lg:flex lg:col-span-1 justify-center">
+                                  {renderScorePill(metrics.readingAvg)}
+                                </div>
+
+                                <div className="hidden lg:flex lg:col-span-1 justify-center">
+                                  {renderScorePill(metrics.writingAvg)}
+                                </div>
+
+                                <div className="hidden lg:flex lg:col-span-2 justify-center">
+                                  {renderTrendBadge(metrics.trend)}
+                                </div>
+
+                                <div
+                                  className="hidden lg:flex lg:col-span-2 items-center justify-end gap-1"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenStudentDossier(student.id)}
+                                    title={t.students.actions.viewDossier}
+                                    className="rounded-lg p-2 text-slate-400 hover:bg-emerald-50 hover:text-emerald-700 transition"
+                                  >
+                                    <Eye className="h-4 w-4" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingStudent(student);
+                                      setStudentModalOpen(true);
+                                    }}
+                                    title={t.students.actions.edit}
+                                    className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition"
+                                  >
+                                    <Pencil className="h-4 w-4" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleConfirmDeleteStudent(student)}
+                                    title={t.students.actions.delete}
+                                    className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition"
+                                  >
+                                    <Trash2 className="h-4 w-4" />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
                     )}
                   </div>
