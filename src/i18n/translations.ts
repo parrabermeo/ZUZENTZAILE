@@ -686,9 +686,28 @@ export const translations = {
       groupAvgLabel: 'Taldearen batez bestekoa',
       viewStudentsBtn: 'Ikusi ikasleak',
       hideStudentsBtn: 'Ezkutatu ikasleak',
-      editTestBtn: 'Editatu',
+      editTestBtn: 'Editatu proba',
       saveTestEditBtn: 'Gorde',
       cancelTestEditBtn: 'Utzi',
+      editModal: {
+        title: 'Editatu proba',
+        subtitle: (count: number) =>
+          count > 0
+            ? `Aldaketa guztiak lotutako ${count} entregatan eta ikasleen espedienteetan aplikatuko dira.`
+            : 'Editatu gordetako proba honen parametro guztiak.',
+        titleLabel: 'Probaren izenburua',
+        dateLabel: 'Data',
+        subjectLabel: 'Hizkuntza / Arloa',
+        groupLabel: 'Gela / Taldea',
+        skillLabel: 'Trebetasuna / Modalitatea',
+        typologyLabel: 'Testu-tipologia',
+        rubricLabel: 'Lotutako errubrika',
+        contextLabel: 'Enuntziatua / Oinarrizko testua (aukerakoa)',
+        cascadeNote: (count: number) =>
+          `Gordetzean, metadatu berriak (arloa, gela, trebetasuna, izenburua eta data) automatikoki eguneratuko dira ${count} ikasleren espedienteetan, eta Ikasleak ataleko batez bestekoak berehala birkalkulatuko dira.`,
+        saveChangesBtn: 'Gorde aldaketak',
+        dateRequiredError: 'Mesedez, aukeratu probaren data.',
+      },
       zeroEvaluatedBadge: '0 ebaluatuta · Prest lanak gehitzeko',
       addPromptPhotoBtn: '+ Gehitu enuntziatuaren argazkia',
       updatePromptPhotoBtn: 'Gehitu argazkia',
@@ -833,8 +852,7 @@ export const translations = {
       evaluationDeleted: 'Ebaluazioa espedientetik ezabatu da.',
       testSessionDeleted: (title: string, count: number) =>
         `"${title}" proba osoa (${count} ebaluazio) espedienteetatik ezabatu da.`,
-      testSessionUpdated: (title: string, count: number) =>
-        `"${title}" proba eta data ${count} ikasleren espedienteetan eguneratu dira.`,
+      testSessionUpdated: (_title: string, _count: number) => 'Proba zuzen eguneratu da',
       testSavedWithoutWork: (title: string) =>
         `"${title}" proba gorde da! Proben Historialean prest dago ikasleen lanak gehitzeko.`,
       testImagesUpdated: (title: string, count: number) =>
@@ -1474,9 +1492,28 @@ export const translations = {
       groupAvgLabel: 'Media del grupo',
       viewStudentsBtn: 'Ver alumnos',
       hideStudentsBtn: 'Ocultar alumnos',
-      editTestBtn: 'Editar',
+      editTestBtn: 'Editar prueba',
       saveTestEditBtn: 'Guardar',
       cancelTestEditBtn: 'Cancelar',
+      editModal: {
+        title: 'Editar prueba',
+        subtitle: (count: number) =>
+          count > 0
+            ? `Todos los cambios se propagarán automáticamente a las ${count} entregas vinculadas.`
+            : 'Modifica todos los parámetros de esta prueba guardada.',
+        titleLabel: 'Título de la prueba',
+        dateLabel: 'Fecha de realización',
+        subjectLabel: 'Idioma / Asignatura',
+        groupLabel: 'Clase / Grupo destinatario',
+        skillLabel: 'Destreza / Modalidad',
+        typologyLabel: 'Tipología textual',
+        rubricLabel: 'Rúbrica asociada',
+        contextLabel: 'Enunciado / Contexto o texto base (opcional)',
+        cascadeNote: (count: number) =>
+          `Al guardar, los metadatos actualizados (asignatura, clase, destreza, título y fecha) se sincronizarán en las ${count} entregas vinculadas y las notas de Ikasleak se recalcularán al instante.`,
+        saveChangesBtn: 'Guardar cambios',
+        dateRequiredError: 'Por favor, selecciona la fecha de la prueba.',
+      },
       zeroEvaluatedBadge: '0 evaluados · Lista para añadir ejercicios',
       addPromptPhotoBtn: '+ Añadir foto del enunciado',
       updatePromptPhotoBtn: 'Añadir foto',
@@ -1621,8 +1658,7 @@ export const translations = {
       evaluationDeleted: 'Prueba eliminada del expediente.',
       testSessionDeleted: (title: string, count: number) =>
         `Se ha eliminado la prueba "${title}" (${count} evaluaciones borradas de los expedientes).`,
-      testSessionUpdated: (title: string, count: number) =>
-        `Se han actualizado el título ("${title}") y la fecha en ${count} expedientes.`,
+      testSessionUpdated: (_title: string, _count: number) => 'Prueba actualizada correctamente',
       testSavedWithoutWork: (title: string) =>
         `¡Prueba "${title}" guardada! Ya está lista en Historial de Pruebas para añadir ejercicios.`,
       testImagesUpdated: (title: string, count: number) =>

@@ -61,6 +61,10 @@ import { findMatchingStudentEmail } from '../data/studentEmailDirectory';
 import { buildStudentReportEmail } from '../utils/reportEmail';
 import { getValidGmailAccessToken, sendEvaluationEmail } from '../services/gmailService';
 import { AddLateSubmissionModal } from './AddLateSubmissionModal';
+import {
+  EditTestSessionModal,
+  type TestSessionUpdatePayload,
+} from './EditTestSessionModal';
 
 export interface GroupedTestEntry {
   student: Student;
@@ -219,10 +223,8 @@ interface TestHistoryModuleProps {
     entries: Array<{ studentId: string; record: EvaluationRecord }>
   ) => void;
   onUpdateTestSession: (
-    targets: Array<{ studentId: string; evaluationId: string }>,
-    nextTitle: string,
-    nextDate: string,
-    savedTestId?: string
+    session: GroupedTestSession,
+    payload: TestSessionUpdatePayload
   ) => void;
   onUpdateTestSessionImages: (
     session: GroupedTestSession,
@@ -282,9 +284,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
   const [expandedClassIds, setExpandedClassIds] = useState<Record<string, boolean>>({});
   const [expandedModalityKeys, setExpandedModalityKeys] = useState<Record<string, boolean>>({});
   const [expandedSessions, setExpandedSessions] = useState<Record<string, boolean>>({});
-  const [editingSessionKey, setEditingSessionKey] = useState<string | null>(null);
-  const [editTitleValue, setEditTitleValue] = useState<string>('');
-  const [editDateValue, setEditDateValue] = useState<string>('');
+  const [editingSession, setEditingSession] = useState<GroupedTestSession | null>(null);
   const [pendingDeleteSession, setPendingDeleteSession] = useState<GroupedTestSession | null>(null);
   const [lateSubmissionSessionKey, setLateSubmissionSessionKey] = useState<string | null>(null);
   const [uploadingSessionKey, setUploadingSessionKey] = useState<string | null>(null);
@@ -483,22 +483,30 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
     return buckets;
   }, [groups, filteredSessions, groupFilter, hasActiveHistoryFilter]);
 
-  const handleStartEditSession = (session: GroupedTestSession) => {
-    setEditingSessionKey(session.key);
-    setEditTitleValue(session.title);
-    setEditDateValue(session.date);
+  const handleStartEditSession = (
+    e: React.MouseEvent<HTMLButtonElement>,
+    session: GroupedTestSession
+  ) => {
+    e.stopPropagation();
+    setEditingSession(session);
   };
 
-  const handleSaveEditSession = (session: GroupedTestSession) => {
-    const cleanTitle = editTitleValue.trim();
-    const cleanDate = editDateValue.trim();
-    if (!cleanTitle || !cleanDate) return;
-    const targets = session.entries.map((entry) => ({
-      studentId: entry.student.id,
-      evaluationId: entry.evaluation.id,
+  const handleSaveEditSessionModal = (
+    session: GroupedTestSession,
+    payload: TestSessionUpdatePayload
+  ) => {
+    onUpdateTestSession(session, payload);
+    setEditingSession(null);
+
+    // Keep the destination class and skill expanded so the user immediately sees the updated/moved test
+    setExpandedClassIds((prev) => ({
+      ...prev,
+      [payload.groupId]: true,
     }));
-    onUpdateTestSession(targets, cleanTitle, cleanDate, session.savedTestId);
-    setEditingSessionKey(null);
+    setExpandedModalityKeys((prev) => ({
+      ...prev,
+      [`${payload.groupId}::${payload.type}`]: true,
+    }));
   };
 
   const handleConfirmCascadeDelete = () => {
@@ -1029,69 +1037,33 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                         </div>
                       )}
 
-                      {/* Test Metadata (or Inline Cascade Edit Form for Title + Date) */}
+                      {/* Test Metadata */}
                       <div className="min-w-0 flex-1 space-y-1.5">
-                        {editingSessionKey === session.key ? (
-                          <div className="flex flex-wrap items-center gap-2 py-1">
-                            <input
-                              type="text"
-                              value={editTitleValue}
-                              onChange={(e) => setEditTitleValue(e.target.value)}
-                              className="flex-1 min-w-[200px] rounded-xl border border-teal-400 bg-white px-3 py-1.5 text-sm font-bold text-slate-900 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
-                            />
-                            <input
-                              type="date"
-                              value={editDateValue}
-                              onChange={(e) => setEditDateValue(e.target.value)}
-                              className="rounded-xl border border-teal-400 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 focus:border-teal-600 focus:outline-none"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => handleSaveEditSession(session)}
-                              disabled={!editTitleValue.trim() || !editDateValue.trim()}
-                              className="inline-flex items-center gap-1 rounded-xl bg-teal-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-700 disabled:opacity-50"
-                            >
-                              <Check className="h-3.5 w-3.5" />
-                              {t.history.saveTestEditBtn}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEditingSessionKey(null)}
-                              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                              {t.history.cancelTestEditBtn}
-                            </button>
-                          </div>
-                        ) : (
-                          <>
-                            <div className="flex flex-wrap items-center gap-2 text-xs">
-                              <span
-                                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${getSubjectBadgeClasses(
-                                  session.asignatura
-                                )}`}
-                              >
-                                {getSubjectLabel(session.asignatura, lang)}
-                              </span>
-                              <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-0.5 font-semibold text-slate-700">
-                                <Calendar className="h-3 w-3 text-teal-600" />
-                                {session.date}
-                              </span>
-                              {session.type === 'writing' && typologyMeta && (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 border border-teal-200/70 px-2.5 py-0.5 text-[11px] font-bold text-teal-800">
-                                  {typologyMeta.title[lang]}
-                                </span>
-                              )}
-                              <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600">
-                                {session.language.toUpperCase()}
-                              </span>
-                            </div>
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span
+                            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${getSubjectBadgeClasses(
+                              session.asignatura
+                            )}`}
+                          >
+                            {getSubjectLabel(session.asignatura, lang)}
+                          </span>
+                          <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-0.5 font-semibold text-slate-700">
+                            <Calendar className="h-3 w-3 text-teal-600" />
+                            {session.date}
+                          </span>
+                          {session.type === 'writing' && typologyMeta && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 border border-teal-200/70 px-2.5 py-0.5 text-[11px] font-bold text-teal-800">
+                              {typologyMeta.title[lang]}
+                            </span>
+                          )}
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600">
+                            {session.language.toUpperCase()}
+                          </span>
+                        </div>
 
-                            <h3 className="text-base font-extrabold text-slate-900 truncate">
-                              {session.title}
-                            </h3>
-                          </>
-                        )}
+                        <h3 className="text-base font-extrabold text-slate-900 truncate">
+                          {session.title}
+                        </h3>
 
                         <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-500">
                           <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
@@ -1191,16 +1163,14 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                         <span>{t.history.addLateStudentBtn}</span>
                       </button>
 
-                      {editingSessionKey !== session.key && (
-                        <button
-                          type="button"
-                          onClick={() => handleStartEditSession(session)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-800 transition"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                          <span>{t.history.editTestBtn}</span>
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => handleStartEditSession(e, session)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs font-bold text-amber-900 hover:border-amber-300 hover:bg-amber-100 transition"
+                      >
+                        <Pencil className="h-3.5 w-3.5 text-amber-700" />
+                        <span>{t.history.editTestBtn}</span>
+                      </button>
 
                       {session.entries.length > 0 && (
                         <button
@@ -1416,6 +1386,17 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
           })}
         </div>
       )}
+
+      {/* Full Test Metadata Edit Modal (Cascade Sync to Evaluations, Firestore & IndexedDB) */}
+      <EditTestSessionModal
+        session={editingSession}
+        groups={groups}
+        savedRubrics={savedRubrics}
+        lang={lang}
+        t={t}
+        onClose={() => setEditingSession(null)}
+        onSave={handleSaveEditSessionModal}
+      />
 
       {/* Add Exercises & Evaluate Modal (Batch .jpg + Individual) */}
       <AddLateSubmissionModal

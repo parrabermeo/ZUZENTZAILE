@@ -83,6 +83,7 @@ import {
 import { SECTION_THEMES } from './utils/sectionThemes';
 import { createSampleClassroom } from './data/sampleData';
 import { Sidebar } from './components/Sidebar';
+import type { TestSessionUpdatePayload } from './components/EditTestSessionModal';
 import { StudentsModule } from './components/StudentsModule';
 import { StudentDossierView } from './components/StudentDossierView';
 import { StudentFormModal } from './components/StudentFormModal';
@@ -831,34 +832,69 @@ export function App() {
     pushToast(t.toasts.testSessionDeleted(title, targets.length), 'info');
   };
 
-  // Cascade update title & delivery date across all students AND any saved test definition in a grouped test session
+  // Cascade update ALL metadata of a test session across SavedTestDefinition AND every linked EvaluationRecord
   const handleUpdateTestSession = (
-    targets: Array<{ studentId: string; evaluationId: string }>,
-    nextTitle: string,
-    nextDate: string,
-    savedTestId?: string
+    session: GroupedTestSession,
+    payload: TestSessionUpdatePayload
   ) => {
     const now = new Date().toISOString();
+    const oldNormalizedTitle = session.title.trim().toLowerCase();
 
-    if (savedTestId) {
-      setSavedTests((prev) =>
-        prev.map((item) =>
-          item.id === savedTestId
-            ? { ...item, title: nextTitle, date: nextDate, updatedAt: now }
-            : item
-        )
-      );
-    }
+    // 1. Update matching SavedTestDefinition(s) without creating duplicates or leaving orphans
+    setSavedTests((prev) => {
+      let matched = false;
+      const updatedList: SavedTestDefinition[] = [];
 
-    if (targets.length > 0) {
+      for (const item of prev) {
+        const isSameTest =
+          (Boolean(session.savedTestId) && item.id === session.savedTestId) ||
+          (item.groupId === session.groupId &&
+            item.asignatura === session.asignatura &&
+            item.date === session.date &&
+            item.type === session.type &&
+            (item.typology || '') === (session.typology || '') &&
+            item.title.trim().toLowerCase() === oldNormalizedTitle);
+
+        if (isSameTest) {
+          if (!matched) {
+            matched = true;
+            updatedList.push(
+              normalizeSavedTestDefinition({
+                ...item,
+                title: payload.title,
+                date: payload.date,
+                asignatura: payload.asignatura,
+                language: payload.language,
+                groupId: payload.groupId,
+                type: payload.type,
+                modalidad: payload.modalidad,
+                typology: payload.typology,
+                rubricId: payload.rubricId,
+                rubricTitle: payload.rubricTitle,
+                context: payload.context,
+                updatedAt: now,
+              })
+            );
+          }
+          // Skip any duplicate legacy test definitions matching the same old composite key
+        } else {
+          updatedList.push(item);
+        }
+      }
+
+      return updatedList;
+    });
+
+    // 2. Cascade propagate updated metadata to all linked student EvaluationRecords
+    if (session.entries.length > 0) {
       const evalIdsByStudent = new Map<string, Set<string>>();
-      for (const item of targets) {
-        let set = evalIdsByStudent.get(item.studentId);
+      for (const entry of session.entries) {
+        let set = evalIdsByStudent.get(entry.student.id);
         if (!set) {
           set = new Set();
-          evalIdsByStudent.set(item.studentId, set);
+          evalIdsByStudent.set(entry.student.id, set);
         }
-        set.add(item.evaluationId);
+        set.add(entry.evaluation.id);
       }
 
       setStudents((prev) =>
@@ -868,7 +904,22 @@ export function App() {
           return {
             ...s,
             evaluations: s.evaluations.map((ev) =>
-              toUpdate.has(ev.id) ? { ...ev, title: nextTitle, date: nextDate } : ev
+              toUpdate.has(ev.id)
+                ? normalizeEvaluationRecord({
+                    ...ev,
+                    title: payload.title,
+                    date: payload.date,
+                    asignatura: payload.asignatura,
+                    language: payload.language,
+                    groupId: payload.groupId,
+                    type: payload.type,
+                    modalidad: payload.modalidad,
+                    typology: payload.typology,
+                    rubricId: payload.rubricId ?? ev.rubricId,
+                    rubricTitle: payload.rubricTitle ?? ev.rubricTitle,
+                    context: payload.context,
+                  })
+                : ev
             ),
             updatedAt: now,
           };
@@ -876,7 +927,7 @@ export function App() {
       );
     }
 
-    pushToast(t.toasts.testSessionUpdated(nextTitle, targets.length));
+    pushToast(t.toasts.testSessionUpdated(payload.title, session.entries.length), 'success');
   };
 
   // Attach/update reference prompt photo(s) on a test AND propagate in cascade to all its student evaluations
