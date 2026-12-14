@@ -8,6 +8,8 @@ export type NavTab = 'students' | 'rubrics' | 'evaluate' | 'history' | 'reports'
 
 export type GeminiModelId = 'gemini-4-hydrogen' | 'gemini-4-neon' | 'gemini-3.8-flash';
 
+export type ImageQualityMode = 'economy' | 'high';
+
 export type ReasoningEffort = 'low' | 'medium' | 'high';
 
 export type PresetTagId = 'nee_hpb' | 'reinforcement' | 'high_ability' | 'hipi';
@@ -226,6 +228,7 @@ export interface AppSettings {
   language: Language;
   geminiModel: GeminiModelId;
   geminiApiKey: string;
+  imageQualityMode?: ImageQualityMode;
   firebaseConfig?: FirebaseRuntimeConfig;
 }
 

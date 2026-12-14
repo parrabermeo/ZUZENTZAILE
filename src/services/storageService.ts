@@ -139,6 +139,7 @@ export function loadSettings(): AppSettings {
         language: parsed.language === 'es' ? 'es' : 'eu',
         geminiModel: resolvedModel,
         geminiApiKey: typeof parsed.geminiApiKey === 'string' ? parsed.geminiApiKey : '',
+        imageQualityMode: parsed.imageQualityMode === 'high' ? 'high' : 'economy',
         firebaseConfig: parsed.firebaseConfig,
       };
 
@@ -155,6 +156,7 @@ export function loadSettings(): AppSettings {
     language: 'eu',
     geminiModel: DEFAULT_GEMINI_MODEL,
     geminiApiKey: '',
+    imageQualityMode: 'economy',
   };
 }
 

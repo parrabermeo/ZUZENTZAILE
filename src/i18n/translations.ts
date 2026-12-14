@@ -335,6 +335,14 @@ export const translations = {
       flashDesc:
         'Babes-eredu oso azkarra eta egonkorra · 503 karga handiko uneetarako gomendatua',
       defaultMediumPill: 'Orekatua / Medium · Lehenetsia',
+      imageQualityLabel: 'Kamerako argazkien kalitatea (Token-aurreztea)',
+      imageQualityEconomyTitle: 'Aurreztapen modua (1024 px)',
+      imageQualityEconomyBadge: 'Lehenetsia',
+      imageQualityEconomyDesc:
+        'Gris-eskala + kontrastea (% 115) eta JPEG 0.75. Irakurgaitasun garbia token gutxien kontsumituz.',
+      imageQualityHighTitle: 'Bereizmen handia (1440 px)',
+      imageQualityHighDesc:
+        'Kaligrafia zail, txiki edo arkatz oso argiko orrietarako (gris-eskala + kontrastea).',
       apiKeyLabel: 'Gemini API Gakoa (aukerako gainidazketa)',
       apiKeyPlaceholder: 'AIza... / AQ...',
       envKeyActive:
@@ -622,6 +630,8 @@ export const translations = {
         `Word dokumentua kargatuta: "${fileName}" (${words} hitz).`,
       docxBatchReadError: (fileName: string, detail: string) =>
         `Ezin izan da "${fileName}" irakurri: ${detail}`,
+      reusedTranscriptionNotice:
+        'Gordetako transkripzioa berrerabili da (irudia berriz bidali gabe, tokenak aurreztuz).',
       photoOptionalNote: 'Aukerako oharra edo testu osagarria (behar izanez gero)',
       reasoningLabel: 'Arrazoiketa-maila',
       reasoningMedium: 'Arina (medium)',
@@ -1139,6 +1149,14 @@ export const translations = {
       flashDesc:
         'Respaldo ultrarrápido y estable · Ideal cuando Gemini 4 tiene alta demanda (503)',
       defaultMediumPill: 'Equilibrado / Medium · Por defecto',
+      imageQualityLabel: 'Calidad de imagen para fotos de cámara (Ahorro de tokens)',
+      imageQualityEconomyTitle: 'Modo Ahorro (1024 px)',
+      imageQualityEconomyBadge: 'Por defecto',
+      imageQualityEconomyDesc:
+        'Escala de grises + contraste (115 %) y JPEG 0.75. Lectura nítida con el mínimo consumo de tokens.',
+      imageQualityHighTitle: 'Alta nitidez (1440 px)',
+      imageQualityHighDesc:
+        'Recomendado para caligrafías difíciles, letra muy pequeña o lápiz suave (grises + contraste).',
       apiKeyLabel: 'API Key de Gemini (opcional · sobrescribir)',
       apiKeyPlaceholder: 'AIza... / AQ...',
       envKeyActive:
@@ -1428,6 +1446,8 @@ export const translations = {
         `Documento Word cargado: "${fileName}" (${words} palabras).`,
       docxBatchReadError: (fileName: string, detail: string) =>
         `No se pudo leer "${fileName}": ${detail}`,
+      reusedTranscriptionNotice:
+        'Reutilizando la transcripción guardada (sin reenviar la imagen para ahorrar tokens).',
       photoOptionalNote: 'Nota o texto auxiliar opcional (si deseas añadir algo)',
       reasoningLabel: 'Nivel de razonamiento',
       reasoningMedium: 'Ágil (medium)',

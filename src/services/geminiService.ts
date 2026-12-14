@@ -102,10 +102,25 @@ export interface ResilientGeminiCallParams {
   onAttemptStatus?: (info: { attempt: number; model: string; retryingAfterError?: string }) => void;
 }
 
+export const STANDARD_EVAL_MAX_OUTPUT_TOKENS = 1400;
+
+function isThinkingBudgetUnsupportedError(err: unknown): boolean {
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  return (
+    (msg.includes('thinking') || msg.includes('budget')) &&
+    (msg.includes('invalid') ||
+      msg.includes('unsupported') ||
+      msg.includes('not support') ||
+      msg.includes('range') ||
+      msg.includes('minimum') ||
+      msg.includes('400'))
+  );
+}
+
 /**
  * Cascading resilience wrapper against 503 (High Demand), 429, and Timeouts:
- * 1. gemini-4-hydrogen (thinkingLevel: low)
- * 2. Wait 3s -> gemini-4-neon (thinkingLevel: low)
+ * 1. gemini-4-hydrogen (thinkingBudget: 0 -> fallback LOW if model enforces minimum thinking)
+ * 2. Wait 3s -> gemini-4-neon (thinkingBudget: 0 -> fallback LOW if needed)
  * 3. Ultra-fast stable fallback -> gemini-3.8-flash (standard compatible config, no thinkingConfig)
  */
 export async function callGeminiWithResilience(params: ResilientGeminiCallParams): Promise<{
@@ -116,12 +131,12 @@ export async function callGeminiWithResilience(params: ResilientGeminiCallParams
 
   const cascade: Array<{
     model: GeminiModelId;
-    thinkingLevel?: ThinkingLevel;
+    useZeroThinkingBudget: boolean;
     delayBeforeMs: number;
   }> = [
-    { model: 'gemini-4-hydrogen', thinkingLevel: ThinkingLevel.LOW, delayBeforeMs: 0 },
-    { model: 'gemini-4-neon', thinkingLevel: ThinkingLevel.LOW, delayBeforeMs: 3000 },
-    { model: STABLE_FALLBACK_MODEL, thinkingLevel: undefined, delayBeforeMs: 1000 },
+    { model: 'gemini-4-hydrogen', useZeroThinkingBudget: true, delayBeforeMs: 0 },
+    { model: 'gemini-4-neon', useZeroThinkingBudget: true, delayBeforeMs: 3000 },
+    { model: STABLE_FALLBACK_MODEL, useZeroThinkingBudget: false, delayBeforeMs: 1000 },
   ];
 
   let lastError: unknown = null;
@@ -145,28 +160,38 @@ export async function callGeminiWithResilience(params: ResilientGeminiCallParams
     });
 
     try {
-      const config: Record<string, unknown> = {
+      const baseConfig: Record<string, unknown> = {
         responseMimeType: 'application/json',
         responseSchema: params.responseSchema,
-        maxOutputTokens: params.maxOutputTokens ?? 8192,
+        maxOutputTokens: params.maxOutputTokens ?? STANDARD_EVAL_MAX_OUTPUT_TOKENS,
         temperature: params.temperature ?? 0.25,
       };
 
-      if (step.thinkingLevel) {
-        config.thinkingConfig = {
-          thinkingLevel: step.thinkingLevel,
-        };
-      }
+      const callModel = async (thinkingConfig?: Record<string, unknown>) =>
+        withRequestTimeout(
+          params.ai.models.generateContent({
+            model: step.model,
+            contents: params.contents,
+            config: thinkingConfig ? { ...baseConfig, thinkingConfig } : baseConfig,
+          }),
+          timeoutMs,
+          `${params.label}:${step.model}`
+        );
 
-      const response = await withRequestTimeout(
-        params.ai.models.generateContent({
-          model: step.model,
-          contents: params.contents,
-          config,
-        }),
-        timeoutMs,
-        `${params.label}:${step.model}`
-      );
+      let response;
+      if (step.useZeroThinkingBudget) {
+        try {
+          response = await callModel({ thinkingBudget: 0 });
+        } catch (budgetErr) {
+          if (isThinkingBudgetUnsupportedError(budgetErr)) {
+            response = await callModel({ thinkingLevel: ThinkingLevel.LOW });
+          } else {
+            throw budgetErr;
+          }
+        }
+      } else {
+        response = await callModel();
+      }
 
       return { response, modelUsed: step.model };
     } catch (err) {
@@ -700,115 +725,108 @@ export interface EvaluateStudentWorkParams {
   studentText?: string;
   images?: UploadedImageInput[];
   isDigitalDocx?: boolean;
+  reusedTranscription?: boolean;
   sourceFileName?: string;
 }
 
 const REFERENCE_TRUTH_DIRECTIVE =
-  'Utiliza el texto base y las preguntas adjuntas como fuente de verdad absoluta para verificar si las respuestas del alumno son correctas, precisas y completas según la rúbrica.';
+  'Usa el texto base/preguntas adjuntas como referencia exacta para comprobar las respuestas.';
+
+const CONCISE_JSON_RULES = `REGLAS DE CONCISIÓN (OBLIGATORIAS):
+- justificacion por criterio: máximo 15-20 palabras, directa y concreta.
+- puntosFuertes (Indarguneak) y aspectosMejorar (Hobetzekoak): máximo 3 puntos breves por bloque.
+- correccionLinguistica: lista SOLO errores reales detectados ("original" -> "correccion"), con explicacion ultra-breve (máx. 6 palabras), sin párrafos largos.
+- feedbackAlumno: 2-3 frases cercanas y claras dirigidas al alumno.`;
 
 export async function evaluateStudentWorkWithAI(
   params: EvaluateStudentWorkParams
 ): Promise<AiEvaluationDraft> {
   const ai = createGeminiClient(params.userApiKey);
   const isDigitalDocx = Boolean(params.isDigitalDocx);
-  // Never send image inlineData when the student work comes from a digital Word (.docx) file
-  const hasImages = !isDigitalDocx && Boolean(params.images && params.images.length > 0);
+  const isReusedTranscription = Boolean(params.reusedTranscription && params.studentText?.trim());
+  // Never send image inlineData for digital Word (.docx) or when reusing saved transcription
+  const hasImages =
+    !isDigitalDocx && !isReusedTranscription && Boolean(params.images && params.images.length > 0);
   const hasReferenceImages = Boolean(params.referenceImages && params.referenceImages.length > 0);
   const hasReferenceText = Boolean(params.exerciseContext?.trim());
-  const langName =
-    params.evalLanguage === 'eu' ? 'Euskara (Batua, hezkuntza-erregistroa)' : 'Castellano';
+  const langName = params.evalLanguage === 'eu' ? 'Euskara (Batua)' : 'Castellano';
 
   const rubricBlock = params.rubric.criteria
     .map(
       (c) =>
-        `- criterionId: "${c.id}" | Código: ${c.code} | Nombre: "${c.name}" | Peso: ${c.weight} / 10 pt
-   * Nivel 1 (Hasiberria / Iniciado): ${c.levels[1]}
-   * Nivel 2 (Garapenean / En desarrollo): ${c.levels[2]}
-   * Nivel 3 (Aurreratua / Avanzado): ${c.levels[3]}
-   * Nivel 4 (Bikaina / Experto): ${c.levels[4]}`
+        `- id:"${c.id}" [${c.code}] ${c.name} (${c.weight}pt) | N1:${c.levels[1]} | N2:${c.levels[2]} | N3:${c.levels[3]} | N4:${c.levels[4]}`
     )
-    .join('\n\n');
+    .join('\n');
 
-  const subjectLabel = params.evalLanguage === 'eu' ? 'Euskara (Euskera)' : 'Lengua Castellana';
+  const subjectLabel = params.evalLanguage === 'eu' ? 'Euskara' : 'Lengua Castellana';
+  const modalityLabel =
+    params.skill === 'writing'
+      ? `Idazmena (${params.typologyLabel || 'Expresión Escrita'})`
+      : 'Irakurmena (Comprensión Escrita)';
 
   const linguisticFocus =
     params.evalLanguage === 'eu'
-      ? `Al ser una prueba de EUSKERA (LH6, Decreto 77/2023), evalúa y señala en "correccionLinguistica" los criterios lingüísticos del euskera: ortografía (h letra, s/z/x, ts/tz/tx, puntuación), deklinabidea (ergatiboa -k y casos), aditza (NOR / NOR-NORI / NOR-NORK / NOR-NORI-NORK), léxico y coherencia/cohesión.`
-      : `Al ser una prueba de LENGUA CASTELLANA (6º Primaria, Decreto 77/2023), evalúa y señala en "correccionLinguistica" los criterios lingüísticos del castellano: acentuación/tildes (agudas, llanas, esdrújulas, hiatos, diacríticas), ortografía (b/v, h, g/j, ll/y, puntuación), concordancia verbal y nominal, conectores, léxico y adecuación.`;
+      ? 'Foco lingüístico Euskara LH6: ortografia (h, s/z/x, ts/tz/tx, puntuazioa), deklinabidea (ergatiboa -k), aditza, hiztegia.'
+      : 'Foco lingüístico Castellano 6º EP: tildes, ortografía (b/v, h, g/j, puntuación), concordancia, léxico.';
 
   const referenceDirectiveBlock =
     hasReferenceText || hasReferenceImages
-      ? `\nFUENTE DE VERDAD DE LA PRUEBA:\n${REFERENCE_TRUTH_DIRECTIVE}\n${
-          hasReferenceImages
-            ? `Se adjuntan ${params.referenceImages!.length} imagen(es) de la prueba original / lectura / preguntas ANTES del trabajo del alumno.`
-            : ''
+      ? `\nREFERENCIA: ${REFERENCE_TRUTH_DIRECTIVE}${
+          hasReferenceImages ? ` (${params.referenceImages!.length} img adjunta(s)).` : ''
         }`
       : '';
 
   const contextSection = hasReferenceText
-    ? `\nTEXTO BASE / CONSIGNA / PREGUNTAS DE LA PRUEBA:\n"""\n${params.exerciseContext!.trim()}\n"""\n`
+    ? `\nENUNCIADO:\n"""\n${params.exerciseContext!.trim()}\n"""`
     : '';
 
   const tagsNote =
     params.studentTags && params.studentTags.length > 0
-      ? `\nNota orientativa para el tono del feedback: el alumno cuenta con etiquetas de atención a la diversidad (${params.studentTags.join(', ')}). Aplica los criterios de la rúbrica con rigor pedagógico pero cuida que "feedbackAlumno" sea especialmente claro, cercano y motivador.`
+      ? `\nAtención a la diversidad (${params.studentTags.join(', ')}): aplica la rúbrica con rigor y cuida un feedbackAlumno claro y motivador.`
       : '';
 
   const pendingGradeLabel =
     params.pendingCourse === 'LH4'
-      ? '4º de Educación Primaria (LH4)'
+      ? 'LH4 (4º EP)'
       : params.pendingCourse === 'LH5'
-        ? '5º de Educación Primaria (LH5)'
+        ? 'LH5 (5º EP)'
         : null;
 
   const pendingSubjectDirective =
     params.pendingCourse && pendingGradeLabel
-      ? `\nASIGNATURA PENDIENTE DE CURSO ANTERIOR (MUY IMPORTANTE):
-Este alumno/a tiene pendiente la asignatura de ${subjectLabel} correspondiente a ${pendingGradeLabel}.
-Además de corregir la prueba actual de 6º de Primaria según el Decreto 77/2023, DEBES incluir obligatoriamente el objeto "valoracionPendiente" en el JSON con:
-- "cursoPendiente": "${params.pendingCourse}"
-- "suficiente": true si el nivel demostrado en este ejercicio alcanza los criterios mínimos exigibles para superar/aprobar ${subjectLabel} de ${pendingGradeLabel}, o false si todavía no es suficiente.
-- "justificacion": explicación breve y clara (2-3 frases en ${langName}) justificando el motivo según los criterios mínimos de ${pendingGradeLabel} (comprensión básica, estructura, ortografía/gramática mínima de ese curso).`
+      ? `\nPENDIENTE ${pendingGradeLabel} (${subjectLabel}): incluye "valoracionPendiente" ({ cursoPendiente:"${params.pendingCourse}", suficiente:boolean, justificacion:"2 frases en ${langName}" }).`
       : '';
 
   const inputInstruction = isDigitalDocx
-    ? `TRABAJO DEL ALUMNO (DOCUMENTO DIGITAL DE WORD .docx${params.sourceFileName ? ` — archivo: "${params.sourceFileName}"` : ''}):
-El siguiente texto proviene directamente de un documento digital de Word (.docx) entregado por el alumno (NO es un escaneo ni escritura manuscrita, por lo que NO hay errores de OCR).
-Evalúa con TOTAL PRECISIÓN la ortografía, tildes/acentuación, puntuación, gramática, coherencia, cohesión y todos los criterios de la rúbrica sobre este texto digital exacto:
+    ? `ENTREGA WORD DIGITAL (.docx${params.sourceFileName ? `: ${params.sourceFileName}` : ''}, sin OCR):
 """
 ${params.studentText?.trim() || ''}
 """
-Devuelve este texto exactamente tal cual (sin corregir sus errores) en el campo "transcripcion".`
-    : hasImages
-      ? `TRABAJO DEL ALUMNO: Se adjuntan ${params.images!.length} imagen(es) del cuaderno manuscrito del alumno (después de las imágenes de la prueba de referencia, si las hubiera).
-1. Primero, transcribe fielmente el texto manuscrito del alumno en el campo "transcripcion" (respetando la ortografía y errores reales del alumno sin corregirlos en la transcripción, para que el docente pueda revisar lo que escribió exactamente).
-2. Si también se ha escrito texto auxiliar, tenlo en cuenta: ${params.studentText?.trim() ? `\n"""\n${params.studentText.trim()}\n"""` : '(sin texto adicional)'}`
-      : `TRABAJO DEL ALUMNO (texto introducido):\n"""\n${params.studentText?.trim() || ''}\n"""\nDevuelve este texto en el campo "transcripcion".`;
+Evalúa ortografía, puntuación, coherencia y rúbrica con total precisión. Deja "transcripcion": "" (ya conservamos el texto exacto).`
+    : isReusedTranscription
+      ? `ENTREGA (transcripción guardada, reevaluación sin imagen):
+"""
+${params.studentText?.trim() || ''}
+"""
+Deja "transcripcion": "" (ya conservamos el texto guardado).`
+      : hasImages
+        ? `ENTREGA MANUSCRITA (${params.images!.length} foto(s)): transcribe fielmente en "transcripcion" manteniendo errores reales.${
+            params.studentText?.trim() ? `\nNota auxiliar: """${params.studentText.trim()}"""` : ''
+          }`
+        : `ENTREGA TEXTO:\n"""\n${params.studentText?.trim() || ''}\n"""\nDeja "transcripcion": "" (ya conservamos el texto).`;
 
-  const promptText = `Eres un docente especialista de 6º de Educación Primaria (LH6, 11-12 años) en Euskadi, experto en evaluación competencial según el Decreto 77/2023.
+  const promptText = `Docente LH6 (Decreto 77/2023). Evalúa ESTRICTAMENTE con la rúbrica activa. Idioma respuesta: ${langName}.
+Área: ${subjectLabel} | Destreza: ${modalityLabel} | Alumno: ${params.studentName} | Actividad: ${params.activityTitle || 'LH6'}${referenceDirectiveBlock}${contextSection}${tagsNote}${pendingSubjectDirective}
 
-Evalúa el trabajo del alumno siguiendo ESTRICTAMENTE la rúbrica seleccionada.
-IDIOMA OBLIGATORIO DE TODA LA RESPUESTA (justificaciones, puntos fuertes, aspectos a mejorar, explicaciones y feedbackAlumno): ${langName}.
-
-DATOS DE LA ACTIVIDAD:
-- Asignatura: ${subjectLabel}
-- Alumno/a: ${params.studentName}
-- Título de la actividad: ${params.activityTitle || 'Actividad de evaluación LH6'}
-- Modalidad: ${params.skill === 'writing' ? `Expresión Escrita (Idazmena) - ${params.typologyLabel || ''}` : 'Comprensión Escrita (Irakurmenaren Ulermena)'}
-- Rúbrica aplicada: ${params.rubric.title}
-${referenceDirectiveBlock}${contextSection}${tagsNote}${pendingSubjectDirective}
-
-RÚBRICA OFICIAL A APLICAR (escala 1 a 4, ponderada sobre 10 puntos):
+RÚBRICA ACTIVA (1-4, sobre 10):
 ${rubricBlock}
 
 ${inputInstruction}
 
-INSTRUCCIONES DE EVALUACIÓN:
-1. Evalúa TODOS y cada uno de los ${params.rubric.criteria.length} criterios de la rúbrica usando su exacto "criterionId" y asigna un nivel entero del 1 al 4.
-2. Calcula "notaFinal" sobre 10 (1 decimal) usando la ponderación exacta: suma de ((nivel / 4) * peso) normalizada sobre 10.
-3. ${linguisticFocus}
-4. En "puntosFuertes" (Indarguneak) y "aspectosMejorar" (Hobetzekoak), aporta entre 2 y 4 puntos concretos y útiles para 6º de Primaria.
-5. En "feedbackAlumno", dirígete directamente al alumno/a (en 2.ª persona, tono cercano, constructivo y motivador propio de 6º EP) íntegramente en ${langName}.`;
+INSTRUCCIONES:
+1. Evalúa los ${params.rubric.criteria.length} criterios usando su exacto "criterionId" (nivel 1-4) y calcula "notaFinal" (1 decimal).
+2. ${linguisticFocus}
+${CONCISE_JSON_RULES}`;
 
   const parts: Part[] = [{ text: promptText }];
   if (hasReferenceImages) {
@@ -839,24 +857,60 @@ INSTRUCCIONES DE EVALUACIÓN:
   }
 
   const evalModel = params.model || DEFAULT_GEMINI_MODEL;
+  const isDeepReasoningRequested =
+    params.reasoningLevel === 'high' || evalModel === 'gemini-4-neon';
   const thinkingLevel = resolveThinkingLevel(params.reasoningLevel || DEFAULT_REASONING_LEVEL);
 
-  const response = await ai.models.generateContent({
-    model: evalModel,
-    contents: [{ role: 'user', parts }],
-    config: {
-      responseMimeType: 'application/json',
-      responseSchema: EVALUATION_RESPONSE_SCHEMA,
-      ...(supportsThinkingLevel(evalModel)
-        ? {
-            thinkingConfig: {
-              thinkingLevel,
+  const baseEvalConfig: Record<string, unknown> = {
+    responseMimeType: 'application/json',
+    responseSchema: EVALUATION_RESPONSE_SCHEMA,
+    maxOutputTokens: STANDARD_EVAL_MAX_OUTPUT_TOKENS,
+    temperature: 0.25,
+  };
+
+  let response;
+  if (supportsThinkingLevel(evalModel)) {
+    if (isDeepReasoningRequested) {
+      response = await ai.models.generateContent({
+        model: evalModel,
+        contents: [{ role: 'user', parts }],
+        config: {
+          ...baseEvalConfig,
+          thinkingConfig: { thinkingLevel },
+        },
+      });
+    } else {
+      try {
+        response = await ai.models.generateContent({
+          model: evalModel,
+          contents: [{ role: 'user', parts }],
+          config: {
+            ...baseEvalConfig,
+            thinkingConfig: { thinkingBudget: 0 },
+          },
+        });
+      } catch (budgetErr) {
+        if (isThinkingBudgetUnsupportedError(budgetErr)) {
+          response = await ai.models.generateContent({
+            model: evalModel,
+            contents: [{ role: 'user', parts }],
+            config: {
+              ...baseEvalConfig,
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
             },
-          }
-        : {}),
-      temperature: 0.3,
-    },
-  });
+          });
+        } else {
+          throw budgetErr;
+        }
+      }
+    }
+  } else {
+    response = await ai.models.generateContent({
+      model: evalModel,
+      contents: [{ role: 'user', parts }],
+      config: baseEvalConfig,
+    });
+  }
 
   const parsed = cleanAndParseJson<AiEvaluationRawResponse>(
     response.text || '',
@@ -912,13 +966,13 @@ INSTRUCCIONES DE EVALUACIÓN:
 
   return {
     transcription:
-      isDigitalDocx && params.studentText?.trim()
+      !hasImages && params.studentText?.trim()
         ? params.studentText.trim()
         : parsed.transcripcion?.trim() || params.studentText?.trim() || '',
     criteria,
     finalScore: computedScore,
-    strengths: (parsed.puntosFuertes || []).map((s) => s.trim()).filter(Boolean),
-    improvements: (parsed.aspectosMejorar || []).map((s) => s.trim()).filter(Boolean),
+    strengths: (parsed.puntosFuertes || []).map((s) => s.trim()).filter(Boolean).slice(0, 3),
+    improvements: (parsed.aspectosMejorar || []).map((s) => s.trim()).filter(Boolean).slice(0, 3),
     linguisticCorrections,
     studentFeedback: parsed.feedbackAlumno?.trim() || '',
     ...(pendingSubjectAssessment ? { pendingSubjectAssessment } : {}),
@@ -1112,73 +1166,61 @@ export async function evaluateBatchPhotoWithAI(
   const rubricBlock = safeRubricCriteria
     .map(
       (c) =>
-        `- criterionId: "${c.id}" | Código: ${c.code} | Nombre: "${c.name}" | Peso: ${c.weight} / 10 pt
-   * Nivel 1 (Hasiberria / Iniciado): ${c.levels[1]}
-   * Nivel 2 (Garapenean / En desarrollo): ${c.levels[2]}
-   * Nivel 3 (Aurreratua / Avanzado): ${c.levels[3]}
-   * Nivel 4 (Bikaina / Experto): ${c.levels[4]}`
+        `- id:"${c.id}" [${c.code}] ${c.name} (${c.weight}pt) | N1:${c.levels[1]} | N2:${c.levels[2]} | N3:${c.levels[3]} | N4:${c.levels[4]}`
     )
-    .join('\n\n');
+    .join('\n');
 
-  const subjectLabel = params.evalLanguage === 'eu' ? 'Euskara (Euskera)' : 'Lengua Castellana';
+  const subjectLabel = params.evalLanguage === 'eu' ? 'Euskara' : 'Lengua Castellana';
+  const modalityLabel =
+    params.skill === 'writing'
+      ? `Idazmena (${params.typologyLabel || 'Expresión Escrita'})`
+      : 'Irakurmena (Comprensión Escrita)';
 
   const linguisticFocus =
     params.evalLanguage === 'eu'
-      ? `Al ser una prueba de EUSKERA (LH6, Decreto 77/2023), identifica en "correccionLinguistica" los 3-5 aspectos más relevantes del euskera: ortografía (h, s/z/x, ts/tz/tx, puntuación), deklinabidea (ergatiboa -k), aditza (NOR / NOR-NORI / NOR-NORK / NOR-NORI-NORK), léxico y coherencia/cohesión.`
-      : `Al ser una prueba de LENGUA CASTELLANA (6º Primaria, Decreto 77/2023), identifica en "correccionLinguistica" los 3-5 aspectos más relevantes del castellano: acentuación/tildes, ortografía (b/v, h, g/j, puntuación), concordancia verbal y nominal, conectores, léxico y adecuación.`;
+      ? 'Foco lingüístico Euskara LH6: ortografia (h, s/z/x, ts/tz/tx, puntuazioa), deklinabidea (ergatiboa -k), aditza, hiztegia.'
+      : 'Foco lingüístico Castellano 6º EP: tildes, ortografía (b/v, h, g/j, puntuación), concordancia, léxico.';
 
   const referenceDirectiveBlock =
     hasReferenceText || hasReferenceImages
-      ? `\nFUENTE DE VERDAD DE LA PRUEBA:\n${REFERENCE_TRUTH_DIRECTIVE}\n${
+      ? `\nREFERENCIA: ${REFERENCE_TRUTH_DIRECTIVE}${
           hasReferenceImages
-            ? `Se adjuntan ${params.referenceImages!.length} imagen(es) de la prueba original / lectura / preguntas ANTES de la hoja del alumno. Evalúa ÚNICAMENTE la hoja del alumno, usando las imágenes de referencia solo para verificar las respuestas.`
+            ? ` (${params.referenceImages!.length} img de referencia adjuntas ANTES de la hoja del alumno).`
             : ''
         }`
       : '';
 
   const contextSection = hasReferenceText
-    ? `\nTEXTO BASE / CONSIGNA / PREGUNTAS DE LA PRUEBA:\n"""\n${params.exerciseContext!.trim()}\n"""\n`
+    ? `\nENUNCIADO:\n"""\n${params.exerciseContext!.trim()}\n"""`
     : '';
 
   const photoLabel = String(params.photoNumber);
 
   const prevHintSection = params.previousStudentHint
-    ? `\nCONTINUIDAD DE FOTO ANTERIOR: En la foto inmediatamente anterior (${params.photoNumber - 1}) apareció el alumno "${params.previousStudentHint}".
-- Si esta foto NO tiene un nuevo nombre de alumno en la cabecera y continúa claramente el ejercicio manuscrito de la foto anterior, marca OBLIGATORIAMENTE "continuacionAlumnoAnterior": true (e indica el nombre/studentId de "${params.previousStudentHint}" si corresponde).
-- Si esta foto SÍ tiene un nombre nuevo en la cabecera o empieza un ejercicio nuevo, pon "continuacionAlumnoAnterior": false.`
-    : `\nAl ser la primera foto analizada, pon "continuacionAlumnoAnterior": false.`;
+    ? `\nCONTINUIDAD: foto anterior (${params.photoNumber - 1}) = "${params.previousStudentHint}". Marca "continuacionAlumnoAnterior": true SOLO si esta hoja NO tiene nombre nuevo y continúa claramente la anterior; si no, false.`
+    : `\nPrimera foto: "continuacionAlumnoAnterior": false.`;
 
-  const promptText = `Eres un docente especialista de 6º de Educación Primaria (LH6) en Euskadi (Decreto 77/2023) analizando 1 fotografía JPEG escaneada de un cuaderno/hoja manuscrita de aula.
+  const promptText = `Docente LH6 (Decreto 77/2023). Evalúa la foto ${photoLabel}/${params.totalPhotos}. Idioma respuesta: ${langName}.
+Área: ${subjectLabel} | Destreza: ${modalityLabel} | Actividad: ${params.activityTitle || 'LH6'}${referenceDirectiveBlock}${contextSection}${prevHintSection}
 
-FOTO ACTUAL: Foto ${photoLabel} de un total de ${params.totalPhotos} fotos del lote.
-IDIOMA OBLIGATORIO PARA TODA LA EVALUACIÓN (justificaciones, puntosFuertes, aspectosMejorar, explicaciones lingüísticas y feedbackAlumno): ${langName}.
+ALUMNADO:
+${rosterBlock || '(Sin alumnos)'}
 
-DATOS DE LA ACTIVIDAD:
-- Asignatura: ${subjectLabel}
-- Título: ${params.activityTitle || 'Actividad de aula LH6'}
-- Modalidad: ${params.skill === 'writing' ? `Expresión Escrita (Idazmena) - ${params.typologyLabel || ''}` : 'Comprensión Escrita (Irakurmenaren Ulermena)'}
-- Rúbrica activa: ${params.rubric.title}
-${referenceDirectiveBlock}${contextSection}${prevHintSection}
-LISTA OFICIAL DEL ALUMNADO DEL GRUPO (Módulo 1):
-${rosterBlock || '(Sin alumnos registrados en el grupo)'}
-
-RÚBRICA OFICIAL A APLICAR (escala 1-4, ponderada sobre 10):
+RÚBRICA ACTIVA (1-4, sobre 10):
 ${rubricBlock}
 
-INSTRUCCIONES CRÍTICAS PARA ESTA FOTO (${photoLabel}):
-1. Devuelve en "evaluacionesLote" EXCLUSIVAMENTE al alumno cuyo ejercicio manuscrito aparece en la HOJA DEL ALUMNO adjunta (normalmente 1 elemento; nunca inventes alumnos ausentes).
-2. Si la hoja del alumno está en blanco o no contiene texto manuscrito, devuelve "evaluacionesLote": [].
-3. Indica "paginas": "${photoLabel}".
-4. Lee el nombre manuscrito en la cabecera ("nombreDetectado") y emparéjalo con el "studentId" exacto de la LISTA OFICIAL DEL ALUMNADO. Si es ilegible o no coincide, devuelve "studentId": "" y "confianzaEmparejamiento": "unmatched".
-5. Marca "continuacionAlumnoAnterior": true SOLO si la foto NO tiene un nombre nuevo y es la 2.ª cara/continuación del alumno anterior; en caso contrario, false.
-6. En "transcripcion", transcribe fielmente y de forma concisa el texto manuscrito del alumno conservando sus errores reales para el diagnóstico.
-7. Evalúa TODOS los ${safeRubricCriteria.length} criterios de la rúbrica usando su "criterionId" exacto (niveles 1 a 4, justificación breve de 1 frase) y calcula "notaFinal" sobre 10 (1 decimal).
-8. ${linguisticFocus}
-9. Redacta un "feedbackAlumno" breve (2-3 frases), cercano y motivador en ${langName}.${
+INSTRUCCIONES:
+1. Devuelve en "evaluacionesLote" solo el alumno de esta hoja (o [] si está en blanco). "paginas": "${photoLabel}".
+2. Empareja el nombre manuscrito con su "studentId" de ALUMNADO (o "" + "unmatched" si no coincide).
+3. Transcribe fielmente en "transcripcion" conservando errores reales.
+4. Evalúa los ${safeRubricCriteria.length} criterios por "criterionId" (1-4) y calcula "notaFinal" (1 decimal).
+5. ${linguisticFocus}
+${CONCISE_JSON_RULES}${
     hasAnyPendingInRoster
-      ? `\n10. VALORACIÓN DE ASIGNATURA PENDIENTE (LH4/LH5): Si el alumno emparejado tiene indicada una ASIGNATURA PENDIENTE DE CURSO ANTERIOR en la lista oficial, incluye OBLIGATORIAMENTE "valoracionPendiente" ({ "cursoPendiente": "LH4"|"LH5", "suficiente": true|false, "justificacion": "..." en ${langName} }) valorando explícitamente si el nivel demostrado en el ejercicio es suficiente para aprobar esa materia pendiente según sus criterios mínimos.\n11. Devuelve ÚNICAMENTE JSON válido con la clave "evaluacionesLote", sin markdown ni texto adicional.`
-      : `\n10. Devuelve ÚNICAMENTE JSON válido con la clave "evaluacionesLote", sin markdown ni texto adicional.`
-  }`;
+      ? `\n- Si el alumno tiene ASIGNATURA PENDIENTE (LH4/LH5), incluye "valoracionPendiente" ({ cursoPendiente, suficiente, justificacion en ${langName} }).`
+      : ''
+  }
+Devuelve SOLO JSON válido con "evaluacionesLote".`;
 
   const parts: Part[] = [{ text: promptText }];
   if (hasReferenceImages) {
@@ -1206,7 +1248,7 @@ INSTRUCCIONES CRÍTICAS PARA ESTA FOTO (${photoLabel}):
     ai,
     contents: [{ role: 'user', parts }],
     responseSchema: BATCH_PDF_RESPONSE_SCHEMA,
-    maxOutputTokens: 8192,
+    maxOutputTokens: STANDARD_EVAL_MAX_OUTPUT_TOKENS,
     temperature: 0.25,
     timeoutMs: 150000,
     label: `evaluateBatchPhoto(${photoLabel})`,
@@ -1450,77 +1492,62 @@ export async function evaluateBatchDocxWithAI(
   const rubricBlock = safeRubricCriteria
     .map(
       (c) =>
-        `- criterionId: "${c.id}" | Código: ${c.code} | Nombre: "${c.name}" | Peso: ${c.weight} / 10 pt
-   * Nivel 1 (Hasiberria / Iniciado): ${c.levels[1]}
-   * Nivel 2 (Garapenean / En desarrollo): ${c.levels[2]}
-   * Nivel 3 (Aurreratua / Avanzado): ${c.levels[3]}
-   * Nivel 4 (Bikaina / Experto): ${c.levels[4]}`
+        `- id:"${c.id}" [${c.code}] ${c.name} (${c.weight}pt) | N1:${c.levels[1]} | N2:${c.levels[2]} | N3:${c.levels[3]} | N4:${c.levels[4]}`
     )
-    .join('\n\n');
+    .join('\n');
 
-  const subjectLabel = params.evalLanguage === 'eu' ? 'Euskara (Euskera)' : 'Lengua Castellana';
+  const subjectLabel = params.evalLanguage === 'eu' ? 'Euskara' : 'Lengua Castellana';
+  const modalityLabel =
+    params.skill === 'writing'
+      ? `Idazmena (${params.typologyLabel || 'Expresión Escrita'})`
+      : 'Irakurmena (Comprensión Escrita)';
 
   const linguisticFocus =
     params.evalLanguage === 'eu'
-      ? `Al ser una prueba de EUSKERA (LH6, Decreto 77/2023), identifica en "correccionLinguistica" los errores más relevantes del euskera: ortografía (h, s/z/x, ts/tz/tx, puntuación), deklinabidea (ergatiboa -k), aditza (NOR / NOR-NORI / NOR-NORK / NOR-NORI-NORK), léxico y coherencia/cohesión.`
-      : `Al ser una prueba de LENGUA CASTELLANA (6º Primaria, Decreto 77/2023), identifica en "correccionLinguistica" los errores más relevantes del castellano: acentuación/tildes, ortografía (b/v, h, g/j, puntuación), concordancia verbal y nominal, conectores, léxico y adecuación.`;
+      ? 'Foco lingüístico Euskara LH6: ortografia (h, s/z/x, ts/tz/tx, puntuazioa), deklinabidea (ergatiboa -k), aditza, hiztegia.'
+      : 'Foco lingüístico Castellano 6º EP: tildes, ortografía (b/v, h, g/j, puntuación), concordancia, léxico.';
 
   const referenceDirectiveBlock =
     hasReferenceText || hasReferenceImages
-      ? `\nFUENTE DE VERDAD DE LA PRUEBA:\n${REFERENCE_TRUTH_DIRECTIVE}\n${
-          hasReferenceImages
-            ? `Se adjuntan ${params.referenceImages!.length} imagen(es) de la prueba original / lectura / preguntas como referencia para verificar las respuestas del documento Word del alumno.`
-            : ''
+      ? `\nREFERENCIA: ${REFERENCE_TRUTH_DIRECTIVE}${
+          hasReferenceImages ? ` (${params.referenceImages!.length} img adjunta(s)).` : ''
         }`
       : '';
 
   const contextSection = hasReferenceText
-    ? `\nTEXTO BASE / CONSIGNA / PREGUNTAS DE LA PRUEBA:\n"""\n${params.exerciseContext!.trim()}\n"""\n`
+    ? `\nENUNCIADO:\n"""\n${params.exerciseContext!.trim()}\n"""`
     : '';
 
   const itemLabel = String(params.itemNumber);
   const preMatchHint = params.preMatchedStudent
-    ? `\nALUMNO IDENTIFICADO POR EL NOMBRE DEL ARCHIVO WORD ("${params.fileName}"):
-- studentId: "${params.preMatchedStudent.id}" | Nombre: "${params.preMatchedStudent.fullName}".
-Usa este alumno salvo que dentro del propio texto figure explícitamente otro alumno distinto de la lista oficial.`
-    : `\nNOMBRE DEL ARCHIVO WORD: "${params.fileName}". Intenta identificar al alumno de la LISTA OFICIAL usando el nombre del archivo o la cabecera dentro del texto; si no coincide con seguridad, devuelve "studentId": "" y "confianzaEmparejamiento": "unmatched".`;
+    ? `\nALUMNO POR NOMBRE DE ARCHIVO ("${params.fileName}"): studentId="${params.preMatchedStudent.id}", nombre="${params.preMatchedStudent.fullName}".`
+    : `\nARCHIVO WORD: "${params.fileName}". Identifica el alumno en ALUMNADO por archivo o cabecera (si no coincide: studentId="" y "unmatched").`;
 
-  const promptText = `Eres un docente especialista de 6º de Educación Primaria (LH6) en Euskadi (Decreto 77/2023) evaluando un documento digital de Word (.docx) entregado por un alumno.
+  const promptText = `Docente LH6 (Decreto 77/2023). Evalúa Word digital (.docx) ${itemLabel}/${params.totalItems}. Idioma respuesta: ${langName}.
+Área: ${subjectLabel} | Destreza: ${modalityLabel} | Actividad: ${params.activityTitle || 'LH6'}${referenceDirectiveBlock}${contextSection}${preMatchHint}
 
-ELEMENTO ACTUAL: Documento Word ${itemLabel} de ${params.totalItems} archivos del lote ("${params.fileName}").
-IDIOMA OBLIGATORIO PARA TODA LA EVALUACIÓN (justificaciones, puntosFuertes, aspectosMejorar, explicaciones lingüísticas y feedbackAlumno): ${langName}.
+ALUMNADO:
+${rosterBlock || '(Sin alumnos)'}
 
-DATOS DE LA ACTIVIDAD:
-- Asignatura: ${subjectLabel}
-- Título: ${params.activityTitle || 'Actividad de aula LH6'}
-- Modalidad: ${params.skill === 'writing' ? `Expresión Escrita (Idazmena) - ${params.typologyLabel || ''}` : 'Comprensión Escrita (Irakurmenaren Ulermena)'}
-- Rúbrica activa: ${params.rubric.title}
-${referenceDirectiveBlock}${contextSection}${preMatchHint}
-
-LISTA OFICIAL DEL ALUMNADO DEL GRUPO (Módulo 1):
-${rosterBlock || '(Sin alumnos registrados en el grupo)'}
-
-RÚBRICA OFICIAL A APLICAR (escala 1-4, ponderada sobre 10):
+RÚBRICA ACTIVA (1-4, sobre 10):
 ${rubricBlock}
 
-TEXTO DIGITAL EXTRAÍDO DEL DOCUMENTO WORD (.docx) DEL ALUMNO:
-(NOTA IMPORTANTE: Este texto proviene directamente de un documento digital de Word escrito por el alumno, NO de OCR manuscrito. Evalúa ortografía, puntuación, acentuación, gramática, coherencia y rúbrica con total precisión.)
+TEXTO DIGITAL WORD (.docx, sin OCR):
 """
 ${cleanExtractedText}
 """
 
-INSTRUCCIONES CRÍTICAS:
-1. Devuelve en "evaluacionesLote" exactamente 1 elemento correspondiente a este documento Word.
-2. Indica "paginas": "${itemLabel}".
-3. Pon OBLIGATORIAMENTE "continuacionAlumnoAnterior": false (cada archivo .docx es una entrega independiente).
-4. En "transcripcion", conserva el texto exacto del alumno sin corregir sus errores.
-5. Evalúa TODOS los ${safeRubricCriteria.length} criterios de la rúbrica usando su "criterionId" exacto (niveles 1 a 4, justificación breve de 1 frase) y calcula "notaFinal" sobre 10 (1 decimal).
-6. ${linguisticFocus}
-7. Redacta un "feedbackAlumno" breve (2-3 frases), cercano y motivador en ${langName}.${
+INSTRUCCIONES:
+1. Devuelve en "evaluacionesLote" exactamente 1 elemento. "paginas": "${itemLabel}", "continuacionAlumnoAnterior": false.
+2. Deja "transcripcion": "" (ya conservamos el texto exacto).
+3. Evalúa los ${safeRubricCriteria.length} criterios por "criterionId" (1-4) y calcula "notaFinal" (1 decimal).
+4. ${linguisticFocus}
+${CONCISE_JSON_RULES}${
     hasAnyPendingInRoster
-      ? `\n8. VALORACIÓN DE ASIGNATURA PENDIENTE (LH4/LH5): Si el alumno emparejado tiene indicada una ASIGNATURA PENDIENTE DE CURSO ANTERIOR en la lista oficial, incluye OBLIGATORIAMENTE "valoracionPendiente" ({ "cursoPendiente": "LH4"|"LH5", "suficiente": true|false, "justificacion": "..." en ${langName} }) valorando explícitamente si el nivel demostrado en el ejercicio es suficiente para aprobar esa materia pendiente según sus criterios mínimos.\n9. Devuelve ÚNICAMENTE JSON válido con la clave "evaluacionesLote", sin markdown ni texto adicional.`
-      : `\n8. Devuelve ÚNICAMENTE JSON válido con la clave "evaluacionesLote", sin markdown ni texto adicional.`
-  }`;
+      ? `\n- Si el alumno tiene ASIGNATURA PENDIENTE (LH4/LH5), incluye "valoracionPendiente" ({ cursoPendiente, suficiente, justificacion en ${langName} }).`
+      : ''
+  }
+Devuelve SOLO JSON válido con "evaluacionesLote".`;
 
   const parts: Part[] = [{ text: promptText }];
   // Only optional reference test images (Step 4) are attached; NEVER student image inlineData
@@ -1542,7 +1569,7 @@ INSTRUCCIONES CRÍTICAS:
     ai,
     contents: [{ role: 'user', parts }],
     responseSchema: BATCH_PDF_RESPONSE_SCHEMA,
-    maxOutputTokens: 8192,
+    maxOutputTokens: STANDARD_EVAL_MAX_OUTPUT_TOKENS,
     temperature: 0.25,
     timeoutMs: 150000,
     label: `evaluateBatchDocx(${itemLabel})`,

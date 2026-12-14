@@ -49,7 +49,6 @@ import {
   type ParsedDocxResult,
 } from '../services/docxParserService';
 import {
-  optimizeImageForStorage,
   optimizeJpegForGemini,
   type OptimizedJpegResult,
 } from '../utils/imageOptimizer';
@@ -235,6 +234,7 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
   const [evaluating, setEvaluating] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<AiEvaluationDraft | null>(null);
+  const [transcribedPhotosSig, setTranscribedPhotosSig] = useState<string>('');
 
   const evaluatedIds = useMemo(
     () => new Set((session?.entries || []).map((e) => e.student.id)),
@@ -283,10 +283,12 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
 
   // ---------- Batch Multi-File (Images + Word .docx) Handlers ----------
   const handleAddBatchPhotos = async (files: FileList | File[]) => {
+    const qualityMode = settings.imageQualityMode || 'economy';
     const { hasSupportedFiles, items, errors } = await parseBatchExamFiles(
       files,
       groupStudents,
-      'hist-file'
+      'hist-file',
+      qualityMode
     );
 
     if (!hasSupportedFiles) {
@@ -419,24 +421,22 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
             },
           });
         } else {
-          let optimized = optimizedCacheRef.current.get(photo.id);
+          const qualityMode = settings.imageQualityMode || 'economy';
+          let optimized = photo.optimizedResult || optimizedCacheRef.current.get(photo.id);
           if (!optimized) {
             optimized = await optimizeJpegForGemini(photo.file, {
-              maxWidth: 1200,
-              quality: 0.7,
+              qualityMode,
+              quality: 0.75,
+              enhanceDocument: true,
             });
             optimizedCacheRef.current.set(photo.id, optimized);
           }
 
-          const storageThumb = await optimizeImageForStorage(photo.file, {
-            maxWidth: 1200,
-            quality: 0.7,
-          });
           const studentThumbAsset: StoredImageAsset = {
             id: `stimg-${photo.id}`,
             name: photo.name,
-            dataUrl: storageThumb.dataUrl,
-            sizeKb: storageThumb.sizeKb,
+            dataUrl: optimized.dataUrl,
+            sizeKb: optimized.sizeKb,
           };
 
           const rawReturned = await evaluateBatchPhotoWithAI({
@@ -737,17 +737,22 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
     }
 
     const additions: LatePhotoPreview[] = [];
+    const qualityMode = settings.imageQualityMode || 'economy';
 
     for (const file of incoming) {
       if (!isSupportedImageFile(file)) continue;
-      const opt = await optimizeJpegForGemini(file, { maxWidth: 1200, quality: 0.7 });
+      const opt = await optimizeJpegForGemini(file, {
+        qualityMode,
+        quality: 0.75,
+        enhanceDocument: true,
+      });
       const id = `late-img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       additions.push({
         id,
         mimeType: 'image/jpeg',
         base64Data: opt.base64Data,
         fileName: file.name,
-        previewUrl: URL.createObjectURL(file),
+        previewUrl: opt.dataUrl,
         storageAsset: {
           id,
           name: file.name,
@@ -760,6 +765,7 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
     if (additions.length > 0) {
       setIndividualDocx(null);
       setDocxPreviewOpen(false);
+      setTranscribedPhotosSig('');
       setPhotos((prev) => [...prev, ...additions]);
       setError(null);
     }
@@ -802,6 +808,20 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
           : selectedStudent.pendingSubjects?.lengua ?? null;
 
       const isUsingDocx = inputMode === 'image' && individualDocx !== null;
+      const currentPhotosSig = photos.map((p) => p.id).join('|');
+      const existingTranscription =
+        !isUsingDocx &&
+        inputMode === 'image' &&
+        photos.length > 0 &&
+        transcribedPhotosSig === currentPhotosSig &&
+        draft?.transcription?.trim()
+          ? draft.transcription.trim()
+          : '';
+      const isReusingTranscription = Boolean(existingTranscription);
+
+      if (isReusingTranscription) {
+        onNotify(t.evaluate.reusedTranscriptionNotice, 'info');
+      }
 
       const result = await evaluateStudentWorkWithAI({
         userApiKey: settings.geminiApiKey,
@@ -817,13 +837,22 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
         studentName: selectedStudent.fullName,
         studentTags: selectedStudent.tags,
         pendingCourse,
-        studentText: isUsingDocx ? individualDocx.extractedText : studentText.trim(),
-        images: !isUsingDocx && inputMode === 'image' ? photos : undefined,
+        studentText: isUsingDocx
+          ? individualDocx.extractedText
+          : isReusingTranscription
+            ? existingTranscription
+            : studentText.trim(),
+        images:
+          !isUsingDocx && !isReusingTranscription && inputMode === 'image' ? photos : undefined,
         isDigitalDocx: isUsingDocx,
+        reusedTranscription: isReusingTranscription,
         sourceFileName: isUsingDocx ? individualDocx.fileName : undefined,
       });
 
       setDraft(result);
+      if (!isUsingDocx && inputMode === 'image' && photos.length > 0 && result.transcription.trim()) {
+        setTranscribedPhotosSig(currentPhotosSig);
+      }
       onNotify(t.toasts.evaluationDone, 'success');
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -1267,6 +1296,11 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
                             <span className="absolute left-1 top-1 rounded bg-slate-900/75 px-1 text-[9px] font-bold text-white">
                               #{idx + 1}
                             </span>
+                            {img.storageAsset.sizeKb !== undefined && (
+                              <span className="absolute bottom-1 left-1 rounded bg-emerald-700/90 px-1 py-0.5 font-mono text-[8px] font-bold text-white">
+                                {img.storageAsset.sizeKb} KB
+                              </span>
+                            )}
                             <button
                               type="button"
                               onClick={() => handleRemovePhoto(img.id)}

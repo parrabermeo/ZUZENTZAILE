@@ -12,6 +12,7 @@ import type {
   ClassGroup,
   EvaluationRecord,
   GeminiModelId,
+  ImageQualityMode,
   Language,
   Rubric,
   SavedTestDefinition,
@@ -41,6 +42,7 @@ export const FIRESTORE_TEACHER_SETTINGS_DOC = 'teacherSettings' as const;
 export interface CloudTeacherSettings {
   geminiApiKey?: string;
   geminiModel?: GeminiModelId;
+  imageQualityMode?: ImageQualityMode;
   language?: Language;
   updatedAt?: string;
 }
@@ -304,14 +306,26 @@ export function subscribeToTeacherSettings(
       const remoteModel = isValidCloudGeminiModel(data?.geminiModel)
         ? data.geminiModel
         : undefined;
+      const remoteQuality: ImageQualityMode | undefined =
+        data?.imageQualityMode === 'high' || data?.imageQualityMode === 'economy'
+          ? data.imageQualityMode
+          : undefined;
 
       if (remoteKey) {
         setSyncedGeminiApiKey(remoteKey);
         onRemoteSettings({
           geminiApiKey: remoteKey,
           geminiModel: remoteModel,
+          imageQualityMode: remoteQuality,
         });
         return;
+      }
+
+      if (remoteQuality || remoteModel) {
+        onRemoteSettings({
+          geminiModel: remoteModel,
+          imageQualityMode: remoteQuality,
+        });
       }
 
       const cleanLocal = localFallbackKey.trim();

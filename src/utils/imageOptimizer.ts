@@ -1,3 +1,24 @@
+import type { ImageQualityMode } from '../types';
+
+export const IMAGE_QUALITY_PRESETS: Record<
+  ImageQualityMode,
+  { maxSidePx: number; quality: number }
+> = {
+  economy: { maxSidePx: 1024, quality: 0.75 },
+  high: { maxSidePx: 1440, quality: 0.75 },
+};
+
+export const DEFAULT_DOCUMENT_MAX_SIDE_PX = 1152;
+export const DEFAULT_DOCUMENT_JPEG_QUALITY = 0.75;
+
+export function resolveImageQualityPreset(mode?: ImageQualityMode): {
+  maxSidePx: number;
+  quality: number;
+} {
+  if (mode === 'high') return IMAGE_QUALITY_PRESETS.high;
+  return IMAGE_QUALITY_PRESETS.economy;
+}
+
 export interface OptimizedJpegResult {
   base64Data: string;
   mimeType: 'image/jpeg';
@@ -24,23 +45,39 @@ function loadHtmlImage(file: File): Promise<HTMLImageElement> {
 }
 
 /**
- * Optimizes any image via an offscreen <canvas>:
- * - Caps width at maxWidth (default 1200px) preserving aspect ratio (never upscales)
- * - Fills white background (so PNG transparency renders cleanly as JPEG)
- * - Encodes as JPEG with quality 0.70 (crisp text & handwriting, safe for Firestore 1MB doc limit)
+ * Optimizes any photo/image via an offscreen <canvas> for low-token, high-legibility Gemini OCR:
+ * - Caps the LONGEST side (width or height, respecting portrait/vertical orientation)
+ *   at `maxSide` (default 1152px, or 1024px Economy / 1440px High from user Settings)
+ * - Applies a document legibility filter `grayscale(100%) contrast(115%)` to strip colored
+ *   paper shadows and sharpen handwriting ink at smaller resolutions
+ * - Exports lightweight `image/jpeg` at quality 0.75 and reports compressed `sizeKb`
  */
 export async function optimizeJpegForGemini(
   file: File,
-  options: { maxWidth?: number; quality?: number } = {}
+  options: {
+    maxSide?: number;
+    maxWidth?: number;
+    quality?: number;
+    enhanceDocument?: boolean;
+    qualityMode?: ImageQualityMode;
+  } = {}
 ): Promise<OptimizedJpegResult> {
-  const maxWidth = options.maxWidth ?? 1200;
-  const quality = options.quality ?? 0.7;
+  const preset = options.qualityMode ? resolveImageQualityPreset(options.qualityMode) : null;
+  const maxSide =
+    options.maxSide ??
+    options.maxWidth ??
+    preset?.maxSidePx ??
+    DEFAULT_DOCUMENT_MAX_SIDE_PX;
+  const quality = options.quality ?? preset?.quality ?? DEFAULT_DOCUMENT_JPEG_QUALITY;
+  const enhanceDocument = options.enhanceDocument !== false;
 
   const img = await loadHtmlImage(file);
   const naturalW = Math.max(1, img.naturalWidth || img.width);
   const naturalH = Math.max(1, img.naturalHeight || img.height);
 
-  const scale = naturalW > maxWidth ? maxWidth / naturalW : 1;
+  // Cap the longest dimension while strictly preserving original aspect ratio and portrait orientation
+  const longestSide = Math.max(naturalW, naturalH);
+  const scale = longestSide > maxSide ? maxSide / longestSide : 1;
   const targetW = Math.max(1, Math.round(naturalW * scale));
   const targetH = Math.max(1, Math.round(naturalH * scale));
 
@@ -55,7 +92,14 @@ export async function optimizeJpegForGemini(
 
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, targetW, targetH);
+
+  if (enhanceDocument && 'filter' in ctx) {
+    ctx.filter = 'grayscale(100%) contrast(115%)';
+  }
   ctx.drawImage(img, 0, 0, targetW, targetH);
+  if ('filter' in ctx) {
+    ctx.filter = 'none';
+  }
 
   const dataUrl = canvas.toDataURL('image/jpeg', quality);
   const commaIdx = dataUrl.indexOf(',');
@@ -77,16 +121,25 @@ export async function optimizeJpegForGemini(
 }
 
 /**
- * Generates an archival compressed JPEG via <canvas> (default maxWidth 1200px, quality 0.70)
- * safe for individual Firestore documents (< 1 MB) and IndexedDB.
+ * Generates an archival compressed JPEG via <canvas> (longest side capped, grayscale + contrast,
+ * JPEG quality 0.75) kept in local IndexedDB (`EbaluazioaLH6_DB`).
  */
 export async function optimizeImageForStorage(
   file: File,
-  options: { maxWidth?: number; quality?: number } = {}
+  options: {
+    maxSide?: number;
+    maxWidth?: number;
+    quality?: number;
+    enhanceDocument?: boolean;
+    qualityMode?: ImageQualityMode;
+  } = {}
 ): Promise<{ dataUrl: string; sizeKb: number }> {
   const res = await optimizeJpegForGemini(file, {
-    maxWidth: options.maxWidth ?? 1200,
-    quality: options.quality ?? 0.7,
+    maxSide: options.maxSide,
+    maxWidth: options.maxWidth,
+    quality: options.quality ?? DEFAULT_DOCUMENT_JPEG_QUALITY,
+    enhanceDocument: options.enhanceDocument ?? true,
+    qualityMode: options.qualityMode,
   });
   return {
     dataUrl: res.dataUrl,

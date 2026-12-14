@@ -1,5 +1,6 @@
 import mammoth from 'mammoth';
-import type { Student } from '../types';
+import type { ImageQualityMode, Student } from '../types';
+import { optimizeJpegForGemini, type OptimizedJpegResult } from '../utils/imageOptimizer';
 
 export const DOCX_MIME_TYPE =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -55,6 +56,8 @@ export interface ParsedBatchExamItem {
   sizeBytes: number;
   previewUrl: string;
   kind: 'image' | 'docx';
+  optimizedSizeKb?: number;
+  optimizedResult?: OptimizedJpegResult;
   extractedText?: string;
   wordCount?: number;
   preMatchedStudentId?: string | null;
@@ -63,12 +66,14 @@ export interface ParsedBatchExamItem {
 
 /**
  * Validates and prepares one or multiple uploaded exam files (images and/or `.docx`)
- * in parallel using `Promise.all`, extracting Word text and auto-matching students by filename.
+ * in parallel using `Promise.all`, extracting Word text, auto-matching students by filename,
+ * and optimizing images (grayscale + contrast + longest-side cap + JPEG 0.75) to show final KB.
  */
 export async function parseBatchExamFiles(
   incoming: FileList | File[],
   roster: Student[],
-  idPrefix = 'bfile'
+  idPrefix = 'bfile',
+  qualityMode: ImageQualityMode = 'economy'
 ): Promise<{
   hasSupportedFiles: boolean;
   items: ParsedBatchExamItem[];
@@ -111,15 +116,34 @@ export async function parseBatchExamFiles(
         }
       }
 
-      const item: ParsedBatchExamItem = {
-        id,
-        file,
-        name: file.name,
-        sizeBytes: file.size,
-        previewUrl: URL.createObjectURL(file),
-        kind: 'image',
-      };
-      return { ok: true as const, item };
+      try {
+        const optimized = await optimizeJpegForGemini(file, {
+          qualityMode,
+          quality: 0.75,
+          enhanceDocument: true,
+        });
+        const item: ParsedBatchExamItem = {
+          id,
+          file,
+          name: file.name,
+          sizeBytes: file.size,
+          previewUrl: optimized.dataUrl,
+          kind: 'image',
+          optimizedSizeKb: optimized.sizeKb,
+          optimizedResult: optimized,
+        };
+        return { ok: true as const, item };
+      } catch {
+        const item: ParsedBatchExamItem = {
+          id,
+          file,
+          name: file.name,
+          sizeBytes: file.size,
+          previewUrl: URL.createObjectURL(file),
+          kind: 'image',
+        };
+        return { ok: true as const, item };
+      }
     })
   );
 

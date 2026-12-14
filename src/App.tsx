@@ -277,16 +277,25 @@ export function App() {
         const incomingKey = remoteConfig.geminiApiKey?.trim();
         if (!incomingKey) return;
 
-        setSyncedGeminiApiKey(incomingKey);
+        if (incomingKey) {
+          setSyncedGeminiApiKey(incomingKey);
+        }
         setSettings((prev) => {
+          const nextKey = incomingKey || prev.geminiApiKey;
           const nextModel = remoteConfig.geminiModel || prev.geminiModel;
-          if (prev.geminiApiKey === incomingKey && prev.geminiModel === nextModel) {
+          const nextQuality = remoteConfig.imageQualityMode || prev.imageQualityMode || 'economy';
+          if (
+            prev.geminiApiKey === nextKey &&
+            prev.geminiModel === nextModel &&
+            (prev.imageQualityMode || 'economy') === nextQuality
+          ) {
             return prev;
           }
           const updated: AppSettings = {
             ...prev,
-            geminiApiKey: incomingKey,
+            geminiApiKey: nextKey,
             geminiModel: nextModel,
+            imageQualityMode: nextQuality,
           };
           saveSettings(updated);
           return updated;
@@ -499,6 +508,7 @@ export function App() {
       void saveTeacherSettingsToFirestore({
         geminiApiKey: cleanKey,
         geminiModel: normalized.geminiModel,
+        imageQualityMode: normalized.imageQualityMode || 'economy',
         language: normalized.language,
       }).catch((err) => {
         const msg = err instanceof Error ? err.message : String(err);

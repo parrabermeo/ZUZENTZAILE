@@ -36,6 +36,7 @@ import type {
 import type { Translations } from '../i18n/translations';
 import { DEFAULT_GEMINI_MODEL } from '../services/geminiService';
 import { STUDENT_UPLOAD_ACCEPT } from '../services/docxParserService';
+import type { OptimizedJpegResult } from '../utils/imageOptimizer';
 import { EvaluationEditorPanel } from './EvaluationEditorPanel';
 import { GoogleDriveLinkInput } from './GoogleDriveLinkInput';
 
@@ -46,6 +47,8 @@ export interface BatchPhotoItem {
   sizeBytes: number;
   previewUrl: string;
   kind?: 'image' | 'docx';
+  optimizedSizeKb?: number;
+  optimizedResult?: OptimizedJpegResult;
   extractedText?: string;
   wordCount?: number;
   preMatchedStudentId?: string | null;
@@ -488,6 +491,11 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
                         <span className="absolute left-1 top-1 flex h-5 min-w-5 items-center justify-center rounded bg-slate-900/85 px-1 font-mono text-[10px] font-extrabold text-white">
                           {idx + 1}
                         </span>
+                        {photo.optimizedSizeKb !== undefined && (
+                          <span className="absolute bottom-1 left-1 rounded bg-emerald-700/90 px-1.5 py-0.5 font-mono text-[9px] font-bold text-white shadow-2xs">
+                            {photo.optimizedSizeKb} KB
+                          </span>
+                        )}
                         {!processing && (
                           <button
                             type="button"

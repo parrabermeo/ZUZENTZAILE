@@ -23,12 +23,14 @@ import {
   FolderOpen,
   LogOut,
   Cloud,
+  Camera,
 } from 'lucide-react';
 import type {
   AppSettings,
   BackupPayload,
   FirebaseRuntimeConfig,
   GeminiModelId,
+  ImageQualityMode,
   StorageMode,
 } from '../types';
 import type { Translations } from '../i18n/translations';
@@ -106,6 +108,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const backupFileRef = useRef<HTMLInputElement>(null);
 
   const [model, setModel] = useState<GeminiModelId>(settings.geminiModel);
+  const [imageQualityMode, setImageQualityMode] = useState<ImageQualityMode>(
+    settings.imageQualityMode || 'economy'
+  );
   const [apiKey, setApiKey] = useState(settings.geminiApiKey);
   const [showKey, setShowKey] = useState(false);
   const [showFirebase, setShowFirebase] = useState(false);
@@ -137,6 +142,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (!open) return;
     let cancelled = false;
     setModel(settings.geminiModel);
+    setImageQualityMode(settings.imageQualityMode || 'economy');
     setApiKey(settings.geminiApiKey);
     setFbConfig(settings.firebaseConfig || EMPTY_FB);
     setTestResult(null);
@@ -262,6 +268,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     onSave({
       ...settings,
       geminiModel: model,
+      imageQualityMode,
       geminiApiKey: apiKey.trim(),
       firebaseConfig: cleanedFb,
     });
@@ -635,6 +642,55 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </button>
                   );
                 })}
+              </div>
+            </div>
+
+            {/* Camera & Document Image Quality Mode (Token Optimization) */}
+            <div className="space-y-2">
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                <Camera className="h-3.5 w-3.5 text-emerald-600" />
+                <span>{t.settings.imageQualityLabel}</span>
+              </label>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setImageQualityMode('economy')}
+                  className={`flex flex-col items-start rounded-xl border p-3 text-left transition-all ${
+                    imageQualityMode === 'economy'
+                      ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-500'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs font-bold text-slate-900">
+                      {t.settings.imageQualityEconomyTitle}
+                    </span>
+                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                      {t.settings.imageQualityEconomyBadge}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-slate-600">
+                    {t.settings.imageQualityEconomyDesc}
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setImageQualityMode('high')}
+                  className={`flex flex-col items-start rounded-xl border p-3 text-left transition-all ${
+                    imageQualityMode === 'high'
+                      ? 'border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-500'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
+                  }`}
+                >
+                  <span className="text-xs font-bold text-slate-900">
+                    {t.settings.imageQualityHighTitle}
+                  </span>
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-slate-600">
+                    {t.settings.imageQualityHighDesc}
+                  </p>
+                </button>
               </div>
             </div>
 

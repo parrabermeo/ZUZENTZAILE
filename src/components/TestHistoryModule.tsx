@@ -361,8 +361,13 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
     setUploadingSessionKey(targetSession.key);
     try {
       const additions: StoredImageAsset[] = [];
+      const qualityMode = settings.imageQualityMode || 'economy';
       for (const file of validFiles) {
-        const opt = await optimizeImageForStorage(file, { maxWidth: 1200, quality: 0.7 });
+        const opt = await optimizeImageForStorage(file, {
+          qualityMode,
+          quality: 0.75,
+          enhanceDocument: true,
+        });
         additions.push({
           id: `ref-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           name: file.name,

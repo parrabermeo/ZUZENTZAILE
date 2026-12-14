@@ -67,7 +67,6 @@ import {
 } from '../services/docxParserService';
 import { TEXT_TYPOLOGIES, getBaseRubric } from '../data/defaultRubrics';
 import {
-  optimizeImageForStorage,
   optimizeJpegForGemini,
   type OptimizedJpegResult,
 } from '../utils/imageOptimizer';
@@ -282,6 +281,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
   const [evaluating, setEvaluating] = useState<boolean>(false);
   const [evalError, setEvalError] = useState<string | null>(null);
   const [draft, setDraft] = useState<AiEvaluationDraft | null>(null);
+  const [transcribedImageSig, setTranscribedImageSig] = useState<string>('');
   const [savedForCurrentStudent, setSavedForCurrentStudent] = useState<boolean>(false);
   const [sessionEvaluatedIds, setSessionEvaluatedIds] = useState<Record<string, number>>({});
 
@@ -396,12 +396,15 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
   }, [studentText]);
 
   const clearWorkForNextStudent = () => {
-    images.forEach((img) => URL.revokeObjectURL(img.previewUrl));
+    images.forEach((img) => {
+      if (img.previewUrl.startsWith('blob:')) URL.revokeObjectURL(img.previewUrl);
+    });
     setImages([]);
     setIndividualDocx(null);
     setDocxPreviewOpen(false);
     setStudentText('');
     setDraft(null);
+    setTranscribedImageSig('');
     setEvalError(null);
     setSavedForCurrentStudent(false);
   };
@@ -433,15 +436,20 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
     setOptimizingRefPhotos(true);
     try {
       const additions: ReferencePhotoItem[] = [];
+      const qualityMode = settings.imageQualityMode || 'economy';
       for (const file of validFiles) {
-        const opt = await optimizeJpegForGemini(file, { maxWidth: 1200, quality: 0.7 });
+        const opt = await optimizeJpegForGemini(file, {
+          qualityMode,
+          quality: 0.75,
+          enhanceDocument: true,
+        });
         const id = `ref-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         additions.push({
           id,
           mimeType: 'image/jpeg',
           base64Data: opt.base64Data,
           fileName: file.name,
-          previewUrl: URL.createObjectURL(file),
+          previewUrl: opt.dataUrl,
           sizeKb: opt.sizeKb,
           storageAsset: {
             id,
@@ -523,17 +531,22 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
     }
 
     const additions: PreviewImage[] = [];
+    const qualityMode = settings.imageQualityMode || 'economy';
 
     for (const file of incoming) {
       if (!isSupportedImageFile(file)) continue;
-      const opt = await optimizeJpegForGemini(file, { maxWidth: 1200, quality: 0.7 });
+      const opt = await optimizeJpegForGemini(file, {
+        qualityMode,
+        quality: 0.75,
+        enhanceDocument: true,
+      });
       const id = `img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       additions.push({
         id,
         mimeType: 'image/jpeg',
         base64Data: opt.base64Data,
         fileName: file.name,
-        previewUrl: URL.createObjectURL(file),
+        previewUrl: opt.dataUrl,
         storageAsset: {
           id,
           name: file.name,
@@ -546,6 +559,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
     if (additions.length > 0) {
       setIndividualDocx(null);
       setDocxPreviewOpen(false);
+      setTranscribedImageSig('');
       setImages((prev) => [...prev, ...additions]);
       setInputMode('image');
       setEvalError(null);
@@ -663,9 +677,26 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
           : selectedStudent.pendingSubjects?.lengua ?? null;
 
       const isUsingDocx = inputMode === 'image' && individualDocx !== null;
-      const combinedDocxText = isUsingDocx
+      const currentImagesSig = images.map((img) => img.id).join('|');
+      const existingDraftTranscription =
+        !isUsingDocx &&
+        inputMode === 'image' &&
+        images.length > 0 &&
+        transcribedImageSig === currentImagesSig &&
+        draft?.transcription?.trim()
+          ? draft.transcription.trim()
+          : '';
+      const isReusingTranscription = Boolean(existingDraftTranscription);
+
+      const combinedText = isUsingDocx
         ? [individualDocx.extractedText, studentText.trim()].filter(Boolean).join('\n\n')
-        : studentText.trim();
+        : isReusingTranscription
+          ? [existingDraftTranscription, studentText.trim()].filter(Boolean).join('\n\n')
+          : studentText.trim();
+
+      if (isReusingTranscription) {
+        onNotify(t.evaluate.reusedTranscriptionNotice, 'info');
+      }
 
       const result = await evaluateStudentWorkWithAI({
         userApiKey: settings.geminiApiKey,
@@ -681,13 +712,18 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
         studentName: selectedStudent.fullName,
         studentTags: selectedStudent.tags,
         pendingCourse,
-        studentText: combinedDocxText,
-        images: !isUsingDocx && inputMode === 'image' ? images : undefined,
+        studentText: combinedText,
+        images:
+          !isUsingDocx && !isReusingTranscription && inputMode === 'image' ? images : undefined,
         isDigitalDocx: isUsingDocx,
+        reusedTranscription: isReusingTranscription,
         sourceFileName: isUsingDocx ? individualDocx.fileName : undefined,
       });
 
       setDraft(result);
+      if (!isUsingDocx && inputMode === 'image' && images.length > 0 && result.transcription.trim()) {
+        setTranscribedImageSig(currentImagesSig);
+      }
       onNotify(t.toasts.evaluationDone, 'success');
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -811,12 +847,14 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
     }
   };
 
-  // Batch Files Handlers (Images -> canvas 1200px 0.70, Word .docx -> parallel Promise.all extraction + filename auto-match)
+  // Batch Files Handlers (Images -> canvas longest-side + grayscale/contrast + JPEG 0.75, Word .docx -> parallel Promise.all)
   const handleAddBatchPhotos = async (incoming: FileList | File[]) => {
+    const qualityMode = settings.imageQualityMode || 'economy';
     const { hasSupportedFiles, items, errors } = await parseBatchExamFiles(
       incoming,
       groupStudents,
-      'bfile'
+      'bfile',
+      qualityMode
     );
 
     if (!hasSupportedFiles) {
@@ -1019,26 +1057,23 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
             setFailedPhotos((prev) => prev.filter((fp) => fp.photoId !== photo.id));
           }
         } else {
-          // Optimize JPEG via lightweight <canvas> (max width 1200px, quality 0.70) & cache for retries
-          let optimized = optimizedCacheRef.current.get(photo.id);
+          // Reuse already-optimized JPEG (grayscale + contrast + longest-side cap + JPEG 0.75) or optimize now
+          const qualityMode = settings.imageQualityMode || 'economy';
+          let optimized = photo.optimizedResult || optimizedCacheRef.current.get(photo.id);
           if (!optimized) {
             optimized = await optimizeJpegForGemini(photo.file, {
-              maxWidth: 1200,
-              quality: 0.7,
+              qualityMode,
+              quality: 0.75,
+              enhanceDocument: true,
             });
             optimizedCacheRef.current.set(photo.id, optimized);
           }
 
-          // Prepare compressed archival JPEG (1200px, quality 0.70) kept in local IndexedDB
-          const storageThumb = await optimizeImageForStorage(photo.file, {
-            maxWidth: 1200,
-            quality: 0.7,
-          });
           const studentThumbAsset: StoredImageAsset = {
             id: `stimg-${photo.id}`,
             name: photo.name,
-            dataUrl: storageThumb.dataUrl,
-            sizeKb: storageThumb.sizeKb,
+            dataUrl: optimized.dataUrl,
+            sizeKb: optimized.sizeKb,
           };
 
           if (abortController.signal.aborted) {
@@ -1871,7 +1906,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                         className="h-full w-full object-cover"
                       />
                       <span className="absolute left-1 top-1 rounded bg-indigo-700/90 px-1 py-0.5 font-mono text-[9px] font-bold text-white">
-                        #{idx + 1}
+                        #{idx + 1} · {refImg.sizeKb} KB
                       </span>
                       <button
                         type="button"
@@ -2275,8 +2310,15 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                                 alt={img.fileName}
                                 className="h-full w-full object-cover"
                               />
-                              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-900/70 to-transparent px-2.5 py-1.5 text-[10px] font-semibold text-white truncate">
-                                {idx + 1}. {img.fileName}
+                              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-900/75 to-transparent px-2.5 py-1.5 flex items-center justify-between gap-1 text-[10px] font-semibold text-white">
+                                <span className="truncate">
+                                  {idx + 1}. {img.fileName}
+                                </span>
+                                {img.storageAsset.sizeKb !== undefined && (
+                                  <span className="shrink-0 rounded bg-emerald-600/90 px-1.5 py-0.5 font-mono text-[9px] font-bold text-white">
+                                    {img.storageAsset.sizeKb} KB
+                                  </span>
+                                )}
                               </div>
                               <button
                                 type="button"
