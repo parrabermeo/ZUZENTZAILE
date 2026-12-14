@@ -117,6 +117,17 @@ export const translations = {
       apiKeyMissing: 'API Gakorik ez',
       apiKeyReady: 'API Prest',
     },
+    headerBell: {
+      buttonTitle: 'Bidali gabeko txostenak',
+      panelTitle: 'Bidaltzeko zain dauden txostenak',
+      pendingTestsCount: (n: number) =>
+        n === 1 ? 'Proba 1 korreoak bidaltzeko zain' : `${n} proba korreoak bidaltzeko zain`,
+      pendingStudentsLabel: (n: number) =>
+        n === 1 ? 'Ikasle 1i bidaltzeke' : `${n} ikasleri bidaltzeke`,
+      sendEmailsBtn: 'Bidali korreoak',
+      openInHistoryHint: 'Ireki proba Proben Historialean',
+      emptyState: 'Ez dago bidali gabeko txostenik',
+    },
     students: {
       title: 'Ikasleriaren Kudeaketa (Gela)',
       subtitle: 'Kudeatu LH6ko taldeak, inportatu ikasleen zerrendak eta antolatu haien espedienteak.',
@@ -344,7 +355,9 @@ export const translations = {
       imageQualityHighDesc:
         'Kaligrafia zail, txiki edo arkatz oso argiko orrietarako (gris-eskala + kontrastea).',
       apiKeyLabel: 'Gemini API Gakoa (aukerako gainidazketa)',
-      apiKeyPlaceholder: 'AIza... / AQ...',
+      apiKeyPlaceholder: '••••••••••••',
+      showApiKeyTitle: 'Erakutsi API gakoa',
+      hideApiKeyTitle: 'Ezkutatu API gakoa',
       envKeyActive:
         '.env fitxategiko VITE_GEMINI_API_KEY automatikoki aktibo dago. Utzi eremu hau hutsik lehenetsia erabiltzeko edo idatzi beste gako bat probatzeko.',
       cloudKeySyncedHint:
@@ -931,6 +944,17 @@ export const translations = {
       apiKeyMissing: 'Sin API Key',
       apiKeyReady: 'API Lista',
     },
+    headerBell: {
+      buttonTitle: 'Informes pendientes de envío',
+      panelTitle: 'Informes pendientes de envío',
+      pendingTestsCount: (n: number) =>
+        n === 1 ? '1 prueba con correos pendientes' : `${n} pruebas con correos pendientes`,
+      pendingStudentsLabel: (n: number) =>
+        n === 1 ? 'Pendiente de enviar a 1 alumno' : `Pendiente de enviar a ${n} alumnos`,
+      sendEmailsBtn: 'Enviar correos',
+      openInHistoryHint: 'Abrir prueba en Historial de Pruebas',
+      emptyState: 'No hay informes pendientes de envío',
+    },
     students: {
       title: 'Gestión de Alumnado (Gela / Aula)',
       subtitle: 'Administra tus grupos de 6º de Primaria, importa listados y organiza el expediente de cada alumno.',
@@ -1158,7 +1182,9 @@ export const translations = {
       imageQualityHighDesc:
         'Recomendado para caligrafías difíciles, letra muy pequeña o lápiz suave (grises + contraste).',
       apiKeyLabel: 'API Key de Gemini (opcional · sobrescribir)',
-      apiKeyPlaceholder: 'AIza... / AQ...',
+      apiKeyPlaceholder: '••••••••••••',
+      showApiKeyTitle: 'Mostrar clave API',
+      hideApiKeyTitle: 'Ocultar clave API',
       envKeyActive:
         'VITE_GEMINI_API_KEY de .env está activa automáticamente por defecto. Deja este campo vacío para usarla o escribe otra clave solo si quieres probar una distinta.',
       cloudKeySyncedHint:

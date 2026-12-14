@@ -87,6 +87,7 @@ import {
 import { SECTION_THEMES } from './utils/sectionThemes';
 import { createSampleClassroom } from './data/sampleData';
 import { Sidebar } from './components/Sidebar';
+import { PendingEmailsBellPopover } from './components/PendingEmailsBellPopover';
 import type { TestSessionUpdatePayload } from './components/EditTestSessionModal';
 import { StudentsModule } from './components/StudentsModule';
 import { StudentDossierView } from './components/StudentDossierView';
@@ -131,6 +132,12 @@ export function App() {
   const [activeDossierStudentId, setActiveDossierStudentId] = useState<string | null>(null);
   const [dossierEditStudentModal, setDossierEditStudentModal] = useState<Student | null>(null);
   const [preselectedStudentId, setPreselectedStudentId] = useState<string | null>(null);
+  const [historyFocusTarget, setHistoryFocusTarget] = useState<{
+    groupId: string;
+    type: 'reading' | 'writing';
+    sessionKey: string;
+    nonce: number;
+  } | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
@@ -1276,6 +1283,28 @@ export function App() {
               </button>
             )}
 
+            {/* Pending Evaluation Emails Bell Popover (Direct per-test sequential Gmail sending) */}
+            <PendingEmailsBellPopover
+              groups={groups}
+              students={students}
+              savedTests={savedTests}
+              teacherEmail={authUser.email}
+              lang={lang}
+              t={t}
+              onMarkEvaluationEmailSent={handleMarkEvaluationEmailSent}
+              onOpenTestInHistory={(session) => {
+                setActiveDossierStudentId(null);
+                setActiveTab('history');
+                setHistoryFocusTarget({
+                  groupId: session.groupId,
+                  type: session.type,
+                  sessionKey: session.key,
+                  nonce: Date.now(),
+                });
+              }}
+              onNotify={pushToast}
+            />
+
             {/* Instant Interface Language Switcher (EU / ES) */}
             <div
               className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-100/80 p-0.5"
@@ -1400,6 +1429,7 @@ export function App() {
                   savedRubrics={rubrics}
                   settings={settings}
                   teacherEmail={authUser.email}
+                  focusTarget={historyFocusTarget}
                   lang={lang}
                   t={t}
                   onSaveEvaluation={handleSaveEvaluation}

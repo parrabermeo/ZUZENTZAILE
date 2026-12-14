@@ -139,8 +139,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [importMode, setImportMode] = useState<'replace' | 'merge'>('replace');
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setShowKey(false);
+      return;
+    }
     let cancelled = false;
+    setShowKey(false);
     setModel(settings.geminiModel);
     setImageQualityMode(settings.imageQualityMode || 'economy');
     setApiKey(settings.geminiApiKey);
@@ -706,16 +710,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     type={showKey ? 'text' : 'password'}
                     value={apiKey}
                     onChange={(e) => setApiKey(e.target.value)}
+                    autoComplete="off"
+                    spellCheck={false}
                     placeholder={
-                      hasEnvKey ? 'VITE_GEMINI_API_KEY (active)' : t.settings.apiKeyPlaceholder
+                      hasEnvKey ? '•••••••••••• (VITE_GEMINI_API_KEY)' : t.settings.apiKeyPlaceholder
                     }
                     className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 pr-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                   />
                   <button
                     type="button"
                     onClick={() => setShowKey((v) => !v)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:text-slate-600"
-                    tabIndex={-1}
+                    aria-label={showKey ? t.settings.hideApiKeyTitle : t.settings.showApiKeyTitle}
+                    title={showKey ? t.settings.hideApiKeyTitle : t.settings.showApiKeyTitle}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition"
                   >
                     {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>

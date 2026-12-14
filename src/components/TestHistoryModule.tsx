@@ -219,6 +219,12 @@ interface TestHistoryModuleProps {
   savedRubrics: Rubric[];
   settings: AppSettings;
   teacherEmail?: string | null;
+  focusTarget?: {
+    groupId: string;
+    type: SkillMode;
+    sessionKey: string;
+    nonce: number;
+  } | null;
   lang: Language;
   t: Translations;
   onSaveEvaluation: (studentId: string, record: EvaluationRecord) => void;
@@ -262,6 +268,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
   savedRubrics,
   settings,
   teacherEmail,
+  focusTarget,
   lang,
   t,
   onSaveEvaluation,
@@ -289,6 +296,17 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
   const [expandedModalityKeys, setExpandedModalityKeys] = useState<Record<string, boolean>>({});
   const [expandedSessions, setExpandedSessions] = useState<Record<string, boolean>>({});
   const [editingSession, setEditingSession] = useState<GroupedTestSession | null>(null);
+
+  // When navigated from the top-bar Bell popover, auto-expand the target test's class, modality, and student list
+  useEffect(() => {
+    if (!focusTarget) return;
+    setExpandedClassIds((prev) => ({ ...prev, [focusTarget.groupId]: true }));
+    setExpandedModalityKeys((prev) => ({
+      ...prev,
+      [`${focusTarget.groupId}::${focusTarget.type}`]: true,
+    }));
+    setExpandedSessions((prev) => ({ ...prev, [focusTarget.sessionKey]: true }));
+  }, [focusTarget]);
   const [pendingDeleteSession, setPendingDeleteSession] = useState<GroupedTestSession | null>(null);
   const [lateSubmissionSessionKey, setLateSubmissionSessionKey] = useState<string | null>(null);
   const [uploadingSessionKey, setUploadingSessionKey] = useState<string | null>(null);
