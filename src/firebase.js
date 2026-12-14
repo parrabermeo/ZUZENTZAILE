@@ -18,12 +18,20 @@ export const firebaseConfig = {
 };
 
 /**
- * Private teacher allowlist email.
- * Defaults to the school corporate Google Workspace account (can be overridden via VITE_ALLOWED_EMAIL in .env).
+ * Private teacher allowlist emails (corporate Google Workspace accounts).
+ * Can be extended via comma-separated VITE_ALLOWED_EMAIL in .env.
  */
-export const ALLOWED_TEACHER_EMAIL =
-  (import.meta.env.VITE_ALLOWED_EMAIL && import.meta.env.VITE_ALLOWED_EMAIL.trim()) ||
-  'parra.ander@ignacioaldekoa.net';
+export const ALLOWED_TEACHER_EMAILS = [
+  'parra.ander@ignacioaldekoa.net',
+  'oguiza.aritz@ignacioaldekoa.net',
+  ...(import.meta.env.VITE_ALLOWED_EMAIL
+    ? import.meta.env.VITE_ALLOWED_EMAIL.split(/[,;\s]+/)
+        .map((e) => e.trim().toLowerCase())
+        .filter(Boolean)
+    : []),
+];
+
+export const ALLOWED_TEACHER_EMAIL = ALLOWED_TEACHER_EMAILS[0];
 
 export const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 

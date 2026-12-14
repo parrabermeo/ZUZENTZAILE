@@ -60,6 +60,8 @@ import { optimizeImageForStorage } from '../utils/imageOptimizer';
 import { findMatchingStudentEmail } from '../data/studentEmailDirectory';
 import { buildStudentReportEmail } from '../utils/reportEmail';
 import { getValidGmailAccessToken, sendEvaluationEmail } from '../services/gmailService';
+import { canTeacherViewClassSubject } from '../config/teacherPermissions';
+import { compareStudentsBySurname } from '../utils/studentSort';
 import { AddLateSubmissionModal } from './AddLateSubmissionModal';
 import {
   EditTestSessionModal,
@@ -193,7 +195,7 @@ export function buildTestSessions(
     const avg =
       session.entries.length > 0 ? Number((sum / session.entries.length).toFixed(1)) : 0;
 
-    session.entries.sort((a, b) => a.student.fullName.localeCompare(b.student.fullName));
+    session.entries.sort((a, b) => compareStudentsBySurname(a.student, b.student));
     return {
       ...session,
       averageScore: avg,
@@ -216,6 +218,7 @@ interface TestHistoryModuleProps {
   savedTests: SavedTestDefinition[];
   savedRubrics: Rubric[];
   settings: AppSettings;
+  teacherEmail?: string | null;
   lang: Language;
   t: Translations;
   onSaveEvaluation: (studentId: string, record: EvaluationRecord) => void;
@@ -258,6 +261,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
   savedTests,
   savedRubrics,
   settings,
+  teacherEmail,
   lang,
   t,
   onSaveEvaluation,
@@ -384,8 +388,11 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
   };
 
   const allSessions = useMemo(
-    () => buildTestSessions(groups, students, savedTests),
-    [groups, students, savedTests]
+    () =>
+      buildTestSessions(groups, students, savedTests).filter((session) =>
+        canTeacherViewClassSubject(teacherEmail, session.groupName, session.asignatura)
+      ),
+    [groups, students, savedTests, teacherEmail]
   );
 
   const activeLateSession = useMemo(
@@ -1397,6 +1404,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
         session={editingSession}
         groups={groups}
         savedRubrics={savedRubrics}
+        teacherEmail={teacherEmail}
         lang={lang}
         t={t}
         onClose={() => setEditingSession(null)}

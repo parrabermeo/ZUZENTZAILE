@@ -19,7 +19,11 @@ import {
   signOut,
   type User,
 } from 'firebase/auth';
-import { ALLOWED_TEACHER_EMAIL, auth, googleProvider } from './firebase.js';
+import { auth, googleProvider } from './firebase.js';
+import {
+  canTeacherViewClassSubject,
+  isAuthorizedTeacherEmail,
+} from './config/teacherPermissions';
 import type {
   AppSettings,
   BackupPayload,
@@ -188,10 +192,7 @@ export function App() {
         return;
       }
 
-      const email = (user.email || '').trim().toLowerCase();
-      const allowed = ALLOWED_TEACHER_EMAIL.trim().toLowerCase();
-
-      if (!email || email !== allowed) {
+      if (!isAuthorizedTeacherEmail(user.email)) {
         clearGmailAccessToken();
         await signOut(auth).catch(() => undefined);
         if (!active) return;
@@ -1019,8 +1020,11 @@ export function App() {
   };
 
   const testSessionCount = useMemo(
-    () => buildTestSessions(groups, students, savedTests).length,
-    [groups, students, savedTests]
+    () =>
+      buildTestSessions(groups, students, savedTests).filter((session) =>
+        canTeacherViewClassSubject(authUser?.email, session.groupName, session.asignatura)
+      ).length,
+    [groups, students, savedTests, authUser?.email]
   );
 
   // Backup Export, Import & Real-Time PC File Sync
@@ -1324,6 +1328,7 @@ export function App() {
               group={groups.find((g) => g.id === activeDossierStudent.groupId)}
               savedRubrics={rubrics}
               settings={settings}
+              teacherEmail={authUser.email}
               lang={lang}
               t={t}
               onBack={() => setActiveDossierStudentId(null)}
@@ -1339,6 +1344,7 @@ export function App() {
                 <StudentsModule
                   groups={groups}
                   students={students}
+                  teacherEmail={authUser.email}
                   lang={lang}
                   t={t}
                   onAddGroup={handleAddGroup}
@@ -1373,6 +1379,7 @@ export function App() {
                   savedRubrics={rubrics}
                   preselectedStudentId={preselectedStudentId}
                   settings={settings}
+                  teacherEmail={authUser.email}
                   lang={lang}
                   t={t}
                   onSaveEvaluation={handleSaveEvaluation}
@@ -1392,6 +1399,7 @@ export function App() {
                   savedTests={savedTests}
                   savedRubrics={rubrics}
                   settings={settings}
+                  teacherEmail={authUser.email}
                   lang={lang}
                   t={t}
                   onSaveEvaluation={handleSaveEvaluation}
@@ -1412,6 +1420,7 @@ export function App() {
                 <ReportsModule
                   groups={groups}
                   students={students}
+                  teacherEmail={authUser.email}
                   lang={lang}
                   t={t}
                   onOpenStudentDossier={(studentId) => setActiveDossierStudentId(studentId)}

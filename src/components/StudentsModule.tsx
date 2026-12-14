@@ -21,7 +21,13 @@ import type { ClassGroup, GroupColor, Language, Student, SubjectId } from '../ty
 import { getTagDisplay, type Translations } from '../i18n/translations';
 import { computeStudentTrend, type StudentTrendResult } from '../utils/analytics';
 import { getScoreBadgeClasses } from '../utils/scoreStyles';
-import { resolveEvaluationSubject } from '../utils/subjects';
+import {
+  getSubjectBadgeClasses,
+  getSubjectLabel,
+  resolveEvaluationSubject,
+} from '../utils/subjects';
+import { compareStudentsBySurname } from '../utils/studentSort';
+import { getAllowedSubjectsForClass } from '../config/teacherPermissions';
 import { SmartImporterModal } from './SmartImporterModal';
 import { StudentFormModal, type StudentFormSaveData } from './StudentFormModal';
 import { ClassGroupModal } from './ClassGroupModal';
@@ -29,6 +35,7 @@ import { ClassGroupModal } from './ClassGroupModal';
 interface StudentsModuleProps {
   groups: ClassGroup[];
   students: Student[];
+  teacherEmail?: string | null;
   lang: Language;
   t: Translations;
   onAddGroup: (data: { name: string; academicYear: string; color: GroupColor }) => void;
@@ -115,6 +122,7 @@ function computeMetricsForSubject(student: Student, subject: SubjectId): Student
 export const StudentsModule: React.FC<StudentsModuleProps> = ({
   groups,
   students,
+  teacherEmail,
   lang,
   t,
   onAddGroup,
@@ -178,19 +186,35 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
     }
 
     for (const list of map.values()) {
-      list.sort((a, b) => a.fullName.localeCompare(b.fullName, lang === 'eu' ? 'eu' : 'es'));
+      list.sort((a, b) => compareStudentsBySurname(a, b, lang));
     }
 
     return map;
   }, [groups, students, searchQuery, lang]);
 
+  // Resolve the active subject per class according to the signed-in teacher's permissions
+  const subjectByGroupId = useMemo(() => {
+    const map = new Map<string, SubjectId>();
+    for (const g of groups) {
+      const allowed = getAllowedSubjectsForClass(teacherEmail, g.name);
+      map.set(g.id, allowed.length === 1 ? allowed[0] : activeSubject);
+    }
+    return map;
+  }, [groups, teacherEmail, activeSubject]);
+
+  const hasAnyMultiSubjectGroup = useMemo(
+    () => groups.some((g) => getAllowedSubjectsForClass(teacherEmail, g.name).length > 1),
+    [groups, teacherEmail]
+  );
+
   const metricsByStudentId = useMemo(() => {
     const map = new Map<string, StudentMetricsSummary>();
     for (const st of students) {
-      map.set(st.id, computeMetricsForSubject(st, activeSubject));
+      const effectiveSubject = subjectByGroupId.get(st.groupId) || activeSubject;
+      map.set(st.id, computeMetricsForSubject(st, effectiveSubject));
     }
     return map;
-  }, [students, activeSubject]);
+  }, [students, subjectByGroupId, activeSubject]);
 
   const totalCountByGroup = useMemo(() => {
     const counts = new Map<string, number>();
@@ -322,37 +346,41 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
         </div>
       </div>
 
-      {/* Slim Subject Selector + Quick Search Bar */}
+      {/* Slim Subject Selector (only if any class allows >1 subject) + Quick Search Bar */}
       {students.length > 0 && (
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-          <div
-            className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-1 shadow-2xs self-start"
-            role="group"
-            aria-label={t.subjects.label}
-          >
-            <button
-              type="button"
-              onClick={() => setActiveSubject('euskera')}
-              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                activeSubject === 'euskera'
-                  ? 'bg-emerald-600 text-white shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+          {hasAnyMultiSubjectGroup ? (
+            <div
+              className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-1 shadow-2xs self-start"
+              role="group"
+              aria-label={t.subjects.label}
             >
-              {t.subjects.euskera}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveSubject('castellano')}
-              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                activeSubject === 'castellano'
-                  ? 'bg-indigo-600 text-white shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {t.subjects.castellano}
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => setActiveSubject('euskera')}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                  activeSubject === 'euskera'
+                    ? 'bg-emerald-600 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {t.subjects.euskera}
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveSubject('castellano')}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                  activeSubject === 'castellano'
+                    ? 'bg-indigo-600 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {t.subjects.castellano}
+              </button>
+            </div>
+          ) : (
+            <div />
+          )}
 
           <div className="relative w-full sm:max-w-xs">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -474,6 +502,18 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                           hasActiveFilter ? classStudents.length : totalInClass
                         )}
                       </span>
+                      {(() => {
+                        const grpSubject = subjectByGroupId.get(group.id) || activeSubject;
+                        return (
+                          <span
+                            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${getSubjectBadgeClasses(
+                              grpSubject
+                            )}`}
+                          >
+                            {getSubjectLabel(grpSubject, lang)}
+                          </span>
+                        );
+                      })()}
                     </div>
                   </div>
 

@@ -31,10 +31,13 @@ import {
 } from '../utils/analytics';
 import { getScoreBadgeClasses } from '../utils/scoreStyles';
 import { getSubjectLabel } from '../utils/subjects';
+import { compareStudentsBySurname } from '../utils/studentSort';
+import { getAllowedGroupsForSubject } from '../config/teacherPermissions';
 
 interface ReportsModuleProps {
   groups: ClassGroup[];
   students: Student[];
+  teacherEmail?: string | null;
   lang: Language;
   t: Translations;
   onOpenStudentDossier: (studentId: string) => void;
@@ -51,27 +54,51 @@ function formatScoreCell(score: number | null | undefined): string {
 export const ReportsModule: React.FC<ReportsModuleProps> = ({
   groups,
   students,
+  teacherEmail,
   lang,
   t,
   onOpenStudentDossier,
   onNotify,
 }) => {
-  const [selectedGroupId, setSelectedGroupId] = useState<string>(groups[0]?.id || 'all');
   const [selectedSubject, setSelectedSubject] = useState<SubjectId>('euskera');
+
+  const allowedGroupsForSubject = useMemo(
+    () => getAllowedGroupsForSubject(teacherEmail, groups, selectedSubject),
+    [teacherEmail, groups, selectedSubject]
+  );
+
+  const [selectedGroupId, setSelectedGroupId] = useState<string>(
+    allowedGroupsForSubject[0]?.id || groups[0]?.id || 'all'
+  );
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sortField, setSortField] = useState<SortField>('name');
   const [sortAsc, setSortAsc] = useState<boolean>(true);
 
-  const effectiveGroupId =
-    selectedGroupId !== 'all' && !groups.some((g) => g.id === selectedGroupId)
-      ? 'all'
-      : selectedGroupId;
+  const effectiveGroupId = useMemo(() => {
+    if (
+      selectedGroupId !== 'all' &&
+      allowedGroupsForSubject.some((g) => g.id === selectedGroupId)
+    ) {
+      return selectedGroupId;
+    }
+    return allowedGroupsForSubject.length === 1 ? allowedGroupsForSubject[0].id : 'all';
+  }, [selectedGroupId, allowedGroupsForSubject]);
+
+  const allowedGroupIdsSet = useMemo(
+    () => new Set(allowedGroupsForSubject.map((g) => g.id)),
+    [allowedGroupsForSubject]
+  );
+
+  const scopedStudents = useMemo(
+    () => students.filter((s) => allowedGroupIdsSet.has(s.groupId)),
+    [students, allowedGroupIdsSet]
+  );
 
   const activeSubjectLabel = getSubjectLabel(selectedSubject, lang);
 
   const matrix = useMemo(
-    () => buildClassMatrix(students, groups, effectiveGroupId, selectedSubject),
-    [students, groups, effectiveGroupId, selectedSubject]
+    () => buildClassMatrix(scopedStudents, allowedGroupsForSubject, effectiveGroupId, selectedSubject),
+    [scopedStudents, allowedGroupsForSubject, effectiveGroupId, selectedSubject]
   );
 
   const improvingCount = useMemo(
@@ -92,7 +119,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
     return [...filtered].sort((a, b) => {
       let cmp = 0;
       if (sortField === 'name') {
-        cmp = a.student.fullName.localeCompare(b.student.fullName, lang === 'eu' ? 'eu' : 'es');
+        cmp = compareStudentsBySurname(a.student, b.student, lang);
       } else if (sortField === 'evals') {
         cmp = a.totalEvals - b.totalEvals;
       } else if (sortField === 'global') {
@@ -255,19 +282,21 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setSelectedGroupId('all')}
-            className={`rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-              effectiveGroupId === 'all'
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
-            }`}
-          >
-            {t.reports.allGroups} ({students.length})
-          </button>
-          {groups.map((grp) => {
-            const count = students.filter((s) => s.groupId === grp.id).length;
+          {allowedGroupsForSubject.length > 1 && (
+            <button
+              type="button"
+              onClick={() => setSelectedGroupId('all')}
+              className={`rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                effectiveGroupId === 'all'
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              {t.reports.allGroups} ({scopedStudents.length})
+            </button>
+          )}
+          {allowedGroupsForSubject.map((grp) => {
+            const count = scopedStudents.filter((s) => s.groupId === grp.id).length;
             const active = effectiveGroupId === grp.id;
             return (
               <button

@@ -25,6 +25,7 @@ import type { Translations } from '../i18n/translations';
 import type { GroupedTestSession } from './TestHistoryModule';
 import { TEXT_TYPOLOGIES, getBaseRubric } from '../data/defaultRubrics';
 import { skillToModalityEs, subjectToLanguage } from '../utils/subjects';
+import { getAllowedSubjectsForClass } from '../config/teacherPermissions';
 
 export interface TestSessionUpdatePayload {
   title: string;
@@ -44,6 +45,7 @@ interface EditTestSessionModalProps {
   session: GroupedTestSession | null;
   groups: ClassGroup[];
   savedRubrics: Rubric[];
+  teacherEmail?: string | null;
   lang: Language;
   t: Translations;
   onClose: () => void;
@@ -54,6 +56,7 @@ export const EditTestSessionModal: React.FC<EditTestSessionModalProps> = ({
   session,
   groups,
   savedRubrics,
+  teacherEmail,
   lang,
   t,
   onClose,
@@ -85,6 +88,26 @@ export const EditTestSessionModal: React.FC<EditTestSessionModalProps> = ({
       : undefined;
     setRubricId(existingRubric ? existingRubric.id : 'base');
   }, [session, groups, savedRubrics]);
+
+  const activeGroupObj = useMemo(
+    () => groups.find((g) => g.id === groupId),
+    [groups, groupId]
+  );
+
+  const allowedSubjectsForSelectedGroup = useMemo(
+    () => getAllowedSubjectsForClass(teacherEmail, activeGroupObj?.name),
+    [teacherEmail, activeGroupObj?.name]
+  );
+
+  // Auto-sync subject when switching class if the teacher only teaches one subject in that class
+  useEffect(() => {
+    if (
+      allowedSubjectsForSelectedGroup.length === 1 &&
+      asignatura !== allowedSubjectsForSelectedGroup[0]
+    ) {
+      setAsignatura(allowedSubjectsForSelectedGroup[0]);
+    }
+  }, [allowedSubjectsForSelectedGroup, asignatura]);
 
   const evalLanguage: Language = subjectToLanguage(asignatura);
 
@@ -243,8 +266,9 @@ export const EditTestSessionModal: React.FC<EditTestSessionModalProps> = ({
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
+                    disabled={!allowedSubjectsForSelectedGroup.includes('euskera')}
                     onClick={() => setAsignatura('euskera')}
-                    className={`rounded-xl border-2 px-3 py-2.5 text-xs font-extrabold transition min-h-[42px] ${
+                    className={`rounded-xl border-2 px-3 py-2.5 text-xs font-extrabold transition min-h-[42px] disabled:opacity-40 disabled:cursor-not-allowed ${
                       asignatura === 'euskera'
                         ? 'border-emerald-600 bg-emerald-50 text-emerald-900 shadow-2xs'
                         : 'border-slate-200 bg-white text-slate-600 hover:border-emerald-300'
@@ -254,8 +278,9 @@ export const EditTestSessionModal: React.FC<EditTestSessionModalProps> = ({
                   </button>
                   <button
                     type="button"
+                    disabled={!allowedSubjectsForSelectedGroup.includes('castellano')}
                     onClick={() => setAsignatura('castellano')}
-                    className={`rounded-xl border-2 px-3 py-2.5 text-xs font-extrabold transition min-h-[42px] ${
+                    className={`rounded-xl border-2 px-3 py-2.5 text-xs font-extrabold transition min-h-[42px] disabled:opacity-40 disabled:cursor-not-allowed ${
                       asignatura === 'castellano'
                         ? 'border-indigo-600 bg-indigo-50 text-indigo-900 shadow-2xs'
                         : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300'

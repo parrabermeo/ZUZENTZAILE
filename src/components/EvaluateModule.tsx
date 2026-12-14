@@ -42,11 +42,17 @@ import type {
 } from '../types';
 import { getTagDisplay, type Translations } from '../i18n/translations';
 import {
+  getSubjectLabel,
   languageToSubject,
   resolveEvaluationSubject,
   skillToModalityEs,
   subjectToLanguage,
 } from '../utils/subjects';
+import { compareStudentsBySurname } from '../utils/studentSort';
+import {
+  getAllowedGroupsForSubject,
+  getAllowedSubjectsForClass,
+} from '../config/teacherPermissions';
 import {
   calculateWeightedScore,
   evaluateBatchDocxWithAI,
@@ -84,6 +90,7 @@ interface EvaluateModuleProps {
   savedRubrics: Rubric[];
   preselectedStudentId: string | null;
   settings: AppSettings;
+  teacherEmail?: string | null;
   lang: Language;
   t: Translations;
   onSaveEvaluation: (studentId: string, record: EvaluationRecord) => void;
@@ -218,6 +225,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
   savedRubrics,
   preselectedStudentId,
   settings,
+  teacherEmail,
   lang,
   t,
   onSaveEvaluation,
@@ -295,7 +303,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
   const [failedPhotos, setFailedPhotos] = useState<FailedBatchPhoto[]>([]);
   const [batchItems, setBatchItems] = useState<BatchEvaluationItem[]>([]);
 
-  // Sync when navigated directly from a student's dossier
+  // Sync when navigated directly from a student's dossier (and auto-select allowed subject for their class)
   useEffect(() => {
     if (!preselectedStudentId) return;
     const st = students.find((s) => s.id === preselectedStudentId);
@@ -303,8 +311,13 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
       setSelectedGroupId(st.groupId);
       setSelectedStudentId(st.id);
       setInputMode('text');
+      const grp = groups.find((g) => g.id === st.groupId);
+      const allowed = getAllowedSubjectsForClass(teacherEmail, grp?.name);
+      if (allowed.length === 1) {
+        setSelectedSubject(allowed[0]);
+      }
     }
-  }, [preselectedStudentId, students]);
+  }, [preselectedStudentId, students, groups, teacherEmail]);
 
   // Keep group valid if groups change
   useEffect(() => {
@@ -313,11 +326,64 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
     }
   }, [groups, selectedGroupId]);
 
+  const selectedGroupObj = useMemo(
+    () => groups.find((g) => g.id === selectedGroupId),
+    [groups, selectedGroupId]
+  );
+
+  const allowedSubjectsForSelectedGroup = useMemo(
+    () => getAllowedSubjectsForClass(teacherEmail, selectedGroupObj?.name),
+    [teacherEmail, selectedGroupObj?.name]
+  );
+
+  const euskeraAllowedGroups = useMemo(
+    () => getAllowedGroupsForSubject(teacherEmail, groups, 'euskera'),
+    [teacherEmail, groups]
+  );
+  const castellanoAllowedGroups = useMemo(
+    () => getAllowedGroupsForSubject(teacherEmail, groups, 'castellano'),
+    [teacherEmail, groups]
+  );
+
+  // Enforce teacher permission: if a subject is selected and current group doesn't allow it,
+  // or when switching class where only one subject is allowed, keep (class, subject) strictly valid
+  const handleSelectSubjectStep1 = (subject: SubjectId) => {
+    setSelectedSubject(subject);
+    setSelectedRubricId('base');
+    setDraft(null);
+    const matchingGroups = getAllowedGroupsForSubject(teacherEmail, groups, subject);
+    if (
+      matchingGroups.length > 0 &&
+      !matchingGroups.some((g) => g.id === selectedGroupId)
+    ) {
+      setSelectedGroupId(matchingGroups[0].id);
+      setSelectedStudentId('');
+      setSessionEvaluatedIds({});
+      clearWorkForNextStudent();
+      handleClearBatchPhotos();
+    }
+  };
+
+  const handleSelectGroupStep3 = (nextGroupId: string) => {
+    setSelectedGroupId(nextGroupId);
+    setSelectedStudentId('');
+    setSessionEvaluatedIds({});
+    clearWorkForNextStudent();
+    handleClearBatchPhotos();
+
+    const nextGroup = groups.find((g) => g.id === nextGroupId);
+    const allowed = getAllowedSubjectsForClass(teacherEmail, nextGroup?.name);
+    if (allowed.length === 1 && selectedSubject !== allowed[0]) {
+      setSelectedSubject(allowed[0]);
+      setSelectedRubricId('base');
+    }
+  };
+
   const groupStudents = useMemo(
     () =>
       students
         .filter((s) => s.groupId === selectedGroupId)
-        .sort((a, b) => a.fullName.localeCompare(b.fullName, lang === 'eu' ? 'eu' : 'es')),
+        .sort((a, b) => compareStudentsBySurname(a, b, lang)),
     [students, selectedGroupId, lang]
   );
 
@@ -1498,36 +1564,54 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2 sm:w-auto sm:min-w-[300px]">
+          <div className="grid grid-cols-2 gap-2 sm:w-auto sm:min-w-[320px]">
             <button
               type="button"
-              onClick={() => {
-                setSelectedSubject('euskera');
-                setSelectedRubricId('base');
-                setDraft(null);
-              }}
-              className={`rounded-xl border-2 px-4 py-2 text-xs font-extrabold transition-all duration-200 ${
+              disabled={groups.length > 0 && euskeraAllowedGroups.length === 0}
+              onClick={() => handleSelectSubjectStep1('euskera')}
+              className={`rounded-xl border-2 px-4 py-2 text-xs font-extrabold transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed ${
                 selectedSubject === 'euskera'
                   ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
                   : 'border-slate-200 bg-slate-50/70 text-slate-700 hover:border-emerald-400 hover:bg-emerald-50/50'
               }`}
             >
-              {t.subjects.euskera}
+              <span>{t.subjects.euskera}</span>
+              {euskeraAllowedGroups.length > 0 &&
+                euskeraAllowedGroups.length < groups.length && (
+                  <span
+                    className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                      selectedSubject === 'euskera'
+                        ? 'bg-white/20 text-white'
+                        : 'bg-emerald-100 text-emerald-800'
+                    }`}
+                  >
+                    {euskeraAllowedGroups.map((g) => g.name).join(', ')}
+                  </span>
+                )}
             </button>
             <button
               type="button"
-              onClick={() => {
-                setSelectedSubject('castellano');
-                setSelectedRubricId('base');
-                setDraft(null);
-              }}
-              className={`rounded-xl border-2 px-4 py-2 text-xs font-extrabold transition-all duration-200 ${
+              disabled={groups.length > 0 && castellanoAllowedGroups.length === 0}
+              onClick={() => handleSelectSubjectStep1('castellano')}
+              className={`rounded-xl border-2 px-4 py-2 text-xs font-extrabold transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed ${
                 selectedSubject === 'castellano'
                   ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
                   : 'border-slate-200 bg-slate-50/70 text-slate-700 hover:border-indigo-400 hover:bg-indigo-50/50'
               }`}
             >
-              {t.subjects.castellano}
+              <span>{t.subjects.castellano}</span>
+              {castellanoAllowedGroups.length > 0 &&
+                castellanoAllowedGroups.length < groups.length && (
+                  <span
+                    className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                      selectedSubject === 'castellano'
+                        ? 'bg-white/20 text-white'
+                        : 'bg-indigo-100 text-indigo-800'
+                    }`}
+                  >
+                    {castellanoAllowedGroups.map((g) => g.name).join(', ')}
+                  </span>
+                )}
             </button>
           </div>
         </div>
@@ -1561,7 +1645,11 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
             <button
               type="button"
               onClick={() => {
-                if (!selectedSubject) setSelectedSubject(languageToSubject(lang));
+                if (!selectedSubject) {
+                  handleSelectSubjectStep1(
+                    allowedSubjectsForSelectedGroup[0] || languageToSubject(lang)
+                  );
+                }
                 setSelectedSkill('reading');
                 setSelectedRubricId('base');
                 setDraft(null);
@@ -1578,7 +1666,11 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
             <button
               type="button"
               onClick={() => {
-                if (!selectedSubject) setSelectedSubject(languageToSubject(lang));
+                if (!selectedSubject) {
+                  handleSelectSubjectStep1(
+                    allowedSubjectsForSelectedGroup[0] || languageToSubject(lang)
+                  );
+                }
                 setSelectedSkill('writing');
                 setSelectedRubricId('base');
                 setDraft(null);
@@ -1712,21 +1804,28 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
             </label>
             <select
               value={selectedGroupId}
-              onChange={(e) => {
-                setSelectedGroupId(e.target.value);
-                setSelectedStudentId('');
-                setSessionEvaluatedIds({});
-                clearWorkForNextStudent();
-                handleClearBatchPhotos();
-              }}
+              onChange={(e) => handleSelectGroupStep3(e.target.value)}
               className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-2.5 py-2 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none"
             >
-              {groups.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.name} ({g.academicYear})
-                </option>
-              ))}
+              {groups.map((g) => {
+                const grpSubjects = getAllowedSubjectsForClass(teacherEmail, g.name);
+                const subjectSuffix =
+                  grpSubjects.length === 1
+                    ? ` · ${getSubjectLabel(grpSubjects[0], lang)}`
+                    : '';
+                return (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                    {subjectSuffix}
+                  </option>
+                );
+              })}
             </select>
+            {allowedSubjectsForSelectedGroup.length === 1 && (
+              <p className="mt-1 text-[10px] font-bold text-indigo-700">
+                {getSubjectLabel(allowedSubjectsForSelectedGroup[0], lang)}
+              </p>
+            )}
           </div>
 
           {/* Mandatory Activity Title */}

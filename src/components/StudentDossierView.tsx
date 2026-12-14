@@ -45,6 +45,7 @@ import { getTagDisplay, type Translations } from '../i18n/translations';
 import { TEXT_TYPOLOGIES, getBaseRubric } from '../data/defaultRubrics';
 import { getScoreBadgeClasses, RUBRIC_LEVEL_BADGE_CLASSES } from '../utils/scoreStyles';
 import { getSubjectLabel, resolveEvaluationSubject } from '../utils/subjects';
+import { getAllowedSubjectsForClass } from '../config/teacherPermissions';
 import { EvaluationEditorPanel } from './EvaluationEditorPanel';
 import { EmailReportButtons } from './EmailReportButtons';
 import { StudentEvolutionCharts } from './StudentEvolutionCharts';
@@ -55,6 +56,7 @@ interface StudentDossierViewProps {
   group: ClassGroup | undefined;
   savedRubrics: Rubric[];
   settings: AppSettings;
+  teacherEmail?: string | null;
   lang: Language;
   t: Translations;
   onBack: () => void;
@@ -91,6 +93,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
   group,
   savedRubrics,
   settings,
+  teacherEmail,
   lang,
   t,
   onBack,
@@ -102,27 +105,46 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
 }) => {
   const [printOnlyBoletin, setPrintOnlyBoletin] = useState(false);
 
-  // Separate evaluations strictly by subject (Euskera vs Lengua Castellana) — NEVER mixed
+  const allowedSubjects = useMemo(
+    () => getAllowedSubjectsForClass(teacherEmail, group?.name),
+    [teacherEmail, group?.name]
+  );
+  const canViewEuskera = allowedSubjects.includes('euskera');
+  const canViewCastellano = allowedSubjects.includes('castellano');
+
+  // Separate evaluations strictly by subject & teacher permission — NEVER mixed or leaked across teachers
   const euskeraEvals = useMemo(
     () =>
-      student.evaluations
-        .filter((ev) => resolveEvaluationSubject(ev) === 'euskera')
-        .sort((a, b) => b.date.localeCompare(a.date)),
-    [student.evaluations]
+      canViewEuskera
+        ? student.evaluations
+            .filter((ev) => resolveEvaluationSubject(ev) === 'euskera')
+            .sort((a, b) => b.date.localeCompare(a.date))
+        : [],
+    [student.evaluations, canViewEuskera]
   );
 
   const castellanoEvals = useMemo(
     () =>
-      student.evaluations
-        .filter((ev) => resolveEvaluationSubject(ev) === 'castellano')
-        .sort((a, b) => b.date.localeCompare(a.date)),
-    [student.evaluations]
+      canViewCastellano
+        ? student.evaluations
+            .filter((ev) => resolveEvaluationSubject(ev) === 'castellano')
+            .sort((a, b) => b.date.localeCompare(a.date))
+        : [],
+    [student.evaluations, canViewCastellano]
   );
 
   const [activeSubject, setActiveSubject] = useState<SubjectId>(() => {
+    if (allowedSubjects.length === 1) return allowedSubjects[0];
     if (euskeraEvals.length === 0 && castellanoEvals.length > 0) return 'castellano';
     return 'euskera';
   });
+
+  // Enforce allowed subject if teacher or student's class changes
+  useEffect(() => {
+    if (!allowedSubjects.includes(activeSubject)) {
+      setActiveSubject(allowedSubjects[0] || 'euskera');
+    }
+  }, [allowedSubjects, activeSubject]);
 
   // Separate averages per subject & modality (never mixed into one global average)
   const euReadingAvg = computeAvg(euskeraEvals.filter((ev) => ev.type === 'reading'));
@@ -167,12 +189,14 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
 
   useEffect(() => {
     setExpandedPruebaIds({});
-    if (euskeraEvals.length === 0 && castellanoEvals.length > 0) {
+    if (allowedSubjects.length === 1) {
+      setActiveSubject(allowedSubjects[0]);
+    } else if (euskeraEvals.length === 0 && castellanoEvals.length > 0) {
       setActiveSubject('castellano');
     } else if (castellanoEvals.length === 0 && euskeraEvals.length > 0) {
       setActiveSubject('euskera');
     }
-  }, [student.id]);
+  }, [student.id, allowedSubjects]);
 
   const togglePruebaExpanded = (evalId: string) => {
     setExpandedPruebaIds((prev) => ({
@@ -1105,83 +1129,91 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
             </div>
           </div>
 
-          {/* TWO INDEPENDENT SUBJECT SUMMARY BLOCKS (Never mixed into one global average) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 shrink-0">
+          {/* INDEPENDENT SUBJECT SUMMARY BLOCK(S) — Strictly scoped to teacher's allowed subject(s) in this class */}
+          <div
+            className={`grid grid-cols-1 ${
+              canViewEuskera && canViewCastellano ? 'sm:grid-cols-2' : ''
+            } gap-3 shrink-0`}
+          >
             {/* Euskera Summary Block */}
-            <button
-              type="button"
-              onClick={() => handleSelectSubject('euskera')}
-              className={`rounded-2xl border-2 p-3.5 text-left transition ${
-                activeSubject === 'euskera'
-                  ? 'border-emerald-500 bg-emerald-50/70 shadow-xs'
-                  : 'border-slate-200 bg-slate-50/50 hover:border-emerald-300'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2 mb-2">
-                <span className="text-xs font-extrabold text-emerald-900">
-                  {t.subjects.euskera}
-                </span>
-                <span className="rounded-full bg-white border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                  {euskeraEvals.length}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-2 text-center">
-                <div className="rounded-xl bg-white/90 border border-emerald-200/60 px-2.5 py-1.5">
-                  <p className="text-[10px] font-bold text-slate-500 truncate">
-                    {t.reports.readingSeries}
-                  </p>
-                  <p className="text-base font-extrabold text-slate-900">
-                    {euReadingAvg !== null ? euReadingAvg.toFixed(1) : '—'}
-                  </p>
+            {canViewEuskera && (
+              <button
+                type="button"
+                onClick={() => handleSelectSubject('euskera')}
+                className={`rounded-2xl border-2 p-3.5 text-left transition ${
+                  activeSubject === 'euskera'
+                    ? 'border-emerald-500 bg-emerald-50/70 shadow-xs'
+                    : 'border-slate-200 bg-slate-50/50 hover:border-emerald-300'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="text-xs font-extrabold text-emerald-900">
+                    {t.subjects.euskera}
+                  </span>
+                  <span className="rounded-full bg-white border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                    {euskeraEvals.length}
+                  </span>
                 </div>
-                <div className="rounded-xl bg-white/90 border border-emerald-200/60 px-2.5 py-1.5">
-                  <p className="text-[10px] font-bold text-slate-500 truncate">
-                    {t.reports.writingSeries}
-                  </p>
-                  <p className="text-base font-extrabold text-slate-900">
-                    {euWritingAvg !== null ? euWritingAvg.toFixed(1) : '—'}
-                  </p>
+                <div className="grid grid-cols-2 gap-2 text-center">
+                  <div className="rounded-xl bg-white/90 border border-emerald-200/60 px-2.5 py-1.5">
+                    <p className="text-[10px] font-bold text-slate-500 truncate">
+                      {t.reports.readingSeries}
+                    </p>
+                    <p className="text-base font-extrabold text-slate-900">
+                      {euReadingAvg !== null ? euReadingAvg.toFixed(1) : '—'}
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-white/90 border border-emerald-200/60 px-2.5 py-1.5">
+                    <p className="text-[10px] font-bold text-slate-500 truncate">
+                      {t.reports.writingSeries}
+                    </p>
+                    <p className="text-base font-extrabold text-slate-900">
+                      {euWritingAvg !== null ? euWritingAvg.toFixed(1) : '—'}
+                    </p>
+                  </div>
                 </div>
-              </div>
-            </button>
+              </button>
+            )}
 
             {/* Lengua Castellana Summary Block */}
-            <button
-              type="button"
-              onClick={() => handleSelectSubject('castellano')}
-              className={`rounded-2xl border-2 p-3.5 text-left transition ${
-                activeSubject === 'castellano'
-                  ? 'border-indigo-500 bg-indigo-50/70 shadow-xs'
-                  : 'border-slate-200 bg-slate-50/50 hover:border-indigo-300'
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2 mb-2">
-                <span className="text-xs font-extrabold text-indigo-900">
-                  {t.subjects.castellano}
-                </span>
-                <span className="rounded-full bg-white border border-indigo-200 px-2 py-0.5 text-[10px] font-bold text-indigo-800">
-                  {castellanoEvals.length}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-2 text-center">
-                <div className="rounded-xl bg-white/90 border border-indigo-200/60 px-2.5 py-1.5">
-                  <p className="text-[10px] font-bold text-slate-500 truncate">
-                    {t.reports.readingSeries}
-                  </p>
-                  <p className="text-base font-extrabold text-slate-900">
-                    {esReadingAvg !== null ? esReadingAvg.toFixed(1) : '—'}
-                  </p>
+            {canViewCastellano && (
+              <button
+                type="button"
+                onClick={() => handleSelectSubject('castellano')}
+                className={`rounded-2xl border-2 p-3.5 text-left transition ${
+                  activeSubject === 'castellano'
+                    ? 'border-indigo-500 bg-indigo-50/70 shadow-xs'
+                    : 'border-slate-200 bg-slate-50/50 hover:border-indigo-300'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className="text-xs font-extrabold text-indigo-900">
+                    {t.subjects.castellano}
+                  </span>
+                  <span className="rounded-full bg-white border border-indigo-200 px-2 py-0.5 text-[10px] font-bold text-indigo-800">
+                    {castellanoEvals.length}
+                  </span>
                 </div>
-                <div className="rounded-xl bg-white/90 border border-indigo-200/60 px-2.5 py-1.5">
-                  <p className="text-[10px] font-bold text-slate-500 truncate">
-                    {t.reports.writingSeries}
-                  </p>
-                  <p className="text-base font-extrabold text-slate-900">
-                    {esWritingAvg !== null ? esWritingAvg.toFixed(1) : '—'}
-                  </p>
+                <div className="grid grid-cols-2 gap-2 text-center">
+                  <div className="rounded-xl bg-white/90 border border-indigo-200/60 px-2.5 py-1.5">
+                    <p className="text-[10px] font-bold text-slate-500 truncate">
+                      {t.reports.readingSeries}
+                    </p>
+                    <p className="text-base font-extrabold text-slate-900">
+                      {esReadingAvg !== null ? esReadingAvg.toFixed(1) : '—'}
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-white/90 border border-indigo-200/60 px-2.5 py-1.5">
+                    <p className="text-[10px] font-bold text-slate-500 truncate">
+                      {t.reports.writingSeries}
+                    </p>
+                    <p className="text-base font-extrabold text-slate-900">
+                      {esWritingAvg !== null ? esWritingAvg.toFixed(1) : '—'}
+                    </p>
+                  </div>
                 </div>
-              </div>
-            </button>
+              </button>
+            )}
           </div>
         </div>
 
@@ -1194,50 +1226,52 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
         )}
       </div>
 
-      {/* Primary Subject Tabs Bar (Euskera vs Lengua Castellana) */}
-      <div className="no-print dossier-non-boletin grid grid-cols-2 gap-3">
-        <button
-          type="button"
-          onClick={() => handleSelectSubject('euskera')}
-          className={`flex items-center justify-between rounded-2xl border-2 px-5 py-3.5 text-left transition ${
-            activeSubject === 'euskera'
-              ? 'border-emerald-600 bg-emerald-600 text-white shadow-sm'
-              : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-300'
-          }`}
-        >
-          <span className="text-sm font-extrabold">{t.subjects.euskera}</span>
-          <span
-            className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
+      {/* Primary Subject Tabs Bar (only shown when teacher has access to both subjects in this class) */}
+      {canViewEuskera && canViewCastellano && (
+        <div className="no-print dossier-non-boletin grid grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={() => handleSelectSubject('euskera')}
+            className={`flex items-center justify-between rounded-2xl border-2 px-5 py-3.5 text-left transition ${
               activeSubject === 'euskera'
-                ? 'bg-white/20 text-white'
-                : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                ? 'border-emerald-600 bg-emerald-600 text-white shadow-sm'
+                : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-300'
             }`}
           >
-            {euskeraEvals.length}
-          </span>
-        </button>
+            <span className="text-sm font-extrabold">{t.subjects.euskera}</span>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
+                activeSubject === 'euskera'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+              }`}
+            >
+              {euskeraEvals.length}
+            </span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => handleSelectSubject('castellano')}
-          className={`flex items-center justify-between rounded-2xl border-2 px-5 py-3.5 text-left transition ${
-            activeSubject === 'castellano'
-              ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
-              : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300'
-          }`}
-        >
-          <span className="text-sm font-extrabold">{t.subjects.castellano}</span>
-          <span
-            className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
+          <button
+            type="button"
+            onClick={() => handleSelectSubject('castellano')}
+            className={`flex items-center justify-between rounded-2xl border-2 px-5 py-3.5 text-left transition ${
               activeSubject === 'castellano'
-                ? 'bg-white/20 text-white'
-                : 'bg-indigo-50 text-indigo-800 border border-indigo-200'
+                ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
+                : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300'
             }`}
           >
-            {castellanoEvals.length}
-          </span>
-        </button>
-      </div>
+            <span className="text-sm font-extrabold">{t.subjects.castellano}</span>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
+                activeSubject === 'castellano'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-indigo-50 text-indigo-800 border border-indigo-200'
+              }`}
+            >
+              {castellanoEvals.length}
+            </span>
+          </button>
+        </div>
+      )}
 
       {/* MODULE 4: Chronological Evolution Line Chart + Competency Radar Chart (scoped to active subject) */}
       <div className="dossier-non-boletin">
