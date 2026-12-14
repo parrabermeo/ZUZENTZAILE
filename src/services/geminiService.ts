@@ -102,7 +102,8 @@ export interface ResilientGeminiCallParams {
   onAttemptStatus?: (info: { attempt: number; model: string; retryingAfterError?: string }) => void;
 }
 
-export const STANDARD_EVAL_MAX_OUTPUT_TOKENS = 1400;
+export const STANDARD_EVAL_MAX_OUTPUT_TOKENS = 8192;
+const FALLBACK_MIN_THINKING_BUDGET = 512;
 
 function isThinkingBudgetUnsupportedError(err: unknown): boolean {
   const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
@@ -119,8 +120,8 @@ function isThinkingBudgetUnsupportedError(err: unknown): boolean {
 
 /**
  * Cascading resilience wrapper against 503 (High Demand), 429, and Timeouts:
- * 1. gemini-4-hydrogen (thinkingBudget: 0 -> fallback LOW if model enforces minimum thinking)
- * 2. Wait 3s -> gemini-4-neon (thinkingBudget: 0 -> fallback LOW if needed)
+ * 1. gemini-4-hydrogen (thinkingBudget: 0 -> fallback 512 -> fallback LOW if model rejects numeric budget)
+ * 2. Wait 3s -> gemini-4-neon (thinkingBudget: 0 -> fallback 512 -> fallback LOW if needed)
  * 3. Ultra-fast stable fallback -> gemini-3.8-flash (standard compatible config, no thinkingConfig)
  */
 export async function callGeminiWithResilience(params: ResilientGeminiCallParams): Promise<{
@@ -184,7 +185,15 @@ export async function callGeminiWithResilience(params: ResilientGeminiCallParams
           response = await callModel({ thinkingBudget: 0 });
         } catch (budgetErr) {
           if (isThinkingBudgetUnsupportedError(budgetErr)) {
-            response = await callModel({ thinkingLevel: ThinkingLevel.LOW });
+            try {
+              response = await callModel({ thinkingBudget: FALLBACK_MIN_THINKING_BUDGET });
+            } catch (minBudgetErr) {
+              if (isThinkingBudgetUnsupportedError(minBudgetErr)) {
+                response = await callModel({ thinkingLevel: ThinkingLevel.LOW });
+              } else {
+                throw minBudgetErr;
+              }
+            }
           } else {
             throw budgetErr;
           }
@@ -733,7 +742,8 @@ const REFERENCE_TRUTH_DIRECTIVE =
   'Usa el texto base/preguntas adjuntas como referencia exacta para comprobar las respuestas.';
 
 const CONCISE_JSON_RULES = `REGLAS DE CONCISIÓN (OBLIGATORIAS):
-- justificacion por criterio: máximo 15-20 palabras, directa y concreta.
+- transcripcion (solo si es manuscrito): texto directo y fiel sin formato innecesario ni adornos.
+- justificacion por criterio: 1 frase corta (máximo 15-20 palabras), directa y concreta.
 - puntosFuertes (Indarguneak) y aspectosMejorar (Hobetzekoak): máximo 3 puntos breves por bloque.
 - correccionLinguistica: lista SOLO errores reales detectados ("original" -> "correccion"), con explicacion ultra-breve (máx. 6 palabras), sin párrafos largos.
 - feedbackAlumno: 2-3 frases cercanas y claras dirigidas al alumno.`;
@@ -891,14 +901,29 @@ ${CONCISE_JSON_RULES}`;
         });
       } catch (budgetErr) {
         if (isThinkingBudgetUnsupportedError(budgetErr)) {
-          response = await ai.models.generateContent({
-            model: evalModel,
-            contents: [{ role: 'user', parts }],
-            config: {
-              ...baseEvalConfig,
-              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            },
-          });
+          try {
+            response = await ai.models.generateContent({
+              model: evalModel,
+              contents: [{ role: 'user', parts }],
+              config: {
+                ...baseEvalConfig,
+                thinkingConfig: { thinkingBudget: FALLBACK_MIN_THINKING_BUDGET },
+              },
+            });
+          } catch (minBudgetErr) {
+            if (isThinkingBudgetUnsupportedError(minBudgetErr)) {
+              response = await ai.models.generateContent({
+                model: evalModel,
+                contents: [{ role: 'user', parts }],
+                config: {
+                  ...baseEvalConfig,
+                  thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+                },
+              });
+            } else {
+              throw minBudgetErr;
+            }
+          }
         } else {
           throw budgetErr;
         }
