@@ -169,14 +169,14 @@ export const EmailReportButtons: React.FC<EmailReportButtonsProps> = ({
           disabled={sending}
           onClick={(e) => void handleSendEmail(e)}
           title={hasEmail ? built.to : t.dossier.noEmailWarning}
-          className={`inline-flex items-center justify-center gap-1.5 rounded-xl font-bold transition min-h-[36px] disabled:opacity-70 disabled:cursor-wait ${
-            compact ? 'px-3 py-1.5 text-[11px]' : 'px-3.5 py-2 text-xs'
+          className={`inline-flex items-center justify-center gap-1.5 rounded-full font-extrabold transition min-h-[38px] disabled:opacity-70 disabled:cursor-wait ${
+            compact ? 'px-4 py-1.5 text-[11px]' : 'px-4.5 py-2 text-xs'
           } ${
             !hasEmail
-              ? 'border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+              ? 'border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
               : effectiveSentAt
-                ? 'border border-emerald-300 bg-emerald-600 text-white shadow-2xs hover:bg-emerald-700'
-                : 'bg-indigo-600 text-white shadow-2xs hover:bg-indigo-700'
+                ? 'bg-[#111A21] text-white shadow-xs hover:bg-[#18222B]'
+                : 'bg-[#00D09C] text-[#0B1F1A] shadow-sm shadow-[#00D09C]/25 hover:bg-[#00B588]'
           }`}
         >
           {sending ? (
@@ -186,7 +186,7 @@ export const EmailReportButtons: React.FC<EmailReportButtonsProps> = ({
             </>
           ) : effectiveSentAt ? (
             <>
-              <MailCheck className="h-3.5 w-3.5 shrink-0" />
+              <MailCheck className="h-3.5 w-3.5 text-[#00D09C] shrink-0" />
               <span>{t.dossier.resendEmailBtn}</span>
             </>
           ) : (
@@ -200,14 +200,14 @@ export const EmailReportButtons: React.FC<EmailReportButtonsProps> = ({
         <button
           type="button"
           onClick={(e) => void handleCopyReport(e)}
-          className={`inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white font-semibold text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-indigo-800 transition min-h-[36px] ${
-            compact ? 'px-2.5 py-1.5 text-[11px]' : 'px-3 py-2 text-xs'
+          className={`inline-flex items-center justify-center gap-1.5 rounded-full border border-[#111A21]/10 bg-white font-bold text-[#111A21] hover:bg-[#F2F4F7] transition min-h-[38px] ${
+            compact ? 'px-3.5 py-1.5 text-[11px]' : 'px-4 py-2 text-xs'
           }`}
         >
           {copied ? (
             <>
-              <Check className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-              <span className="text-emerald-700">{t.dossier.copiedReportBtn}</span>
+              <Check className="h-3.5 w-3.5 text-[#00A87E] shrink-0" />
+              <span className="text-[#008663]">{t.dossier.copiedReportBtn}</span>
             </>
           ) : (
             <>
@@ -218,8 +218,8 @@ export const EmailReportButtons: React.FC<EmailReportButtonsProps> = ({
         </button>
 
         {effectiveSentAt && (
-          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800">
-            <MailCheck className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+          <span className="inline-flex items-center gap-1 rounded-full bg-[#00D09C]/15 border border-[#00D09C]/30 px-3 py-1 text-[11px] font-bold text-[#008663] tabular-nums">
+            <MailCheck className="h-3.5 w-3.5 text-[#00A87E] shrink-0" />
             <span>
               {t.dossier.emailSentBadge}
               {sentStamp ? ` · ${sentStamp}` : ''}
@@ -229,7 +229,7 @@ export const EmailReportButtons: React.FC<EmailReportButtonsProps> = ({
       </div>
 
       {showMissingEmailAlert && !hasEmail && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[11px] text-amber-900">
           <span className="inline-flex items-center gap-1.5 font-semibold">
             <AlertCircle className="h-3.5 w-3.5 text-amber-600 shrink-0" />
             {t.dossier.noEmailWarning}
@@ -241,9 +241,9 @@ export const EmailReportButtons: React.FC<EmailReportButtonsProps> = ({
                 setShowMissingEmailAlert(false);
                 onEditStudentEmail();
               }}
-              className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-700 transition"
+              className="inline-flex items-center gap-1 rounded-full bg-[#111A21] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#18222B] transition"
             >
-              <Pencil className="h-3 w-3" />
+              <Pencil className="h-3 w-3 text-[#00D09C]" />
               {t.dossier.addEmailAction}
             </button>
           )}
@@ -251,9 +251,9 @@ export const EmailReportButtons: React.FC<EmailReportButtonsProps> = ({
       )}
 
       {sendError && (
-        <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-800">
-          <AlertCircle className="h-3.5 w-3.5 text-rose-600 shrink-0 mt-0.5" />
-          <span className="break-words font-medium">{t.toasts.emailSendError(sendError)}</span>
+        <div className="flex items-start gap-2 rounded-2xl border border-[#E55353]/25 bg-[#E55353]/10 px-3.5 py-2.5 text-[11px] text-[#C93B3B]">
+          <AlertCircle className="h-3.5 w-3.5 text-[#E55353] shrink-0 mt-0.5" />
+          <span className="break-words font-semibold">{t.toasts.emailSendError(sendError)}</span>
         </div>
       )}
     </div>

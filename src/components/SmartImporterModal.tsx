@@ -138,41 +138,41 @@ export const SmartImporterModal: React.FC<SmartImporterModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5">
-      <div className="fixed inset-0 bg-slate-900/55 backdrop-blur-xs" onClick={onClose} />
-      <div className="relative z-10 flex w-full max-w-5xl max-h-[92vh] flex-col rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+      <div className="fixed inset-0 bg-[#111A21]/70 backdrop-blur-xs" onClick={onClose} />
+      <div className="relative z-10 flex w-full max-w-5xl max-h-[92vh] flex-col rounded-3xl bg-white shadow-2xl border border-[#E5E9EF] overflow-hidden">
         {/* Header */}
-        <div className="flex items-start justify-between border-b border-slate-100 px-6 py-4 bg-gradient-to-r from-teal-50/70 via-white to-white">
+        <div className="flex items-start justify-between bg-[#111A21] text-white px-6 py-4">
           <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-600 text-white shadow-sm shadow-teal-600/20">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#00D09C] text-[#0B1F1A]">
               <Sparkles className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-slate-900">{t.importer.title}</h2>
-              <p className="text-xs text-slate-600 mt-0.5 max-w-2xl">{t.importer.subtitle}</p>
+              <h2 className="text-lg font-extrabold text-white">{t.importer.title}</h2>
+              <p className="text-xs text-slate-300 mt-0.5 max-w-2xl">{t.importer.subtitle}</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            className="rounded-full p-1.5 text-slate-300 hover:bg-white/10 hover:text-white transition"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-100">
+        <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[#E5E9EF]">
           {/* Left column: Input */}
-          <div className="lg:col-span-5 p-5 space-y-4 bg-slate-50/40">
+          <div className="lg:col-span-5 p-5 space-y-4 bg-[#F4F6F8]">
             {/* Target Group */}
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+              <label className="block text-xs font-bold text-[#111A21] mb-1.5">
                 {t.importer.targetGroup}
               </label>
               <select
                 value={targetGroup?.id || ''}
                 onChange={(e) => setTargetGroupId(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-800 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+                className="w-full rounded-2xl border border-[#E5E9EF] bg-white px-4 py-2.5 text-sm font-bold text-[#111A21] focus:border-[#00D09C] focus:outline-none focus:ring-2 focus:ring-[#00D09C]/25"
               >
                 {groups.map((g) => (
                   <option key={g.id} value={g.id}>
@@ -194,13 +194,13 @@ export const SmartImporterModal: React.FC<SmartImporterModalProps> = ({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 bg-white px-4 py-3 text-xs font-semibold text-slate-700 transition hover:border-teal-500 hover:bg-teal-50/40 hover:text-teal-800"
+                className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 bg-white px-4 py-3 text-xs font-bold text-[#111A21] transition hover:border-[#00D09C] hover:bg-[#00D09C]/8"
               >
-                <Upload className="h-4 w-4 text-teal-600" />
+                <Upload className="h-4 w-4 text-[#00A87E]" />
                 <span>{t.importer.uploadFile}</span>
               </button>
               {uploadedFileName && (
-                <p className="mt-1.5 flex items-center gap-1.5 text-[11px] font-medium text-teal-700">
+                <p className="mt-1.5 flex items-center gap-1.5 text-[11px] font-bold text-[#008663]">
                   <FileSpreadsheet className="h-3.5 w-3.5" />
                   {t.importer.fileLoaded(uploadedFileName)}
                 </p>
@@ -210,7 +210,7 @@ export const SmartImporterModal: React.FC<SmartImporterModalProps> = ({
             {/* Textarea paste */}
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <span className="text-xs font-semibold text-slate-700">{t.importer.orPaste}</span>
+                <span className="text-xs font-bold text-[#111A21]">{t.importer.orPaste}</span>
                 {rawText && (
                   <button
                     type="button"
@@ -218,7 +218,7 @@ export const SmartImporterModal: React.FC<SmartImporterModalProps> = ({
                       setRawText('');
                       setUploadedFileName(null);
                     }}
-                    className="text-[11px] font-semibold text-slate-400 hover:text-slate-600"
+                    className="text-xs font-bold text-slate-400 hover:text-[#111A21]"
                   >
                     ×
                   </button>
@@ -229,15 +229,15 @@ export const SmartImporterModal: React.FC<SmartImporterModalProps> = ({
                 onChange={(e) => setRawText(e.target.value)}
                 rows={9}
                 placeholder={t.importer.pastePlaceholder}
-                className="w-full rounded-xl border border-slate-200 bg-white p-3.5 text-sm leading-relaxed text-slate-800 placeholder:text-slate-400 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20 font-mono text-xs"
+                className="w-full rounded-2xl border border-[#E5E9EF] bg-white p-3.5 leading-relaxed text-[#111A21] placeholder:text-slate-400 focus:border-[#00D09C] focus:outline-none focus:ring-2 focus:ring-[#00D09C]/25 font-mono text-xs"
               />
               <p className="mt-1.5 text-[11px] text-slate-500">{t.importer.smartHint}</p>
             </div>
 
             {/* Bulk Default Tags */}
             <div>
-              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-2">
-                <Tag className="h-3.5 w-3.5 text-slate-400" />
+              <label className="flex items-center gap-1.5 text-xs font-bold text-[#111A21] mb-2">
+                <Tag className="h-3.5 w-3.5 text-[#00A87E]" />
                 {t.importer.bulkTags}
               </label>
               <div className="flex flex-wrap gap-1.5">
@@ -248,13 +248,13 @@ export const SmartImporterModal: React.FC<SmartImporterModalProps> = ({
                       key={tag.id}
                       type="button"
                       onClick={() => handleToggleDefaultTag(tag.id)}
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                      className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-[11px] font-bold transition ${
                         active
-                          ? 'border-teal-600 bg-teal-600 text-white'
-                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                          ? 'border-[#111A21] bg-[#111A21] text-white'
+                          : 'border-[#E5E9EF] bg-white text-slate-600 hover:bg-[#F2F4F7]'
                       }`}
                     >
-                      {active && <Check className="h-3 w-3" />}
+                      {active && <Check className="h-3 w-3 text-[#00D09C]" />}
                       {tag.label[lang]}
                     </button>
                   );
@@ -265,17 +265,17 @@ export const SmartImporterModal: React.FC<SmartImporterModalProps> = ({
 
           {/* Right column: Structured Preview */}
           <div className="lg:col-span-7 flex flex-col bg-white min-h-[340px]">
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E9EF] px-5 py-3.5">
               <div className="flex items-center gap-2">
-                <Users className="h-4 w-4 text-teal-600" />
-                <h3 className="text-sm font-bold text-slate-900">{t.importer.previewTitle}</h3>
+                <Users className="h-4 w-4 text-[#00A87E]" />
+                <h3 className="text-sm font-extrabold text-[#111A21]">{t.importer.previewTitle}</h3>
               </div>
               {candidates.length > 0 && (
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold text-slate-600">
+                <div className="flex items-center gap-2 text-xs tabular-nums">
+                  <span className="rounded-full bg-[#F2F4F7] px-2.5 py-0.5 font-bold text-slate-600">
                     {t.importer.detectedCount(candidates.length)}
                   </span>
-                  <span className="rounded-full bg-teal-50 px-2.5 py-0.5 font-semibold text-teal-700">
+                  <span className="rounded-full bg-[#00D09C]/15 px-2.5 py-0.5 font-extrabold text-[#008663]">
                     {t.importer.selectedToImport(selectedCandidates.length)}
                   </span>
                 </div>
@@ -284,7 +284,7 @@ export const SmartImporterModal: React.FC<SmartImporterModalProps> = ({
 
             {candidates.length === 0 ? (
               <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400 mb-3">
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F2F4F7] text-slate-400 mb-3">
                   <FileSpreadsheet className="h-6 w-6" />
                 </div>
                 <p className="text-xs font-medium text-slate-500 max-w-xs">
@@ -292,9 +292,9 @@ export const SmartImporterModal: React.FC<SmartImporterModalProps> = ({
                 </p>
               </div>
             ) : (
-              <div className="flex-1 overflow-y-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead className="sticky top-0 bg-slate-50/95 backdrop-blur-xs border-b border-slate-100 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <div className="flex-1 overflow-x-auto overflow-y-auto">
+                <table className="w-full min-w-[500px] text-left border-collapse">
+                  <thead className="sticky top-0 bg-[#F4F6F8]/95 backdrop-blur-xs border-b border-[#E5E9EF] text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     <tr>
                       <th className="py-2.5 pl-4 pr-2 w-8"></th>
                       <th className="py-2.5 px-2 w-24">{t.importer.codeCol}</th>
@@ -303,12 +303,12 @@ export const SmartImporterModal: React.FC<SmartImporterModalProps> = ({
                       <th className="py-2.5 pl-2 pr-4 text-right w-24">{t.importer.statusCol}</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 text-xs">
+                  <tbody className="divide-y divide-[#F2F4F7] text-xs">
                     {candidates.map((cand) => (
                       <tr
                         key={cand.tempId}
                         className={`transition ${
-                          cand.selected ? 'bg-white' : 'bg-slate-50/70 opacity-60'
+                          cand.selected ? 'bg-white' : 'bg-[#F4F6F8]/70 opacity-60'
                         }`}
                       >
                         <td className="py-2.5 pl-4 pr-2">
@@ -316,11 +316,11 @@ export const SmartImporterModal: React.FC<SmartImporterModalProps> = ({
                             type="checkbox"
                             checked={cand.selected}
                             onChange={() => handleToggleRow(cand.tempId)}
-                            className="h-4 w-4 rounded accent-teal-600 cursor-pointer"
+                            className="h-4 w-4 rounded accent-[#111A21] cursor-pointer"
                           />
                         </td>
                         <td className="py-2.5 px-2">
-                          <code className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-mono font-semibold text-slate-700">
+                          <code className="rounded-lg bg-[#F2F4F7] px-2 py-0.5 text-[11px] font-mono font-bold text-[#111A21] tabular-nums">
                             {cand.code}
                           </code>
                         </td>
@@ -329,14 +329,14 @@ export const SmartImporterModal: React.FC<SmartImporterModalProps> = ({
                             type="text"
                             value={cand.fullName}
                             onChange={(e) => handleNameEdit(cand.tempId, e.target.value)}
-                            className="w-full rounded-lg border border-transparent bg-transparent px-1.5 py-1 text-xs font-semibold text-slate-800 hover:border-slate-200 focus:border-teal-500 focus:bg-white focus:outline-none"
+                            className="w-full rounded-lg border border-transparent bg-transparent px-1.5 py-1 text-xs font-bold text-[#111A21] hover:border-slate-200 focus:border-[#00D09C] focus:bg-white focus:outline-none"
                           />
                           <input
                             type="email"
                             value={cand.email || ''}
                             onChange={(e) => handleEmailEdit(cand.tempId, e.target.value)}
                             placeholder="email@..."
-                            className="w-full rounded-lg border border-transparent bg-transparent px-1.5 py-0.5 text-[11px] text-slate-500 placeholder:text-slate-300 hover:border-slate-200 focus:border-indigo-400 focus:bg-white focus:text-slate-800 focus:outline-none"
+                            className="w-full rounded-lg border border-transparent bg-transparent px-1.5 py-0.5 text-[11px] text-slate-500 placeholder:text-slate-300 hover:border-slate-200 focus:border-[#00D09C] focus:bg-white focus:text-[#111A21] focus:outline-none"
                           />
                         </td>
                         <td className="py-2.5 px-2">
@@ -349,10 +349,10 @@ export const SmartImporterModal: React.FC<SmartImporterModalProps> = ({
                                   key={pt.id}
                                   type="button"
                                   onClick={() => handleToggleRowTag(cand.tempId, pt.id)}
-                                  className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold transition ${
+                                  className={`rounded-full border px-2 py-0.5 text-[10px] font-bold transition ${
                                     active
                                       ? disp.classes
-                                      : 'border-slate-200 bg-white text-slate-400 hover:text-slate-600'
+                                      : 'border-[#E5E9EF] bg-white text-slate-400 hover:text-[#111A21]'
                                   }`}
                                 >
                                   {pt.shortLabel[lang]}
@@ -363,12 +363,12 @@ export const SmartImporterModal: React.FC<SmartImporterModalProps> = ({
                         </td>
                         <td className="py-2.5 pl-2 pr-4 text-right">
                           {cand.isDuplicate ? (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-semibold text-amber-700">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-bold text-amber-800">
                               <AlertTriangle className="h-3 w-3" />
                               {t.importer.duplicateBadge}
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#00D09C]/15 px-2.5 py-0.5 text-[10px] font-extrabold text-[#008663]">
                               {t.importer.newBadge}
                             </span>
                           )}
@@ -383,12 +383,12 @@ export const SmartImporterModal: React.FC<SmartImporterModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 px-6 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E5E9EF] bg-[#F4F6F8] px-6 py-3.5">
           <div className="text-xs text-slate-500">
             {targetGroup && (
               <span>
                 {t.importer.targetGroup}:{' '}
-                <strong className="text-slate-800">{targetGroup.name}</strong>
+                <strong className="text-[#111A21]">{targetGroup.name}</strong>
               </span>
             )}
           </div>
@@ -396,7 +396,7 @@ export const SmartImporterModal: React.FC<SmartImporterModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200/70"
+              className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-[#F2F4F7] transition"
             >
               {t.importer.cancel}
             </button>
@@ -404,7 +404,7 @@ export const SmartImporterModal: React.FC<SmartImporterModalProps> = ({
               type="button"
               onClick={handleConfirm}
               disabled={selectedCandidates.length === 0}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-5 py-2 text-xs font-semibold text-white shadow-sm shadow-teal-600/20 hover:bg-teal-700 transition disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#00D09C] px-6 py-2 text-xs font-extrabold text-[#0B1F1A] shadow-sm hover:bg-[#00B588] transition disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Check className="h-4 w-4" />
               {t.importer.confirm(selectedCandidates.length)}

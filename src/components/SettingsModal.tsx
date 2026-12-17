@@ -282,36 +282,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs" onClick={onClose} />
-      <div className="relative z-10 w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white shadow-2xl border border-slate-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
+      <div className="fixed inset-0 bg-[#111A21]/70 backdrop-blur-xs" onClick={onClose} />
+      <div className="relative z-10 w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl bg-white shadow-2xl border border-[#E5E9EF]">
         {/* Header */}
-        <div className="sticky top-0 z-10 flex items-start justify-between border-b border-slate-100 bg-white/95 backdrop-blur-xs px-6 py-4">
-          <div>
-            <h2 className="text-lg font-bold text-slate-900">{t.settings.title}</h2>
-            <p className="text-xs text-slate-500 mt-0.5">{t.settings.subtitle}</p>
+        <div className="sticky top-0 z-10 flex items-start justify-between bg-[#111A21] text-white px-6 py-4">
+          <div className="min-w-0">
+            <h2 className="text-lg font-extrabold tracking-tight text-white">{t.settings.title}</h2>
+            <p className="text-xs text-slate-300 mt-0.5">{t.settings.subtitle}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            className="rounded-full p-1.5 text-slate-300 hover:bg-white/10 hover:text-white transition"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-6">
+        <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-6">
           {/* 0. Authenticated Google Account & Discreet Sign Out */}
           {authUserEmail && onSignOut && (
-            <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/80 px-4 py-3">
+            <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#F2F4F7] px-4 py-3">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#111A21] text-[#00D09C]">
                   <Cloud className="h-4 w-4" />
                 </div>
                 <div className="min-w-0">
                   <p className="text-[11px] font-bold text-slate-500">{t.auth.accountSection}</p>
-                  <p className="truncate text-xs font-extrabold text-slate-900">
-                    {t.auth.signedInAs} <span className="text-indigo-700">{authUserEmail}</span>
+                  <p className="truncate text-xs font-extrabold text-[#111A21]">
+                    {t.auth.signedInAs} <span className="text-[#008663]">{authUserEmail}</span>
                   </p>
                 </div>
               </div>
@@ -321,7 +321,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onClose();
                   await onSignOut();
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 transition"
+                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-bold text-[#111A21] hover:border-[#E55353]/40 hover:bg-[#E55353]/10 hover:text-[#C93B3B] transition"
               >
                 <LogOut className="h-3.5 w-3.5" />
                 <span>{t.auth.signOutBtn}</span>
@@ -330,13 +330,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           )}
 
           {/* 1. Data Shield: IndexedDB (EbaluazioaLH6_DB) + Real-Time PC Auto-Save + Instant Backup */}
-          <section className="space-y-4 rounded-2xl border border-indigo-200/80 bg-gradient-to-br from-slate-50/90 via-white to-indigo-50/40 p-4 sm:p-5">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                <ShieldCheck className="h-4 w-4 text-indigo-600 shrink-0" />
+          <section className="space-y-4 rounded-3xl bg-[#F4F6F8] p-4 sm:p-5 border border-[#E5E9EF]">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-extrabold text-[#111A21]">
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#111A21] text-[#00D09C]">
+                  <ShieldCheck className="h-4 w-4 shrink-0" />
+                </div>
                 <span>{t.settings.securitySection}</span>
               </div>
-              <span className="rounded-full bg-emerald-100/90 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">
+              <span className="rounded-full bg-[#00D09C]/15 px-2.5 py-0.5 text-[10px] font-extrabold text-[#008663]">
                 {t.settings.storageUnlimitedBadge}
               </span>
             </div>
@@ -344,29 +346,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <p className="text-xs leading-relaxed text-slate-600">{t.settings.securityDesc}</p>
 
             {/* IndexedDB Unlimited Storage Status Card */}
-            <div className="rounded-xl border border-slate-200/90 bg-white p-3.5 space-y-2">
+            <div className="rounded-2xl bg-white p-3.5 space-y-2 shadow-2xs border border-[#E5E9EF]">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="inline-flex items-center gap-1.5 font-bold text-slate-800">
-                  <Database className="h-3.5 w-3.5 text-emerald-600" />
+                <span className="inline-flex items-center gap-1.5 font-bold text-[#111A21]">
+                  <Database className="h-3.5 w-3.5 text-[#00A87E]" />
                   {t.settings.storageUsageLabel}
                 </span>
-                <span className="font-mono text-[11px] font-bold text-slate-800">
+                <span className="font-mono text-[11px] font-bold text-[#111A21] tabular-nums">
                   {idbStats.usedMb.toFixed(2)} MB
                   {idbStats.quotaMb ? ` / ${(idbStats.quotaMb / 1024).toFixed(1)} GB` : ''}
                 </span>
               </div>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+              <div className="h-2 w-full overflow-hidden rounded-full bg-[#F2F4F7]">
                 <div
-                  className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+                  className="h-full rounded-full bg-[#00D09C] transition-all duration-300"
                   style={{ width: `${Math.max(Math.min(idbStats.percent, 100), 3)}%` }}
                 />
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-                <span>
+                <span className="tabular-nums">
                   {t.settings.storageMetaSummary(idbStats.evaluationCount, idbStats.imageCount)}
                 </span>
                 {idbStats.migratedFromLocalStorageAt && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#00D09C]/15 px-2.5 py-0.5 text-[10px] font-bold text-[#008663]">
                     <CheckCircle2 className="h-3 w-3" />
                     {t.settings.storageMigratedBadge}
                   </span>
@@ -375,10 +377,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
 
             {/* Real-Time PC Physical File Auto-Save (File System Access API) */}
-            <div className="rounded-xl border border-emerald-200/90 bg-emerald-50/40 p-3.5 space-y-3">
+            <div className="rounded-2xl bg-white p-3.5 space-y-3 border border-[#E5E9EF] shadow-2xs">
               <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-extrabold text-slate-900">
-                  <HardDrive className="h-4 w-4 text-emerald-600 shrink-0" />
+                <div className="flex items-center gap-2 text-xs font-extrabold text-[#111A21]">
+                  <HardDrive className="h-4 w-4 text-[#00A87E] shrink-0" />
                   <span>{t.settings.pcAutoSaveTitle}</span>
                 </div>
                 {isPcLinked && (
@@ -387,8 +389,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       pcAutoSave.status === 'needs-permission'
                         ? 'bg-amber-100 text-amber-800'
                         : pcAutoSave.status === 'error'
-                          ? 'bg-rose-100 text-rose-800'
-                          : 'bg-emerald-100 text-emerald-800'
+                          ? 'bg-[#E55353]/15 text-[#C93B3B]'
+                          : 'bg-[#00D09C]/15 text-[#008663]'
                     }`}
                   >
                     {pcAutoSave.status === 'saving' ? (
@@ -410,20 +412,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </p>
 
               {!pcAutoSave.supported ? (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+                <div className="rounded-xl bg-amber-50 px-3 py-2 text-[11px] text-amber-900 border border-amber-200/70">
                   {t.settings.pcFileUnsupportedHint}
                 </div>
               ) : isPcLinked ? (
                 <div className="space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-white px-3 py-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F2F4F7] px-3 py-2 text-xs">
                     <div className="flex items-center gap-2 min-w-0">
-                      <Link2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                      <span className="font-mono font-bold text-slate-800 truncate">
+                      <Link2 className="h-3.5 w-3.5 text-[#00A87E] shrink-0" />
+                      <span className="font-mono font-bold text-[#111A21] truncate">
                         {pcAutoSave.fileName}
                       </span>
                     </div>
                     {formattedLastSavedTime && (
-                      <span className="text-[11px] text-emerald-700 font-medium shrink-0">
+                      <span className="text-[11px] text-[#008663] font-semibold shrink-0 tabular-nums">
                         {t.settings.pcFileLastSavedAt(formattedLastSavedTime)}
                       </span>
                     )}
@@ -434,10 +436,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       type="button"
                       onClick={() => void onReauthorizeOrSavePcFile()}
                       disabled={pcAutoSave.status === 'saving'}
-                      className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                      className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-extrabold transition ${
                         pcAutoSave.status === 'needs-permission'
-                          ? 'bg-amber-600 text-white hover:bg-amber-700 shadow-xs'
-                          : 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-xs'
+                          ? 'bg-amber-500 text-[#111A21] hover:bg-amber-400'
+                          : 'bg-[#00D09C] text-[#0B1F1A] hover:bg-[#00B588]'
                       }`}
                     >
                       <RefreshCw
@@ -452,16 +454,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       type="button"
                       onClick={() => void handleLinkClick()}
                       disabled={linkingPcFile}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-[#F2F4F7] px-3.5 py-2 text-xs font-bold text-[#111A21] hover:bg-slate-200/70 transition"
                     >
-                      <FolderOpen className="h-3.5 w-3.5 text-slate-500" />
+                      <FolderOpen className="h-3.5 w-3.5 text-slate-600" />
                       {t.settings.changePcFileBtn}
                     </button>
 
                     <button
                       type="button"
                       onClick={() => void onUnlinkPcMasterFile()}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 transition"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[#E55353]/30 bg-white px-3.5 py-2 text-xs font-bold text-[#C93B3B] hover:bg-[#E55353]/10 transition"
                     >
                       <Unlink className="h-3.5 w-3.5" />
                       {t.settings.unlinkPcFileBtn}
@@ -473,7 +475,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   type="button"
                   onClick={() => void handleLinkClick()}
                   disabled={linkingPcFile}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm shadow-emerald-600/20 hover:bg-emerald-700 transition disabled:opacity-60"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#00D09C] px-4 py-2.5 text-xs font-extrabold text-[#0B1F1A] shadow-sm hover:bg-[#00B588] transition disabled:opacity-60"
                 >
                   {linkingPcFile ? (
                     <Loader2 className="h-4 w-4 animate-spin shrink-0" />
@@ -490,9 +492,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button
                 type="button"
                 onClick={onExportBackup}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm shadow-indigo-600/20 hover:bg-indigo-700 transition"
+                className="inline-flex items-center justify-center gap-2 rounded-full bg-[#111A21] px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#18222B] transition"
               >
-                <Download className="h-4 w-4 shrink-0" />
+                <Download className="h-4 w-4 shrink-0 text-[#00D09C]" />
                 {t.settings.downloadBackupBtn}
               </button>
 
@@ -506,9 +508,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button
                 type="button"
                 onClick={() => void handleLoadMasterFileClick()}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-800 shadow-2xs hover:border-indigo-400 hover:bg-indigo-50/40 transition"
+                className="inline-flex items-center justify-center gap-2 rounded-full border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-[#111A21] shadow-2xs hover:bg-[#F2F4F7] transition"
               >
-                <Upload className="h-4 w-4 shrink-0 text-indigo-600" />
+                <Upload className="h-4 w-4 shrink-0 text-[#00A87E]" />
                 {t.settings.loadMasterFileBtn}
               </button>
             </div>
@@ -517,16 +519,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </p>
 
             {backupError && (
-              <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              <div className="flex items-center gap-2 rounded-2xl border border-[#E55353]/30 bg-[#E55353]/10 px-3.5 py-2.5 text-xs font-medium text-[#C93B3B]">
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 <span>{backupError}</span>
               </div>
             )}
 
             {parsedBackup && (
-              <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5">
-                <div className="flex items-center gap-2 text-xs font-bold text-emerald-900">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+              <div className="space-y-3 rounded-2xl border border-[#00D09C]/35 bg-[#00D09C]/10 p-4">
+                <div className="flex items-center gap-2 text-xs font-extrabold text-[#0B1F1A]">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#00A87E]" />
                   <span>
                     {t.backup.previewLoaded(
                       parsedBackup.groups.length,
@@ -536,14 +538,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </span>
                 </div>
 
-                <div className="space-y-1.5 text-xs text-slate-700">
+                <div className="space-y-1.5 text-xs text-[#111A21]">
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input
                       type="radio"
                       name="settingsImportMode"
                       checked={importMode === 'replace'}
                       onChange={() => setImportMode('replace')}
-                      className="accent-indigo-600"
+                      className="accent-[#111A21]"
                     />
                     <span>{t.backup.modeReplace}</span>
                   </label>
@@ -553,7 +555,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       name="settingsImportMode"
                       checked={importMode === 'merge'}
                       onChange={() => setImportMode('merge')}
-                      className="accent-indigo-600"
+                      className="accent-[#111A21]"
                     />
                     <span>{t.backup.modeMerge}</span>
                   </label>
@@ -563,14 +565,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setParsedBackup(null)}
-                    className="rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-white/80"
+                    className="rounded-full px-3.5 py-1.5 text-xs font-bold text-slate-600 hover:bg-white/80 transition"
                   >
                     {t.settings.close}
                   </button>
                   <button
                     type="button"
                     onClick={handleConfirmRestore}
-                    className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 transition"
+                    className="rounded-full bg-[#111A21] px-4 py-2 text-xs font-bold text-white hover:bg-[#18222B] transition"
                   >
                     {t.backup.confirmImport}
                   </button>
@@ -579,25 +581,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
           </section>
 
-          <hr className="border-slate-100" />
-
           {/* 2. AI Engine Section */}
           <section className="space-y-4">
-            <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-              <Sparkles className="h-4 w-4 text-indigo-600" />
+            <div className="flex items-center gap-2 text-sm font-extrabold text-[#111A21]">
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#111A21] text-[#00D09C]">
+                <Sparkles className="h-4 w-4" />
+              </div>
               <span>{t.settings.aiSection}</span>
             </div>
 
             {/* Discreet Model Selector */}
             <div className="space-y-2.5">
-              <label className="block text-xs font-semibold text-slate-700">
+              <label className="block text-xs font-bold text-[#111A21]">
                 {t.settings.modelLabel}
               </label>
 
               <select
                 value={model}
                 onChange={(e) => setModel(e.target.value as GeminiModelId)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs font-bold text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                className="w-full rounded-2xl border border-[#E5E9EF] bg-[#F2F4F7] px-4 py-2.5 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#00D09C]/25"
               >
                 <option value="gemini-4-hydrogen">
                   gemini-4-hydrogen — {t.settings.defaultMediumPill}
@@ -622,27 +624,41 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       key={opt.id}
                       type="button"
                       onClick={() => setModel(opt.id)}
-                      className={`flex flex-col items-start rounded-xl border p-3 text-left transition-all ${
+                      className={`flex flex-col items-start rounded-2xl border p-3.5 text-left transition-all ${
                         selected
-                          ? 'border-indigo-500 bg-indigo-50/60 ring-1 ring-indigo-500'
-                          : 'border-slate-200 bg-white hover:border-slate-300'
+                          ? 'border-[#111A21] bg-[#111A21] text-white shadow-md'
+                          : 'border-[#E5E9EF] bg-[#F2F4F7]/70 text-[#111A21] hover:bg-[#F2F4F7]'
                       }`}
                     >
-                      <span className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                      <span className="flex items-center gap-1.5 text-xs font-extrabold">
                         <Icon
-                          className={`h-3.5 w-3.5 shrink-0 ${selected ? 'text-indigo-600' : 'text-slate-400'}`}
+                          className={`h-3.5 w-3.5 shrink-0 ${selected ? 'text-[#00D09C]' : 'text-slate-500'}`}
                         />
                         {opt.name}
                       </span>
-                      <code className="mt-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-mono text-slate-600">
+                      <code
+                        className={`mt-1.5 rounded-md px-1.5 py-0.5 text-[10px] font-mono ${
+                          selected ? 'bg-white/10 text-slate-200' : 'bg-white text-slate-600'
+                        }`}
+                      >
                         {opt.id}
                       </code>
                       {isHydrogen && (
-                        <span className="mt-1.5 inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                        <span
+                          className={`mt-1.5 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            selected
+                              ? 'bg-[#00D09C] text-[#0B1F1A]'
+                              : 'bg-[#00D09C]/15 text-[#008663]'
+                          }`}
+                        >
                           {t.settings.defaultMediumPill}
                         </span>
                       )}
-                      <p className="mt-1.5 text-[11px] leading-relaxed text-slate-600">
+                      <p
+                        className={`mt-1.5 text-[11px] leading-relaxed ${
+                          selected ? 'text-slate-300' : 'text-slate-600'
+                        }`}
+                      >
                         {description}
                       </p>
                     </button>
@@ -653,8 +669,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             {/* Camera & Document Image Quality Mode (Token Optimization) */}
             <div className="space-y-2">
-              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                <Camera className="h-3.5 w-3.5 text-emerald-600" />
+              <label className="flex items-center gap-1.5 text-xs font-bold text-[#111A21]">
+                <Camera className="h-3.5 w-3.5 text-[#00A87E]" />
                 <span>{t.settings.imageQualityLabel}</span>
               </label>
 
@@ -662,17 +678,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setImageQualityMode('economy')}
-                  className={`flex flex-col items-start rounded-xl border p-3 text-left transition-all ${
+                  className={`flex flex-col items-start rounded-2xl border p-3.5 text-left transition-all ${
                     imageQualityMode === 'economy'
-                      ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-500'
-                      : 'border-slate-200 bg-white hover:border-slate-300'
+                      ? 'border-[#00D09C] bg-[#00D09C]/12 ring-1 ring-[#00D09C]'
+                      : 'border-[#E5E9EF] bg-[#F2F4F7]/60 hover:bg-[#F2F4F7]'
                   }`}
                 >
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-xs font-bold text-slate-900">
+                    <span className="text-xs font-extrabold text-[#111A21]">
                       {t.settings.imageQualityEconomyTitle}
                     </span>
-                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                    <span className="rounded-full bg-[#00D09C] px-2 py-0.5 text-[10px] font-extrabold text-[#0B1F1A]">
                       {t.settings.imageQualityEconomyBadge}
                     </span>
                   </div>
@@ -684,16 +700,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setImageQualityMode('high')}
-                  className={`flex flex-col items-start rounded-xl border p-3 text-left transition-all ${
+                  className={`flex flex-col items-start rounded-2xl border p-3.5 text-left transition-all ${
                     imageQualityMode === 'high'
-                      ? 'border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-500'
-                      : 'border-slate-200 bg-white hover:border-slate-300'
+                      ? 'border-[#111A21] bg-[#111A21] text-white shadow-sm'
+                      : 'border-[#E5E9EF] bg-[#F2F4F7]/60 text-[#111A21] hover:bg-[#F2F4F7]'
                   }`}
                 >
-                  <span className="text-xs font-bold text-slate-900">
+                  <span className="text-xs font-extrabold">
                     {t.settings.imageQualityHighTitle}
                   </span>
-                  <p className="mt-1.5 text-[11px] leading-relaxed text-slate-600">
+                  <p
+                    className={`mt-1.5 text-[11px] leading-relaxed ${
+                      imageQualityMode === 'high' ? 'text-slate-300' : 'text-slate-600'
+                    }`}
+                  >
                     {t.settings.imageQualityHighDesc}
                   </p>
                 </button>
@@ -701,22 +721,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
 
             {/* API Key Input (Write-only: saved key is never displayed or revealable) */}
-            <div className="space-y-2.5">
+            <div className="space-y-2.5 rounded-2xl bg-[#F4F6F8] p-4 border border-[#E5E9EF]">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                  <KeyRound className="h-3.5 w-3.5 text-slate-400" />
+                <label className="flex items-center gap-1.5 text-xs font-bold text-[#111A21]">
+                  <KeyRound className="h-3.5 w-3.5 text-[#00A87E]" />
                   <span>{t.settings.apiKeyLabel}</span>
                 </label>
 
                 {hasSavedKey && (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
-                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#00D09C]/15 px-3 py-0.5 text-[11px] font-extrabold text-[#008663]">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-[#00A87E] shrink-0" />
                     <span>{t.settings.apiKeyConfiguredBadge}</span>
                   </span>
                 )}
               </div>
 
-              <div className="flex gap-2">
+              <div className="flex flex-col sm:flex-row gap-2">
                 <input
                   type="password"
                   value={newApiKey}
@@ -724,17 +744,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   autoComplete="new-password"
                   spellCheck={false}
                   placeholder={t.settings.apiKeyPlaceholder}
-                  className="flex-1 rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                  className="flex-1 rounded-full border border-[#E5E9EF] bg-white px-4 py-2.5 text-sm text-[#111A21] placeholder:text-slate-400 focus:border-[#00D09C] focus:outline-none focus:ring-2 focus:ring-[#00D09C]/25"
                 />
                 <button
                   type="button"
                   onClick={handleTest}
                   disabled={testing || !effectiveKey}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full bg-[#111A21] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-[#18222B] disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   {testing ? (
                     <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#00D09C]" />
                       {t.settings.testing}
                     </>
                   ) : (
@@ -752,16 +772,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               {testResult && (
                 <div
-                  className={`flex items-start gap-2 rounded-xl border px-3 py-2.5 text-xs ${
+                  className={`flex items-start gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-medium ${
                     testResult.ok
-                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                      : 'border-rose-200 bg-rose-50 text-rose-800'
+                      ? 'border-[#00D09C]/35 bg-[#00D09C]/12 text-[#0B1F1A]'
+                      : 'border-[#E55353]/30 bg-[#E55353]/10 text-[#C93B3B]'
                   }`}
                 >
                   {testResult.ok ? (
-                    <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-emerald-600" />
+                    <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-[#00A87E]" />
                   ) : (
-                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" />
+                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-[#E55353]" />
                   )}
                   <span className="break-words">{testResult.message}</span>
                 </div>
@@ -769,16 +789,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </section>
 
-          <hr className="border-slate-100" />
-
           {/* 3. Persistence Section */}
-          <section className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                <Database className="h-4 w-4 text-emerald-600" />
+          <section className="space-y-3 rounded-2xl bg-[#F4F6F8] p-4 border border-[#E5E9EF]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-extrabold text-[#111A21]">
+                <Database className="h-4 w-4 text-[#00A87E]" />
                 <span>{t.settings.persistenceSection}</span>
               </div>
-              <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+              <span className="rounded-full bg-[#111A21] px-3 py-0.5 text-[11px] font-bold text-[#00D09C]">
                 {storageMode === 'firestore'
                   ? 'Firestore + IndexedDB'
                   : storageMode === 'indexeddb'
@@ -791,21 +809,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <p className="text-xs leading-relaxed text-slate-500">{t.settings.persistenceDesc}</p>
 
             {/* Optional Firebase config accordion */}
-            <div className="rounded-xl border border-slate-200 overflow-hidden">
+            <div className="rounded-2xl border border-[#E5E9EF] bg-white overflow-hidden">
               <button
                 type="button"
                 onClick={() => setShowFirebase((v) => !v)}
-                className="flex w-full items-center justify-between bg-slate-50/80 px-4 py-2.5 text-left text-xs font-semibold text-slate-700 hover:bg-slate-100/70"
+                className="flex w-full items-center justify-between bg-[#F2F4F7]/70 px-4 py-2.5 text-left text-xs font-bold text-[#111A21] hover:bg-[#F2F4F7] transition"
               >
                 <span>{t.settings.firebaseToggle}</span>
                 {showFirebase ? (
-                  <ChevronUp className="h-4 w-4 text-slate-400" />
+                  <ChevronUp className="h-4 w-4 text-slate-500" />
                 ) : (
-                  <ChevronDown className="h-4 w-4 text-slate-400" />
+                  <ChevronDown className="h-4 w-4 text-slate-500" />
                 )}
               </button>
               {showFirebase && (
-                <div className="p-4 bg-white space-y-2.5 border-t border-slate-100">
+                <div className="p-4 bg-white space-y-2.5 border-t border-[#E5E9EF]">
                   <p className="text-[11px] text-slate-500">
                     {hasFirebase
                       ? t.settings.firebaseConfigured
@@ -821,7 +839,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       ] as const
                     ).map(([field, label]) => (
                       <div key={field}>
-                        <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
                           {label}
                         </label>
                         <input
@@ -830,7 +848,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           onChange={(e) =>
                             setFbConfig((prev) => ({ ...prev, [field]: e.target.value }))
                           }
-                          className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-800 focus:border-indigo-500 focus:outline-none"
+                          className="w-full rounded-xl border border-[#E5E9EF] bg-[#F2F4F7]/60 px-3 py-1.5 text-xs text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none"
                         />
                       </div>
                     ))}
@@ -841,17 +859,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </section>
 
           {/* Footer actions */}
-          <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#E5E9EF]">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+              className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-[#F2F4F7] transition"
             >
               {t.settings.close}
             </button>
             <button
               type="submit"
-              className="rounded-xl bg-slate-900 px-5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-slate-800 transition"
+              className="rounded-full bg-[#00D09C] px-6 py-2 text-xs font-extrabold text-[#0B1F1A] shadow-sm hover:bg-[#00B588] transition"
             >
               {t.settings.save}
             </button>

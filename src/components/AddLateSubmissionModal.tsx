@@ -935,30 +935,30 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
       <div
-        className="fixed inset-0 bg-slate-900/55 backdrop-blur-xs"
+        className="fixed inset-0 bg-[#111A21]/70 backdrop-blur-xs"
         onClick={() => {
           if (!batchProcessing && !evaluating) onClose();
         }}
       />
-      <div className="relative z-10 w-full max-w-5xl max-h-[92vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl">
+      <div className="relative z-10 w-full max-w-5xl max-h-[92vh] overflow-y-auto rounded-3xl border border-[#E5E9EF] bg-white shadow-2xl">
         {/* Header */}
-        <div className="sticky top-0 z-20 flex items-start justify-between gap-3 border-b border-slate-100 bg-white/95 backdrop-blur-xs px-5 py-4">
+        <div className="sticky top-0 z-20 flex items-start justify-between gap-3 bg-[#111A21] text-white px-5 py-4">
           <div className="flex items-start gap-3 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600 border border-amber-200">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#00D09C] text-[#0B1F1A]">
               <Sparkles className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-base font-extrabold text-slate-900 truncate">
+              <h3 className="text-base font-extrabold text-white truncate">
                 {t.history.lateModal.title}
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">{t.history.lateModal.subtitle}</p>
+              <p className="text-xs text-slate-300 mt-0.5">{t.history.lateModal.subtitle}</p>
             </div>
           </div>
           <button
             type="button"
             disabled={batchProcessing || evaluating}
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40"
+            className="rounded-full p-1.5 text-slate-300 hover:bg-white/10 hover:text-white disabled:opacity-40 transition"
           >
             <X className="h-5 w-5" />
           </button>
@@ -966,28 +966,28 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
 
         <div className="p-5 space-y-5">
           {/* Top Reused Test Summary Card (Title, Subject, Date, Rubric, Reference Prompt Thumbnail) */}
-          <div className="rounded-xl border border-amber-200/80 bg-amber-50/35 p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="rounded-2xl bg-[#F2F4F7] p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border border-[#E5E9EF]">
             <div className="min-w-0 flex-1 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span
-                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${getSubjectBadgeClasses(
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${getSubjectBadgeClasses(
                     session.asignatura
                   )}`}
                 >
                   {subjectLabel}
                 </span>
-                <span className="inline-flex items-center gap-1 rounded-lg bg-white border border-slate-200 px-2 py-0.5 font-semibold text-slate-700">
-                  <Calendar className="h-3 w-3 text-amber-600" />
+                <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 font-bold text-[#111A21] tabular-nums shadow-2xs">
+                  <Calendar className="h-3 w-3 text-[#00A87E]" />
                   {session.date}
                 </span>
-                <span className="rounded-full bg-slate-900 px-2.5 py-0.5 text-[11px] font-bold text-white">
+                <span className="rounded-full bg-[#111A21] px-2.5 py-0.5 text-[11px] font-bold text-white">
                   {session.groupName}
                 </span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-white border border-slate-200 px-2.5 py-0.5 text-[11px] font-bold text-slate-700">
+                <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#111A21] shadow-2xs">
                   {session.type === 'reading' ? (
-                    <BookOpen className="h-3 w-3 text-indigo-600" />
+                    <BookOpen className="h-3 w-3 text-[#111A21]" />
                   ) : (
-                    <PenTool className="h-3 w-3 text-emerald-600" />
+                    <PenTool className="h-3 w-3 text-[#00A87E]" />
                   )}
                   {session.type === 'reading'
                     ? t.rubrics.readingCardTitle
@@ -996,14 +996,14 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
                       }`}
                 </span>
                 {hasReusedReference && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#00D09C]/15 px-2.5 py-0.5 text-[10px] font-extrabold text-[#008663]">
                     <ImageIcon className="h-3 w-3" />
                     {t.history.lateModal.reusedRefBadge}
                   </span>
                 )}
               </div>
-              <p className="text-sm font-extrabold text-slate-900">{session.title}</p>
-              <p className="text-[11px] text-slate-600">
+              <p className="text-sm font-extrabold text-[#111A21]">{session.title}</p>
+              <p className="text-[11px] text-slate-600 tabular-nums">
                 {activeRubric.title} ·{' '}
                 {activeRubric.criteria.map((c) => `${c.code} (${c.weight}pt)`).join(' · ')}
               </p>
@@ -1014,11 +1014,11 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
                 {session.pruebaImagenes.slice(0, 3).map((img, idx) => (
                   <div
                     key={img.id}
-                    className="relative h-14 w-14 overflow-hidden rounded-lg border border-amber-300 bg-white shadow-2xs"
+                    className="relative h-14 w-14 overflow-hidden rounded-xl border border-[#E5E9EF] bg-white shadow-2xs"
                     title={img.name}
                   >
                     <img src={img.dataUrl} alt={img.name} className="h-full w-full object-cover" />
-                    <span className="absolute left-0.5 top-0.5 rounded bg-slate-900/75 px-1 text-[9px] font-bold text-white">
+                    <span className="absolute left-1 top-1 rounded-full bg-[#111A21]/85 px-1.5 text-[9px] font-bold text-white tabular-nums">
                       #{idx + 1}
                     </span>
                   </div>
@@ -1028,31 +1028,31 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
           </div>
 
           {/* Evaluation Mode Tabs: Batch Multi-JPG Photos vs Individual Student */}
-          <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 pb-3">
+          <div className="flex flex-wrap items-center gap-2 border-b border-[#E5E9EF] pb-3.5">
             <button
               type="button"
               disabled={batchProcessing || evaluating}
               onClick={() => setEvalMode('batch')}
-              className={`inline-flex items-center gap-2 rounded-xl border-2 px-4 py-2 text-xs font-extrabold transition ${
+              className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-extrabold transition ${
                 evalMode === 'batch'
-                  ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
-                  : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300'
+                  ? 'bg-[#111A21] text-white shadow-sm'
+                  : 'bg-[#F2F4F7] text-slate-700 hover:bg-slate-200/70'
               }`}
             >
-              <Images className="h-4 w-4" />
+              <Images className={`h-4 w-4 ${evalMode === 'batch' ? 'text-[#00D09C]' : 'text-slate-500'}`} />
               {t.history.lateModal.batchTab}
             </button>
             <button
               type="button"
               disabled={batchProcessing || evaluating}
               onClick={() => setEvalMode('individual')}
-              className={`inline-flex items-center gap-2 rounded-xl border-2 px-4 py-2 text-xs font-extrabold transition ${
+              className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-extrabold transition ${
                 evalMode === 'individual'
-                  ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
-                  : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300'
+                  ? 'bg-[#111A21] text-white shadow-sm'
+                  : 'bg-[#F2F4F7] text-slate-700 hover:bg-slate-200/70'
               }`}
             >
-              <UserPlus className="h-4 w-4" />
+              <UserPlus className={`h-4 w-4 ${evalMode === 'individual' ? 'text-[#00D09C]' : 'text-slate-500'}`} />
               {t.history.lateModal.individualTab}
             </button>
           </div>
@@ -1089,7 +1089,7 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
             <div className="space-y-4">
               {/* 1. Select Missing Student */}
               <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-slate-700">
+                <label className="block text-xs font-bold text-[#111A21]">
                   {t.history.lateModal.selectStudentLabel}
                 </label>
                 <select
@@ -1099,7 +1099,7 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
                     setDraft(null);
                     setError(null);
                   }}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs font-semibold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/15"
+                  className="w-full rounded-2xl border border-[#E5E9EF] bg-[#F2F4F7] px-4 py-2.5 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#00D09C]/25"
                 >
                   <option value="">{t.history.lateModal.selectStudentPlaceholder}</option>
                   {missingStudents.length > 0 && (
@@ -1122,35 +1122,35 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
                   )}
                 </select>
                 {missingStudents.length === 0 && (
-                  <p className="text-[11px] text-amber-700">{t.history.lateModal.allEvaluatedHint}</p>
+                  <p className="text-[11px] text-amber-700 font-medium">{t.history.lateModal.allEvaluatedHint}</p>
                 )}
               </div>
 
               {/* 2. Upload Photo (.jpg) OR Paste Text */}
               <div className="space-y-3">
-                <div className="inline-flex rounded-xl bg-slate-100 p-1 gap-1">
+                <div className="inline-flex rounded-full bg-[#F2F4F7] p-1 gap-1">
                   <button
                     type="button"
                     onClick={() => setInputMode('image')}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+                    className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold transition ${
                       inputMode === 'image'
-                        ? 'bg-white text-indigo-800 shadow-2xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-[#111A21] text-white shadow-2xs'
+                        : 'text-slate-600 hover:text-[#111A21]'
                     }`}
                   >
-                    <Camera className="h-3.5 w-3.5" />
+                    <Camera className={`h-3.5 w-3.5 ${inputMode === 'image' ? 'text-[#00D09C]' : ''}`} />
                     {t.history.lateModal.uploadPhotoTab}
                   </button>
                   <button
                     type="button"
                     onClick={() => setInputMode('text')}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+                    className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold transition ${
                       inputMode === 'text'
-                        ? 'bg-white text-indigo-800 shadow-2xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'bg-[#111A21] text-white shadow-2xs'
+                        : 'text-slate-600 hover:text-[#111A21]'
                     }`}
                   >
-                    <FileText className="h-3.5 w-3.5" />
+                    <FileText className={`h-3.5 w-3.5 ${inputMode === 'text' ? 'text-[#00D09C]' : ''}`} />
                     {t.history.lateModal.pasteTextTab}
                   </button>
                 </div>
@@ -1186,16 +1186,18 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
                         void handlePhotoFiles(e.dataTransfer.files);
                       }}
                       onClick={() => fileInputRef.current?.click()}
-                      className="cursor-pointer rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/70 px-4 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 hover:border-indigo-400 hover:bg-indigo-50/30 transition"
+                      className="cursor-pointer rounded-2xl border-2 border-dashed border-slate-300 bg-[#F2F4F7]/80 px-4 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 hover:border-[#00D09C] hover:bg-[#00D09C]/8 transition"
                     >
                       <div className="flex items-center gap-3">
-                        {parsingDocx ? (
-                          <Loader2 className="h-5 w-5 animate-spin text-blue-600 shrink-0" />
-                        ) : (
-                          <Camera className="h-5 w-5 text-indigo-600 shrink-0" />
-                        )}
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#111A21] text-[#00D09C]">
+                          {parsingDocx ? (
+                            <Loader2 className="h-5 w-5 animate-spin" />
+                          ) : (
+                            <Camera className="h-5 w-5" />
+                          )}
+                        </div>
                         <div>
-                          <p className="text-xs font-bold text-slate-800">
+                          <p className="text-xs font-extrabold text-[#111A21]">
                             {t.evaluate.photoDropTitle}
                           </p>
                           <p className="text-[11px] text-slate-500">{t.evaluate.addPhotoBtn}</p>
@@ -1207,7 +1209,7 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
                           e.stopPropagation();
                           cameraInputRef.current?.click();
                         }}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-2xs hover:bg-emerald-700 transition min-h-[38px] shrink-0"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#00D09C] px-4 py-2 text-xs font-extrabold text-[#0B1F1A] shadow-2xs hover:bg-[#00B588] transition min-h-[38px] shrink-0"
                       >
                         <Camera className="h-3.5 w-3.5" />
                         {t.evaluate.takePhotoBtn}
@@ -1222,22 +1224,22 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
                     />
 
                     {individualDocx && (
-                      <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-3.5 space-y-2.5">
+                      <div className="rounded-2xl bg-[#F2F4F7] border border-[#E5E9EF] p-3.5 space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white">
+                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#111A21] text-[#00D09C]">
                               <FileText className="h-4 w-4" />
                             </div>
                             <div className="min-w-0">
-                              <p className="truncate text-xs font-extrabold text-slate-900">
+                              <p className="truncate text-xs font-extrabold text-[#111A21]">
                                 {individualDocx.fileName}
                               </p>
                               <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                                <span className="rounded bg-blue-100 px-1.5 py-0.5 font-mono text-[9px] font-bold text-blue-800">
+                                <span className="rounded-full bg-[#111A21] px-2 py-0.5 font-mono text-[9px] font-bold text-white tabular-nums">
                                   WORD · {t.evaluate.wordCount(individualDocx.wordCount)}
                                 </span>
                                 {individualDocx.matchedStudentName && (
-                                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[9px] font-bold text-emerald-800">
+                                  <span className="rounded-full bg-[#00D09C]/20 px-2 py-0.5 text-[9px] font-extrabold text-[#008663]">
                                     ✓ {t.evaluate.docxAutoLinked(individualDocx.matchedStudentName)}
                                   </span>
                                 )}
@@ -1248,7 +1250,7 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
                             <button
                               type="button"
                               onClick={() => setDocxPreviewOpen((v) => !v)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-50"
+                              className="inline-flex items-center gap-1 rounded-full border border-[#E5E9EF] bg-white px-3 py-1 text-[11px] font-bold text-[#111A21] hover:bg-slate-50 transition"
                             >
                               <span>
                                 {docxPreviewOpen
@@ -1267,14 +1269,14 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
                                 setIndividualDocx(null);
                                 setDocxPreviewOpen(false);
                               }}
-                              className="rounded-lg border border-slate-200 bg-white p-1 text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                              className="rounded-full border border-[#E5E9EF] bg-white p-1.5 text-slate-500 hover:bg-[#E55353]/10 hover:text-[#C93B3B] transition"
                             >
                               <X className="h-3.5 w-3.5" />
                             </button>
                           </div>
                         </div>
                         {docxPreviewOpen && (
-                          <div className="max-h-48 overflow-y-auto rounded-lg border border-blue-100 bg-white p-3 text-xs leading-relaxed text-slate-800 whitespace-pre-wrap">
+                          <div className="max-h-48 overflow-y-auto rounded-xl border border-[#E5E9EF] bg-white p-3 text-xs leading-relaxed text-[#111A21] whitespace-pre-wrap">
                             {individualDocx.extractedText}
                           </div>
                         )}
@@ -1286,25 +1288,25 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
                         {photos.map((img, idx) => (
                           <div
                             key={img.id}
-                            className="relative overflow-hidden rounded-lg border border-slate-200 bg-slate-100 aspect-[4/3]"
+                            className="relative overflow-hidden rounded-xl border border-[#E5E9EF] bg-[#F2F4F7] aspect-[4/3]"
                           >
                             <img
                               src={img.previewUrl}
                               alt={img.fileName}
                               className="h-full w-full object-cover"
                             />
-                            <span className="absolute left-1 top-1 rounded bg-slate-900/75 px-1 text-[9px] font-bold text-white">
+                            <span className="absolute left-1 top-1 rounded-full bg-[#111A21]/85 px-1.5 text-[9px] font-bold text-white tabular-nums">
                               #{idx + 1}
                             </span>
                             {img.storageAsset.sizeKb !== undefined && (
-                              <span className="absolute bottom-1 left-1 rounded bg-emerald-700/90 px-1 py-0.5 font-mono text-[8px] font-bold text-white">
+                              <span className="absolute bottom-1 left-1 rounded-full bg-[#00D09C] px-1.5 py-0.5 font-mono text-[8px] font-extrabold text-[#0B1F1A] tabular-nums">
                                 {img.storageAsset.sizeKb} KB
                               </span>
                             )}
                             <button
                               type="button"
                               onClick={() => handleRemovePhoto(img.id)}
-                              className="absolute right-1 top-1 rounded-full bg-slate-900/75 p-0.5 text-white hover:bg-rose-600"
+                              className="absolute right-1 top-1 rounded-full bg-[#111A21]/80 p-0.5 text-white hover:bg-[#E55353] transition"
                             >
                               <X className="h-3 w-3" />
                             </button>
@@ -1319,14 +1321,14 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
                     onChange={(e) => setStudentText(e.target.value)}
                     rows={5}
                     placeholder={t.evaluate.textAreaPlaceholder}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-sm leading-relaxed text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
+                    className="w-full rounded-2xl border border-[#E5E9EF] bg-[#F2F4F7] p-3.5 text-sm leading-relaxed text-[#111A21] placeholder:text-slate-400 focus:border-[#00D09C] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#00D09C]/25"
                   />
                 )}
               </div>
 
               {error && (
-                <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">
-                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" />
+                <div className="flex items-start gap-2 rounded-2xl border border-[#E55353]/30 bg-[#E55353]/10 px-4 py-3 text-xs font-medium text-[#C93B3B]">
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-[#E55353]" />
                   <span className="break-words">{error}</span>
                 </div>
               )}
@@ -1337,7 +1339,7 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
                   type="button"
                   onClick={handleEvaluateIndividual}
                   disabled={evaluating}
-                  className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-emerald-600 px-6 py-2.5 text-xs font-bold text-white shadow-sm hover:from-indigo-700 hover:to-emerald-700 transition disabled:opacity-60"
+                  className="inline-flex items-center gap-2 rounded-full bg-[#00D09C] px-6 py-2.5 text-xs font-extrabold text-[#0B1F1A] shadow-sm hover:bg-[#00B588] transition disabled:opacity-60"
                 >
                   {evaluating ? (
                     <>
@@ -1355,7 +1357,7 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
 
               {/* Editable Evaluation Result Draft */}
               {draft && selectedStudent && (
-                <div className="space-y-4 border-t border-slate-200 pt-5">
+                <div className="space-y-4 border-t border-[#E5E9EF] pt-5">
                   <EvaluationEditorPanel
                     draft={draft}
                     rubric={activeRubric}
@@ -1379,14 +1381,14 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
                     <button
                       type="button"
                       onClick={onClose}
-                      className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                      className="rounded-full border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-[#F2F4F7] transition"
                     >
                       {t.history.modalCancel}
                     </button>
                     <button
                       type="button"
                       onClick={handleSaveIndividual}
-                      className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 transition"
+                      className="inline-flex items-center gap-2 rounded-full bg-[#00D09C] px-6 py-2.5 text-xs font-extrabold text-[#0B1F1A] shadow-sm hover:bg-[#00B588] transition"
                     >
                       <Save className="h-4 w-4" />
                       {t.history.lateModal.saveLateBtn}

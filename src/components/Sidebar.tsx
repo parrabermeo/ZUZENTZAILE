@@ -74,37 +74,42 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ];
 
   const content = (
-    <div className="flex h-full flex-col bg-white border-r border-slate-200/90">
-      {/* Clean Minimal Brand Header (Icon + short title, no long subtitle) */}
-      <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-emerald-600 text-white shadow-sm shadow-indigo-600/20">
-            <BookOpenCheck className="h-4.5 w-4.5" />
+    <div className="flex h-full flex-col bg-[#111A21] text-white border-r border-white/[0.06]">
+      {/* Clean Minimal Brand Header */}
+      <div className="flex items-center justify-between px-5 py-5 border-b border-white/[0.07]">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#00D09C] text-[#0B1F1A] shadow-sm shadow-[#00D09C]/20">
+            <BookOpenCheck className="h-5 w-5 stroke-[2.2]" />
           </div>
-          <span className="truncate text-base font-extrabold tracking-tight text-slate-900">
-            LH6
-          </span>
+          <div className="min-w-0">
+            <span className="block truncate text-base font-extrabold tracking-tight text-white">
+              LH6
+            </span>
+            <span className="block truncate text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              Ebaluatzailea
+            </span>
+          </div>
         </div>
         <button
           type="button"
           onClick={onCloseMobile}
-          className="md:hidden flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+          className="md:hidden flex h-9 w-9 items-center justify-center rounded-full bg-[#18222B] text-slate-300 hover:bg-white/10 hover:text-white transition"
           aria-label="Close sidebar"
         >
-          <X className="h-5 w-5" />
+          <X className="h-4.5 w-4.5" />
         </button>
       </div>
 
       {/* Bilingual Language Switcher */}
-      <div className="px-4 pt-3.5 pb-1.5">
-        <div className="flex items-center justify-between rounded-xl bg-slate-100/90 p-1">
+      <div className="px-4 pt-4 pb-2">
+        <div className="flex items-center justify-between rounded-full bg-[#18222B] p-1 border border-white/[0.06]">
           <button
             type="button"
             onClick={() => onChangeLanguage('eu')}
-            className={`flex-1 min-h-[38px] md:min-h-[32px] rounded-lg py-1.5 text-xs font-semibold transition-all ${
+            className={`flex-1 min-h-[36px] md:min-h-[30px] rounded-full py-1 text-xs font-bold transition-all ${
               language === 'eu'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-[#00D09C] text-[#0B1F1A] shadow-xs'
+                : 'text-slate-400 hover:text-white'
             }`}
           >
             Euskara
@@ -112,10 +117,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={() => onChangeLanguage('es')}
-            className={`flex-1 min-h-[38px] md:min-h-[32px] rounded-lg py-1.5 text-xs font-semibold transition-all ${
+            className={`flex-1 min-h-[36px] md:min-h-[30px] rounded-full py-1 text-xs font-bold transition-all ${
               language === 'es'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-[#00D09C] text-[#0B1F1A] shadow-xs'
+                : 'text-slate-400 hover:text-white'
             }`}
           >
             Castellano
@@ -123,9 +128,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
 
-      {/* Color-Coded Section Navigation */}
+      {/* Minimalist High-Contrast Navigation */}
       <div className="flex-1 overflow-y-auto px-3 py-3">
-        <nav className="space-y-1.5 md:space-y-1">
+        <nav className="space-y-1.5">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -138,17 +143,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onSelectTab(item.id);
                   onCloseMobile();
                 }}
-                className={`group flex w-full min-h-[46px] md:min-h-0 items-center gap-3 rounded-xl px-3.5 py-3 md:px-3 md:py-2.5 text-left text-sm font-semibold transition-all duration-200 ${
+                className={`group flex w-full min-h-[46px] md:min-h-0 items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-sm font-semibold transition-all duration-200 ${
                   isActive
                     ? theme.sidebarActive
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                    : 'text-slate-400 hover:bg-[#18222B]/80 hover:text-white'
                 }`}
               >
                 <span
-                  className={`flex h-8 w-8 md:h-7 md:w-7 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl transition-colors ${
                     isActive
                       ? theme.sidebarIconActive
-                      : 'bg-slate-100 text-slate-500 group-hover:bg-slate-200/80 group-hover:text-slate-800'
+                      : 'bg-[#18222B] text-slate-400 group-hover:bg-white/10 group-hover:text-white'
                   }`}
                 >
                   <Icon className="h-4 w-4" />
@@ -156,16 +161,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <span className="flex-1 truncate">{item.label}</span>
                 {item.badge !== undefined ? (
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                      isActive ? theme.sidebarBadgeActive : 'bg-slate-100 text-slate-600'
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold tabular-nums ${
+                      isActive ? theme.sidebarBadgeActive : 'bg-white/[0.07] text-slate-300'
                     }`}
                   >
                     {item.badge}
                   </span>
                 ) : (
                   <span
-                    className={`h-2 w-2 rounded-full transition-opacity ${theme.dot} ${
-                      isActive ? 'opacity-100' : 'opacity-40 group-hover:opacity-80'
+                    className={`h-1.5 w-1.5 rounded-full transition-opacity ${
+                      isActive
+                        ? 'bg-[#00D09C] opacity-100'
+                        : 'bg-slate-600 opacity-0 group-hover:opacity-60'
                     }`}
                   />
                 )}
@@ -175,17 +182,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </nav>
       </div>
 
-      {/* Slate Settings Footer */}
-      <div className="border-t border-slate-100 p-3.5">
+      {/* Dark Settings Footer */}
+      <div className="border-t border-white/[0.07] p-3.5">
         <button
           type="button"
           onClick={() => {
             onOpenSettings();
             onCloseMobile();
           }}
-          className="flex w-full min-h-[44px] md:min-h-0 items-center gap-2.5 rounded-xl bg-slate-900 px-3.5 py-3 md:py-2.5 text-xs font-semibold text-white transition hover:bg-slate-800"
+          className="flex w-full min-h-[44px] md:min-h-0 items-center justify-center gap-2 rounded-full border border-white/10 bg-[#18222B] px-4 py-2.5 text-xs font-bold text-white transition hover:border-[#00D09C]/40 hover:bg-[#22303C]"
         >
-          <Settings className="h-4 w-4 shrink-0 text-slate-300" />
+          <Settings className="h-4 w-4 shrink-0 text-[#00D09C]" />
           <span className="truncate">{t.sidebar.settings}</span>
         </button>
       </div>
@@ -194,21 +201,59 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <>
-      {/* Desktop & tablet (>= 768px) fixed sidebar */}
-      <aside className="hidden md:block md:w-64 md:shrink-0 h-screen sticky top-0">
+      {/* Desktop & tablet (>= 768px) fixed charcoal sidebar */}
+      <aside className="no-print hidden md:block md:w-64 md:shrink-0 h-screen sticky top-0">
         {content}
       </aside>
 
       {/* Mobile (< 768px) slide-over drawer */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex md:hidden">
+        <div className="no-print fixed inset-0 z-50 flex md:hidden">
           <div
-            className="fixed inset-0 bg-slate-900/45 backdrop-blur-xs"
+            className="fixed inset-0 bg-[#111A21]/65 backdrop-blur-xs"
             onClick={onCloseMobile}
           />
           <div className="relative z-10 w-72 max-w-[85vw] h-full shadow-2xl">{content}</div>
         </div>
       )}
+
+      {/* Mobile (< 768px) Minimalist Bottom Navigation Bar */}
+      <nav
+        aria-label={t.sidebar.navigation}
+        className="no-print md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[#111A21]/[0.08] bg-white/95 backdrop-blur-md shadow-[0_-6px_24px_rgba(17,26,33,0.06)] pb-[env(safe-area-inset-bottom)]"
+      >
+        <div className="grid grid-cols-5 items-center px-1.5 py-1.5">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelectTab(item.id)}
+                className="flex flex-col items-center justify-center gap-0.5 py-1 px-1 min-w-0 transition"
+              >
+                <span
+                  className={`flex h-8 w-11 items-center justify-center rounded-full transition-all ${
+                    isActive
+                      ? 'bg-[#111A21] text-[#00D09C] shadow-xs'
+                      : 'text-slate-400 hover:text-[#111A21]'
+                  }`}
+                >
+                  <Icon className="h-4.5 w-4.5" />
+                </span>
+                <span
+                  className={`max-w-full truncate text-[10px] leading-tight ${
+                    isActive ? 'font-extrabold text-[#111A21]' : 'font-medium text-slate-400'
+                  }`}
+                >
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </>
   );
 };

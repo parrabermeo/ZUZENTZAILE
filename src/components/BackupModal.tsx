@@ -89,23 +89,23 @@ export const BackupModal: React.FC<BackupModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs" onClick={onClose} />
-      <div className="relative z-10 w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
-        <div className="flex items-start justify-between border-b border-slate-100 px-6 py-4">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
+      <div className="fixed inset-0 bg-[#111A21]/70 backdrop-blur-xs" onClick={onClose} />
+      <div className="relative z-10 w-full max-w-lg rounded-3xl bg-white shadow-2xl border border-[#E5E9EF] overflow-hidden">
+        <div className="flex items-start justify-between bg-[#111A21] text-white px-6 py-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#00D09C] text-[#0B1F1A]">
               <FileJson className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900">{t.backup.title}</h2>
-              <p className="text-xs text-slate-500">{t.backup.subtitle}</p>
+              <h2 className="text-base font-extrabold text-white">{t.backup.title}</h2>
+              <p className="text-xs text-slate-300">{t.backup.subtitle}</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            className="rounded-full p-1.5 text-slate-300 hover:bg-white/10 hover:text-white transition"
           >
             <X className="h-5 w-5" />
           </button>
@@ -113,29 +113,29 @@ export const BackupModal: React.FC<BackupModalProps> = ({
 
         <div className="p-6 space-y-5">
           {/* IndexedDB Storage Usage Bar */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2">
+          <div className="rounded-2xl bg-[#F2F4F7] p-4 space-y-2 border border-[#E5E9EF]">
             <div className="flex items-center justify-between text-xs">
-              <span className="inline-flex items-center gap-1.5 font-bold text-slate-700">
-                <Database className="h-3.5 w-3.5 text-emerald-600" />
+              <span className="inline-flex items-center gap-1.5 font-bold text-[#111A21]">
+                <Database className="h-3.5 w-3.5 text-[#00A87E]" />
                 {t.settings.storageUsageLabel}
               </span>
-              <span className="font-mono text-[11px] font-bold text-slate-800">
+              <span className="font-mono text-[11px] font-bold text-[#111A21] tabular-nums">
                 {idbStats.usedMb.toFixed(2)} MB
                 {idbStats.quotaMb ? ` / ${(idbStats.quotaMb / 1024).toFixed(1)} GB` : ''}
               </span>
             </div>
-            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200/80">
+            <div className="h-2 w-full overflow-hidden rounded-full bg-white">
               <div
-                className="h-full rounded-full bg-emerald-500 transition-all"
+                className="h-full rounded-full bg-[#00D09C] transition-all"
                 style={{ width: `${Math.max(Math.min(idbStats.percent, 100), 3)}%` }}
               />
             </div>
           </div>
 
           {/* Export Card */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-3">
+          <div className="rounded-2xl bg-[#F4F6F8] border border-[#E5E9EF] p-4 space-y-3">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">{t.backup.exportTitle}</h3>
+              <h3 className="text-sm font-extrabold text-[#111A21]">{t.backup.exportTitle}</h3>
               <p className="text-xs text-slate-600 mt-0.5">
                 {t.backup.exportDesc(groupCount, studentCount)}
               </p>
@@ -143,7 +143,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
             <button
               type="button"
               onClick={onExport}
-              className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-teal-700 transition"
+              className="inline-flex items-center gap-2 rounded-full bg-[#00D09C] px-5 py-2.5 text-xs font-extrabold text-[#0B1F1A] shadow-sm hover:bg-[#00B588] transition"
             >
               <Download className="h-4 w-4" />
               {t.backup.exportBtn}
@@ -151,9 +151,9 @@ export const BackupModal: React.FC<BackupModalProps> = ({
           </div>
 
           {/* Import Card */}
-          <div className="rounded-xl border border-slate-200 p-4 space-y-3">
+          <div className="rounded-2xl border border-[#E5E9EF] p-4 space-y-3">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">{t.backup.importTitle}</h3>
+              <h3 className="text-sm font-extrabold text-[#111A21]">{t.backup.importTitle}</h3>
               <p className="text-xs text-slate-600 mt-0.5">{t.backup.importDesc}</p>
             </div>
 
@@ -167,23 +167,23 @@ export const BackupModal: React.FC<BackupModalProps> = ({
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/50 px-4 py-4 text-xs font-semibold text-slate-700 transition hover:border-teal-400 hover:bg-teal-50/40 hover:text-teal-800"
+              className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 bg-[#F2F4F7]/60 px-4 py-4 text-xs font-bold text-[#111A21] transition hover:border-[#00D09C] hover:bg-[#00D09C]/8"
             >
-              <Upload className="h-4 w-4" />
+              <Upload className="h-4 w-4 text-[#00A87E]" />
               {t.backup.selectFile}
             </button>
 
             {error && (
-              <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              <div className="flex items-center gap-2 rounded-2xl border border-[#E55353]/30 bg-[#E55353]/10 px-3.5 py-2 text-xs font-medium text-[#C93B3B]">
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 <span>{error}</span>
               </div>
             )}
 
             {parsedBackup && (
-              <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5">
-                <div className="flex items-center gap-2 text-xs font-semibold text-emerald-800">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+              <div className="space-y-3 rounded-2xl border border-[#00D09C]/35 bg-[#00D09C]/10 p-4">
+                <div className="flex items-center gap-2 text-xs font-extrabold text-[#0B1F1A]">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#00A87E]" />
                   <span>
                     {t.backup.previewLoaded(
                       parsedBackup.groups.length,
@@ -193,14 +193,14 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                   </span>
                 </div>
 
-                <div className="space-y-1.5 text-xs text-slate-700">
+                <div className="space-y-1.5 text-xs text-[#111A21]">
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input
                       type="radio"
                       name="importMode"
                       checked={mode === 'replace'}
                       onChange={() => setMode('replace')}
-                      className="accent-teal-600"
+                      className="accent-[#111A21]"
                     />
                     <span>{t.backup.modeReplace}</span>
                   </label>
@@ -210,7 +210,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                       name="importMode"
                       checked={mode === 'merge'}
                       onChange={() => setMode('merge')}
-                      className="accent-teal-600"
+                      className="accent-[#111A21]"
                     />
                     <span>{t.backup.modeMerge}</span>
                   </label>
@@ -219,7 +219,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                 <button
                   type="button"
                   onClick={handleConfirmImport}
-                  className="w-full rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition"
+                  className="w-full rounded-full bg-[#111A21] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#18222B] transition"
                 >
                   {t.backup.confirmImport}
                 </button>
@@ -228,11 +228,11 @@ export const BackupModal: React.FC<BackupModalProps> = ({
           </div>
         </div>
 
-        <div className="flex justify-end border-t border-slate-100 bg-slate-50/60 px-6 py-3">
+        <div className="flex justify-end border-t border-[#E5E9EF] bg-[#F4F6F8] px-6 py-3">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-200/60"
+            className="rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-[#F2F4F7] transition"
           >
             {t.backup.close}
           </button>

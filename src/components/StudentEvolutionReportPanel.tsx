@@ -127,36 +127,30 @@ export const StudentEvolutionReportPanel: React.FC<StudentEvolutionReportPanelPr
   return (
     <section className="space-y-4">
       {/* Trigger Bar (hidden in print) */}
-      <div className="no-print rounded-2xl border border-indigo-200/80 bg-gradient-to-r from-indigo-50/70 via-white to-emerald-50/50 p-4 sm:p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="no-print rounded-3xl bg-[#111A21] p-5 text-white shadow-md shadow-[#111A21]/10 flex flex-col gap-3.5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-emerald-600 text-white shadow-xs">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#00D09C] text-[#0B1F1A] shadow-xs">
             <FileText className="h-5 w-5" />
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-extrabold text-slate-900">{t.dossier.aiReportTitle}</h3>
-              <span
-                className={`rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold ${
-                  subject === 'euskera'
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                    : 'border-indigo-200 bg-indigo-50 text-indigo-800'
-                }`}
-              >
+              <h3 className="text-sm font-extrabold text-white">{t.dossier.aiReportTitle}</h3>
+              <span className="rounded-full bg-[#18222B] border border-[#00D09C]/35 px-2.5 py-0.5 text-[10px] font-extrabold text-[#00D09C]">
                 {subjectName}
               </span>
             </div>
-            <p className="text-xs text-slate-600 mt-0.5">{t.dossier.aiReportSubtitle}</p>
+            <p className="text-xs text-slate-300 mt-0.5">{t.dossier.aiReportSubtitle}</p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           {/* Report Language Switch */}
-          <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1">
+          <div className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-[#18222B] p-1">
             <button
               type="button"
               onClick={() => setReportLang('eu')}
-              className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                reportLang === 'eu' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+              className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                reportLang === 'eu' ? 'bg-[#00D09C] text-[#0B1F1A]' : 'text-slate-300 hover:text-white'
               }`}
             >
               EU
@@ -164,8 +158,8 @@ export const StudentEvolutionReportPanel: React.FC<StudentEvolutionReportPanelPr
             <button
               type="button"
               onClick={() => setReportLang('es')}
-              className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                reportLang === 'es' ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-100'
+              className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                reportLang === 'es' ? 'bg-[#00D09C] text-[#0B1F1A]' : 'text-slate-300 hover:text-white'
               }`}
             >
               ES
@@ -176,7 +170,7 @@ export const StudentEvolutionReportPanel: React.FC<StudentEvolutionReportPanelPr
             type="button"
             disabled={generating || !hasEvaluations}
             onClick={handleGenerate}
-            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm shadow-indigo-600/20 hover:from-indigo-700 hover:to-emerald-700 transition disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-full bg-[#00D09C] px-5 py-2.5 text-xs font-extrabold text-[#0B1F1A] shadow-sm shadow-[#00D09C]/25 hover:bg-[#00B588] transition disabled:cursor-not-allowed disabled:opacity-50"
           >
             {generating ? (
               <>
@@ -194,18 +188,18 @@ export const StudentEvolutionReportPanel: React.FC<StudentEvolutionReportPanelPr
       </div>
 
       {error && (
-        <div className="no-print flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">
-          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" />
-          <span className="break-words">{error}</span>
+        <div className="no-print flex items-start gap-2 rounded-2xl border border-[#E55353]/25 bg-[#E55353]/10 px-4 py-3 text-xs text-[#C93B3B]">
+          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-[#E55353]" />
+          <span className="break-words font-semibold">{error}</span>
         </div>
       )}
 
       {/* Editable A4 Formal Boletín Card */}
       {report && (
-        <div className="boletin-print-sheet rounded-2xl border-2 border-indigo-200/90 bg-white shadow-sm overflow-hidden">
+        <div className="boletin-print-sheet rounded-3xl border border-[#111A21]/10 bg-white shadow-[0_4px_20px_rgba(17,26,33,0.06)] overflow-hidden">
           {/* Action bar (hidden when printing) */}
-          <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/80 px-5 py-3">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-100 px-2.5 py-0.5 text-[11px] font-bold text-indigo-800">
+          <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-[#F2F4F7] px-5 py-3">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#111A21] px-3 py-1 text-[11px] font-bold text-[#00D09C]">
               <Sparkles className="h-3 w-3" />
               {subjectName} · {report.language.toUpperCase()}
             </span>
@@ -213,15 +207,15 @@ export const StudentEvolutionReportPanel: React.FC<StudentEvolutionReportPanelPr
               <button
                 type="button"
                 onClick={handlePrintBoletin}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-slate-800 transition"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#111A21] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#18222B] transition"
               >
-                <Printer className="h-3.5 w-3.5" />
+                <Printer className="h-3.5 w-3.5 text-[#00D09C]" />
                 {t.dossier.aiReportPrintBtn}
               </button>
               <button
                 type="button"
                 onClick={() => setCurrentReport(null)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200/60 hover:text-slate-700"
+                className="rounded-full p-1.5 text-slate-400 hover:bg-white hover:text-[#111A21] transition"
                 aria-label={t.dossier.close}
               >
                 <X className="h-4 w-4" />
@@ -232,9 +226,9 @@ export const StudentEvolutionReportPanel: React.FC<StudentEvolutionReportPanelPr
           {/* Printable Formal A4 Content */}
           <div className="p-6 sm:p-8 space-y-6">
             {/* Official A4 Boletín Header */}
-            <div className="border-b-2 border-indigo-600/80 pb-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div className="border-b-2 border-[#111A21] pb-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
               <div className="space-y-1 flex-1">
-                <p className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-indigo-700">
+                <p className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#008663]">
                   <BookOpenCheck className="h-3.5 w-3.5" />
                   {t.dossier.aiReportOfficialHeader} · {subjectName}
                 </p>
@@ -242,9 +236,9 @@ export const StudentEvolutionReportPanel: React.FC<StudentEvolutionReportPanelPr
                   type="text"
                   value={report.title}
                   onChange={(e) => setCurrentReport({ ...report, title: e.target.value })}
-                  className="no-print w-full rounded-lg border border-transparent bg-transparent text-xl font-extrabold text-slate-900 hover:border-slate-200 focus:border-indigo-500 focus:bg-slate-50 px-1 py-0.5 focus:outline-none"
+                  className="no-print w-full rounded-xl border border-transparent bg-transparent text-xl font-extrabold text-[#111A21] hover:border-slate-200 focus:border-[#00D09C] focus:bg-[#F2F4F7]/50 px-1.5 py-0.5 focus:outline-none"
                 />
-                <h2 className="hidden print:block text-xl font-extrabold text-slate-900">
+                <h2 className="hidden print:block text-xl font-extrabold text-[#111A21]">
                   {report.title}
                 </h2>
                 <p className="text-xs text-slate-600">
@@ -255,28 +249,28 @@ export const StudentEvolutionReportPanel: React.FC<StudentEvolutionReportPanelPr
               </div>
 
               {/* Compact Subject-Scoped Averages Strip inside Boletín */}
-              <div className="flex items-center gap-3 text-center shrink-0">
-                <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5">
-                  <p className="text-[9px] font-bold uppercase text-slate-500">
+              <div className="flex items-center gap-2.5 text-center shrink-0">
+                <div className="rounded-2xl bg-[#111A21] px-3.5 py-2 text-white">
+                  <p className="text-[9px] font-bold uppercase text-slate-400">
                     {t.dossier.subjectAvgLabel}
                   </p>
-                  <p className="text-sm font-extrabold text-slate-900">
+                  <p className="text-sm font-extrabold text-[#00D09C] tabular-nums">
                     {subjectAvg !== null ? `${subjectAvg.toFixed(1)}/10` : '—'}
                   </p>
                 </div>
-                <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 px-3 py-1.5">
-                  <p className="text-[9px] font-bold uppercase text-indigo-700">
+                <div className="rounded-2xl bg-[#F2F4F7] px-3.5 py-2">
+                  <p className="text-[9px] font-bold uppercase text-slate-500">
                     {t.dossier.readingAvg}
                   </p>
-                  <p className="text-sm font-extrabold text-indigo-950">
+                  <p className="text-sm font-extrabold text-[#111A21] tabular-nums">
                     {readingAvg !== null ? `${readingAvg.toFixed(1)}/10` : '—'}
                   </p>
                 </div>
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 px-3 py-1.5">
-                  <p className="text-[9px] font-bold uppercase text-emerald-700">
+                <div className="rounded-2xl bg-[#00D09C]/15 px-3.5 py-2">
+                  <p className="text-[9px] font-bold uppercase text-[#008663]">
                     {t.dossier.writingAvg}
                   </p>
-                  <p className="text-sm font-extrabold text-emerald-950">
+                  <p className="text-sm font-extrabold text-[#0B5A46] tabular-nums">
                     {writingAvg !== null ? `${writingAvg.toFixed(1)}/10` : '—'}
                   </p>
                 </div>
@@ -293,16 +287,16 @@ export const StudentEvolutionReportPanel: React.FC<StudentEvolutionReportPanelPr
               ] as const
             ).map(([field, heading]) => (
               <div key={field} className="print-avoid-break space-y-1.5">
-                <h4 className="text-xs font-extrabold uppercase tracking-wider text-indigo-800">
+                <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#111A21]">
                   {heading}
                 </h4>
                 <textarea
                   value={report[field]}
                   onChange={(e) => setCurrentReport({ ...report, [field]: e.target.value })}
                   rows={4}
-                  className="no-print w-full rounded-xl border border-slate-200/90 bg-slate-50/50 p-3.5 text-sm leading-relaxed text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/15"
+                  className="no-print w-full rounded-2xl border border-transparent bg-[#F2F4F7] p-3.5 text-sm leading-relaxed text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none transition"
                 />
-                <p className="hidden print:block text-sm leading-relaxed text-slate-800 whitespace-pre-wrap">
+                <p className="hidden print:block text-sm leading-relaxed text-[#111A21] whitespace-pre-wrap">
                   {report[field]}
                 </p>
               </div>

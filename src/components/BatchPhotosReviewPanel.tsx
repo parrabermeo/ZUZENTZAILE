@@ -259,18 +259,18 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
                 }
               }}
               onClick={() => fileInputRef.current?.click()}
-              className={`cursor-pointer rounded-xl border-2 border-dashed px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 transition-all duration-300 ${
+              className={`cursor-pointer rounded-2xl border-2 border-dashed px-4 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 transition-all duration-300 ${
                 highlightUpload
-                  ? 'border-indigo-400 bg-indigo-50/60 ring-2 ring-indigo-400/50 shadow-xs'
-                  : 'border-slate-300 bg-slate-50/70 hover:border-indigo-400 hover:bg-indigo-50/40'
+                  ? 'border-[#00D09C] bg-[#00D09C]/[0.06] ring-2 ring-[#00D09C]/25'
+                  : 'border-[#111A21]/15 bg-[#F2F4F7]/70 hover:border-[#00D09C] hover:bg-[#00D09C]/[0.05]'
               }`}
             >
               <div className="flex items-center gap-3 min-w-0">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-600 to-emerald-600 text-white shadow-xs">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#111A21] text-[#00D09C] shadow-xs">
                   <Images className="h-5 w-5" />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-xs font-extrabold text-slate-900 truncate">
+                  <p className="text-xs font-extrabold text-[#111A21] truncate">
                     {t.evaluate.batchPhotos.dropTitle}
                   </p>
                   <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">
@@ -286,20 +286,20 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
                     e.stopPropagation();
                     cameraInputRef.current?.click();
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-2xs hover:bg-emerald-700 transition min-h-[38px]"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#111A21] px-4 py-2 text-xs font-bold text-white shadow-2xs hover:bg-[#18222B] transition min-h-[38px]"
                 >
-                  <Camera className="h-3.5 w-3.5" />
+                  <Camera className="h-3.5 w-3.5 text-[#00D09C]" />
                   {t.evaluate.takePhotoBtn}
                 </button>
-                <span className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-indigo-200 px-3.5 py-2 text-xs font-bold text-indigo-700 shadow-2xs hover:bg-indigo-50 transition min-h-[38px]">
-                  <ImagePlus className="h-3.5 w-3.5" />
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white border border-[#111A21]/10 px-4 py-2 text-xs font-bold text-[#111A21] shadow-2xs hover:bg-[#F2F4F7] transition min-h-[38px]">
+                  <ImagePlus className="h-3.5 w-3.5 text-[#00A87E]" />
                   {t.evaluate.batchPhotos.selectBtn}
                 </span>
                 <button
                   type="button"
                   disabled
                   onClick={(e) => e.stopPropagation()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-200 px-4 py-2 text-xs font-bold text-slate-500 cursor-not-allowed min-h-[38px]"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-slate-200 px-4 py-2 text-xs font-bold text-slate-500 cursor-not-allowed min-h-[38px]"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
                   {t.evaluate.batchPhotos.processBtn}
@@ -324,12 +324,12 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
                 onAddPhotos(e.dataTransfer.files);
               }
             }}
-            className="panel-slide-down rounded-xl border border-indigo-200/90 bg-indigo-50/30 p-3 space-y-3 transition-all duration-300"
+            className="panel-slide-down rounded-2xl bg-[#F2F4F7] p-3.5 space-y-3 transition-all duration-300"
           >
             {/* Compact Top Action Bar: Count + Camera + Add More + Clear + ALWAYS-VISIBLE "Ebaluatu" CTA */}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-600 px-2.5 py-0.5 text-[11px] font-bold text-white">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#111A21] px-3 py-1 text-[11px] font-bold text-[#00D09C] tabular-nums">
                   <Images className="h-3 w-3" />
                   {t.evaluate.batchPhotos.photosCountLabel(safePhotos.length)}
                 </span>
@@ -343,25 +343,25 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
                   type="button"
                   disabled={processing}
                   onClick={() => cameraInputRef.current?.click()}
-                  className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50 transition min-h-[34px]"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#111A21] px-3.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#18222B] disabled:opacity-50 transition min-h-[34px]"
                 >
-                  <Camera className="h-3.5 w-3.5" />
+                  <Camera className="h-3.5 w-3.5 text-[#00D09C]" />
                   {t.evaluate.takePhotoBtn}
                 </button>
                 <button
                   type="button"
                   disabled={processing}
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50 transition min-h-[34px]"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-white border border-[#111A21]/10 px-3.5 py-1.5 text-[11px] font-bold text-[#111A21] hover:bg-slate-50 disabled:opacity-50 transition min-h-[34px]"
                 >
-                  <ImagePlus className="h-3.5 w-3.5" />
+                  <ImagePlus className="h-3.5 w-3.5 text-[#00A87E]" />
                   {t.evaluate.batchPhotos.addMoreBtn}
                 </button>
                 <button
                   type="button"
                   disabled={processing}
                   onClick={onClearAllPhotos}
-                  className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200 disabled:opacity-50 transition min-h-[34px]"
+                  className="inline-flex items-center gap-1 rounded-full bg-white border border-[#111A21]/10 px-3 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-[#E55353]/10 hover:text-[#C93B3B] hover:border-[#E55353]/30 disabled:opacity-50 transition min-h-[34px]"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   {t.evaluate.batchPhotos.clearAllBtn}
@@ -372,8 +372,8 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
                     type="button"
                     onClick={onProcessPhotos}
                     disabled={!hasApiKey || safeGroupStudents.length === 0}
-                    className={`inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-emerald-600 px-5 py-1.5 text-xs font-extrabold text-white shadow-sm hover:from-indigo-700 hover:to-emerald-700 transition-all duration-300 disabled:cursor-not-allowed disabled:opacity-50 min-h-[34px] ${
-                      highlightEvaluate ? 'ring-2 ring-indigo-400/60 cta-ready-pulse scale-[1.02]' : ''
+                    className={`inline-flex items-center gap-1.5 rounded-full bg-[#00D09C] px-5.5 py-1.5 text-xs font-extrabold text-[#0B1F1A] shadow-sm shadow-[#00D09C]/30 hover:bg-[#00B588] transition-all duration-300 disabled:cursor-not-allowed disabled:opacity-50 min-h-[36px] ${
+                      highlightEvaluate ? 'ring-2 ring-[#00D09C]/60 cta-ready-pulse scale-[1.02]' : ''
                     }`}
                   >
                     <Sparkles className="h-3.5 w-3.5" />
@@ -604,17 +604,17 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
 
             {/* Real-time per-photo progress bar */}
             {processing && (
-              <div className="rounded-xl border border-indigo-200 bg-white p-3.5 space-y-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-indigo-900">
+              <div className="rounded-2xl bg-[#111A21] p-4 text-white space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
+                    <Loader2 className="h-4 w-4 animate-spin text-[#00D09C]" />
                     <span>{progressMessage}</span>
                     {progress?.activeModelName && (
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
                           (progress.activeAttempt || 1) > 1
-                            ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                            : 'bg-indigo-50 text-indigo-700 border border-indigo-200/70'
+                            ? 'bg-amber-400/20 text-amber-200'
+                            : 'bg-[#18222B] text-[#00D09C]'
                         }`}
                       >
                         {t.evaluate.batchPhotos.retryingPhotoNote(
@@ -626,24 +626,24 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
                   </div>
                   <div className="flex items-center gap-3">
                     {progress && progress.detectedSoFar > 0 && (
-                      <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                      <span className="rounded-full bg-[#00D09C]/20 px-2.5 py-0.5 text-[11px] font-bold text-[#00D09C] tabular-nums">
                         {t.evaluate.batchPhotos.detectedLiveCount(progress.detectedSoFar)}
                       </span>
                     )}
-                    <span className="font-mono text-indigo-700">{progressPercent}%</span>
+                    <span className="font-mono text-[#00D09C] tabular-nums">{progressPercent}%</span>
                     <button
                       type="button"
                       onClick={onCancelProcessing}
-                      className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100 transition"
+                      className="inline-flex items-center gap-1 rounded-full bg-[#E55353]/20 px-3 py-1 text-[11px] font-bold text-[#FF8C8C] hover:bg-[#E55353]/35 transition"
                     >
                       <Square className="h-3 w-3 fill-current" />
                       {t.evaluate.batchPhotos.stopBatchBtn}
                     </button>
                   </div>
                 </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-indigo-100">
+                <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-indigo-600 to-emerald-500 transition-all duration-300"
+                    className="h-full rounded-full bg-[#00D09C] transition-all duration-300"
                     style={{ width: `${progressPercent}%` }}
                   />
                 </div>
@@ -714,14 +714,14 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
 
       {/* LIVE REVIEW & VALIDATION TRAY */}
       {safeBatchItems.length > 0 && (
-        <div className="rounded-2xl border border-slate-200/90 bg-white shadow-sm overflow-hidden">
-          <div className="border-b border-slate-100 bg-gradient-to-r from-indigo-50/70 via-white to-teal-50/50 p-5 space-y-4">
+        <div className="rounded-3xl bg-white shadow-[0_2px_16px_rgba(17,26,33,0.06)] border border-[#111A21]/[0.05] overflow-hidden">
+          <div className="bg-[#111A21] p-5 text-white space-y-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h3 className="text-base font-extrabold text-slate-900">
+                <h3 className="text-base font-extrabold text-white">
                   {t.evaluate.batchPhotos.trayTitle}
                 </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <p className="text-xs text-slate-300 mt-0.5">
                   {t.evaluate.batchPhotos.traySubtitle}
                 </p>
               </div>
@@ -730,7 +730,7 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
                 type="button"
                 onClick={onSaveAllValidated}
                 disabled={processing || validatedItemsReadyToSave.length === 0}
-                className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-teal-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm shadow-teal-600/20 hover:bg-teal-700 transition disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex shrink-0 items-center gap-2 rounded-full bg-[#00D09C] px-5 py-2.5 text-xs font-extrabold text-[#0B1F1A] shadow-sm hover:bg-[#00B588] transition disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Save className="h-4 w-4" />
                 {t.evaluate.batchPhotos.saveAllBtn(validatedItemsReadyToSave.length)}
@@ -739,17 +739,17 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
 
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-3 py-1 font-bold text-white">
-                  <Images className="h-3.5 w-3.5" />
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#18222B] border border-white/10 px-3 py-1 font-bold text-white tabular-nums">
+                  <Images className="h-3.5 w-3.5 text-[#00D09C]" />
                   {t.evaluate.batchPhotos.detectedStat(safeBatchItems.length)}
                 </span>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 font-bold text-emerald-800">
-                  <UserCheck className="h-3.5 w-3.5 text-emerald-600" />
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#00D09C]/20 px-3 py-1 font-bold text-[#00D09C] tabular-nums">
+                  <UserCheck className="h-3.5 w-3.5" />
                   {t.evaluate.batchPhotos.matchedStat(matchedCount)}
                 </span>
                 {unmatchedCount > 0 && (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-300 px-3 py-1 font-bold text-amber-900">
-                    <UserX className="h-3.5 w-3.5 text-amber-600" />
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 px-3 py-1 font-bold text-amber-200 tabular-nums">
+                    <UserX className="h-3.5 w-3.5" />
                     {t.evaluate.batchPhotos.unmatchedStat(unmatchedCount)}
                   </span>
                 )}
@@ -758,16 +758,16 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
               <button
                 type="button"
                 onClick={handleToggleAllExpanded}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#18222B] border border-white/10 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-white/10 transition"
               >
                 {allExpanded ? (
                   <>
-                    <ChevronUp className="h-3.5 w-3.5 text-slate-500" />
+                    <ChevronUp className="h-3.5 w-3.5 text-[#00D09C]" />
                     {t.evaluate.batchPhotos.collapseAllBtn}
                   </>
                 ) : (
                   <>
-                    <ChevronDown className="h-3.5 w-3.5 text-slate-500" />
+                    <ChevronDown className="h-3.5 w-3.5 text-[#00D09C]" />
                     {t.evaluate.batchPhotos.expandAllBtn}
                   </>
                 )}
@@ -777,18 +777,18 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
             {/* Informational non-blocking list of absent students */}
             {!processing &&
               (missingStudents.length === 0 ? (
-                <div className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50/80 border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-800">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-[#00D09C]/20 px-3.5 py-1.5 text-xs font-bold text-[#00D09C]">
+                  <CheckCircle2 className="h-4 w-4" />
                   {t.evaluate.batchPhotos.allDetectedBadge}
                 </div>
               ) : (
-                <div className="rounded-xl border border-slate-200 bg-white/90 p-3.5 space-y-2">
+                <div className="rounded-2xl bg-[#18222B] border border-white/10 p-3.5 space-y-2">
                   <div>
-                    <p className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
-                      <Users className="h-3.5 w-3.5 text-slate-500" />
+                    <p className="flex items-center gap-1.5 text-xs font-bold text-white">
+                      <Users className="h-3.5 w-3.5 text-[#00D09C]" />
                       {t.evaluate.batchPhotos.missingTitle(missingStudents.length)}
                     </p>
-                    <p className="mt-0.5 text-[11px] text-slate-500">
+                    <p className="mt-0.5 text-[11px] text-slate-400">
                       {t.evaluate.batchPhotos.missingSubtitle}
                     </p>
                   </div>
@@ -796,7 +796,7 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
                     {missingStudents.map((st) => (
                       <span
                         key={st.id}
-                        className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-600"
+                        className="rounded-full bg-[#111A21] border border-white/10 px-2.5 py-0.5 text-[11px] font-medium text-slate-200"
                       >
                         {st.fullName}
                       </span>
@@ -986,7 +986,7 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
             })}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/80 px-5 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-[#F4F6F8] px-5 py-4">
             <p className="text-xs text-slate-600">
               {validatedItemsReadyToSave.length === 0
                 ? t.evaluate.batchPhotos.saveAllEmptyWarning
@@ -996,7 +996,7 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
               type="button"
               onClick={onSaveAllValidated}
               disabled={processing || validatedItemsReadyToSave.length === 0}
-              className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-5 py-2.5 text-xs font-bold text-white shadow-sm shadow-teal-600/20 hover:bg-teal-700 transition disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-full bg-[#00D09C] px-5.5 py-2.5 text-xs font-extrabold text-[#0B1F1A] shadow-sm hover:bg-[#00B588] transition disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Save className="h-4 w-4" />
               {t.evaluate.batchPhotos.saveAllBtn(validatedItemsReadyToSave.length)}

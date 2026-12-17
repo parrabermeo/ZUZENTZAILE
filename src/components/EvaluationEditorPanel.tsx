@@ -56,20 +56,20 @@ interface EvaluationEditorPanelProps {
 
 const LEVEL_BUTTON_STYLES: Record<1 | 2 | 3 | 4, { active: string; idle: string }> = {
   1: {
-    active: 'border-rose-500 bg-rose-50 text-rose-900 ring-1 ring-rose-500',
-    idle: 'border-slate-200 bg-white text-slate-600 hover:border-rose-300 hover:bg-rose-50/40',
+    active: 'border-[#E55353] bg-[#E55353]/12 text-[#C93B3B] ring-1 ring-[#E55353]',
+    idle: 'border-transparent bg-white text-slate-600 hover:border-[#E55353]/40',
   },
   2: {
     active: 'border-amber-500 bg-amber-50 text-amber-900 ring-1 ring-amber-500',
-    idle: 'border-slate-200 bg-white text-slate-600 hover:border-amber-300 hover:bg-amber-50/40',
+    idle: 'border-transparent bg-white text-slate-600 hover:border-amber-300',
   },
   3: {
-    active: 'border-teal-600 bg-teal-50 text-teal-900 ring-1 ring-teal-600',
-    idle: 'border-slate-200 bg-white text-slate-600 hover:border-teal-300 hover:bg-teal-50/40',
+    active: 'border-[#111A21] bg-[#111A21] text-white ring-1 ring-[#111A21]',
+    idle: 'border-transparent bg-white text-slate-600 hover:border-[#111A21]/30',
   },
   4: {
-    active: 'border-emerald-600 bg-emerald-50 text-emerald-900 ring-1 ring-emerald-600',
-    idle: 'border-slate-200 bg-white text-slate-600 hover:border-emerald-300 hover:bg-emerald-50/40',
+    active: 'border-[#00D09C] bg-[#00D09C] text-[#0B1F1A] ring-1 ring-[#00D09C]',
+    idle: 'border-transparent bg-white text-slate-600 hover:border-[#00D09C]/60',
   },
 };
 
@@ -205,40 +205,38 @@ export const EvaluationEditorPanel: React.FC<EvaluationEditorPanelProps> = ({
   };
 
   const scoreTone =
-    draft.finalScore >= 8.5
-      ? 'from-emerald-600 to-teal-600'
-      : draft.finalScore >= 6.5
-        ? 'from-teal-600 to-cyan-600'
-        : draft.finalScore >= 5
-          ? 'from-amber-500 to-orange-500'
-          : 'from-rose-600 to-pink-600';
+    draft.finalScore >= 8
+      ? 'bg-[#00D09C] text-[#0B1F1A]'
+      : draft.finalScore >= 5
+        ? 'bg-amber-400 text-[#111A21]'
+        : 'bg-[#E55353] text-white';
 
   return (
     <div className="space-y-5">
       {/* Top Score & Teacher Control Header */}
-      <div className="rounded-2xl border border-slate-200/90 bg-white shadow-sm overflow-hidden">
-        <div className="flex flex-col gap-4 border-b border-slate-100 bg-gradient-to-r from-slate-50 via-white to-teal-50/40 p-5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="rounded-3xl bg-white shadow-[0_2px_16px_rgba(17,26,33,0.06)] border border-[#111A21]/[0.05] overflow-hidden">
+        <div className="flex flex-col gap-4 bg-[#111A21] p-5 text-white sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="flex flex-wrap items-center gap-2 mb-1">
-              <span className="inline-flex items-center gap-1 rounded-full bg-teal-100 px-2.5 py-0.5 text-[11px] font-bold text-teal-800">
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#18222B] border border-[#00D09C]/30 px-2.5 py-0.5 text-[11px] font-bold text-[#00D09C]">
                 <Sparkles className="h-3 w-3" />
                 {modelUsed} · {reasoningLevel}
               </span>
-              <span className="text-xs font-semibold text-slate-500">{studentName}</span>
+              <span className="text-xs font-semibold text-slate-300">{studentName}</span>
             </div>
-            <h3 className="text-lg font-extrabold text-slate-900">
+            <h3 className="text-lg font-extrabold text-white">
               {t.evaluate.results.headerTitle}
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">{t.evaluate.results.headerSub}</p>
+            <p className="text-xs text-slate-300 mt-0.5">{t.evaluate.results.headerSub}</p>
           </div>
 
           {/* Editable Final Score Box */}
           <div className="flex items-center gap-3">
             <div
-              className={`flex items-center gap-2 rounded-2xl bg-gradient-to-br ${scoreTone} px-4 py-3 text-white shadow-sm`}
+              className={`flex items-center gap-2 rounded-2xl px-4 py-2.5 shadow-sm ${scoreTone}`}
             >
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-wider text-white/80">
+                <p className="text-[10px] font-extrabold uppercase tracking-wider opacity-75">
                   {t.evaluate.results.finalScoreLabel}
                 </p>
                 <div className="flex items-baseline gap-1 mt-0.5">
@@ -249,9 +247,9 @@ export const EvaluationEditorPanel: React.FC<EvaluationEditorPanelProps> = ({
                     step={0.1}
                     value={draft.finalScore}
                     onChange={(e) => handleManualScoreChange(e.target.value)}
-                    className="w-16 rounded-lg bg-white/20 px-1.5 py-0.5 text-2xl font-extrabold text-white text-center focus:bg-white/30 focus:outline-none"
+                    className="w-16 rounded-xl bg-black/10 px-1.5 py-0.5 text-2xl font-extrabold text-center tabular-nums focus:bg-black/15 focus:outline-none"
                   />
-                  <span className="text-sm font-bold text-white/85">
+                  <span className="text-sm font-extrabold opacity-80">
                     {t.evaluate.results.outOfTen}
                   </span>
                 </div>
@@ -263,7 +261,7 @@ export const EvaluationEditorPanel: React.FC<EvaluationEditorPanelProps> = ({
                 type="button"
                 onClick={() => onChangeDraft({ ...draft, finalScore: computedFromRubric })}
                 title={t.evaluate.results.recalculateBtn}
-                className="inline-flex flex-col items-center gap-1 rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-2 text-[10px] font-bold text-amber-800 hover:bg-amber-100 transition"
+                className="inline-flex flex-col items-center gap-1 rounded-2xl bg-[#18222B] border border-white/15 px-3 py-2 text-[10px] font-bold text-[#00D09C] hover:bg-white/10 transition tabular-nums"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 <span>{computedFromRubric.toFixed(1)}</span>
@@ -274,16 +272,16 @@ export const EvaluationEditorPanel: React.FC<EvaluationEditorPanelProps> = ({
 
         {/* Saved banner */}
         {isSaved && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-200 bg-emerald-50 px-5 py-3 text-xs font-semibold text-emerald-900">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#00D09C]/30 bg-[#00D09C]/15 px-5 py-3 text-xs font-extrabold text-[#0B5A46]">
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+              <CheckCircle2 className="h-4 w-4 text-[#00A87E]" />
               <span>{t.evaluate.results.savedSuccessBanner}</span>
             </div>
             {hasNextPending && onGoToNextPending && (
               <button
                 type="button"
                 onClick={onGoToNextPending}
-                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 transition"
+                className="inline-flex items-center gap-1 rounded-full bg-[#111A21] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#18222B] transition"
               >
                 {t.evaluate.results.nextPendingBtn}
               </button>
@@ -670,7 +668,7 @@ export const EvaluationEditorPanel: React.FC<EvaluationEditorPanelProps> = ({
           </section>
 
           {/* 7. Send / Copy Student Evaluation Report via Email */}
-          <section className="rounded-2xl border border-indigo-200/80 bg-indigo-50/35 p-3.5">
+          <section className="rounded-2xl bg-[#F2F4F7] p-4">
             <EmailReportButtons
               student={student}
               studentName={studentName}
@@ -693,11 +691,11 @@ export const EvaluationEditorPanel: React.FC<EvaluationEditorPanelProps> = ({
 
         {/* Sticky Bottom Action Bar */}
         {!embedded && onSave && (
-          <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 bg-slate-50/80 px-5 py-4">
+          <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 bg-[#F4F6F8]/80 px-5 py-4">
             <button
               type="button"
               onClick={() => onSave(false)}
-              className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-5 py-2.5 text-xs font-bold text-white shadow-sm shadow-teal-600/20 hover:bg-teal-700 transition"
+              className="inline-flex items-center gap-2 rounded-full bg-[#00D09C] px-5.5 py-2.5 text-xs font-extrabold text-[#0B1F1A] shadow-sm shadow-[#00D09C]/25 hover:bg-[#00B588] transition"
             >
               <Save className="h-4 w-4" />
               {t.evaluate.results.saveToDossierBtn}
@@ -707,10 +705,10 @@ export const EvaluationEditorPanel: React.FC<EvaluationEditorPanelProps> = ({
               <button
                 type="button"
                 onClick={() => onSave(true)}
-                className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-slate-800 transition"
+                className="inline-flex items-center gap-2 rounded-full bg-[#111A21] px-5.5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#18222B] transition"
               >
                 <span>{t.evaluate.results.saveAndNextBtn}</span>
-                <ArrowRight className="h-4 w-4" />
+                <ArrowRight className="h-4 w-4 text-[#00D09C]" />
               </button>
             )}
           </div>

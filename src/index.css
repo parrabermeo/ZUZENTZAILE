@@ -1,17 +1,34 @@
 @import "tailwindcss";
 
+:root {
+  --surface-dark: #111A21;
+  --surface-dark-elevated: #18222B;
+  --accent-mint: #00D09C;
+  --accent-mint-hover: #00B588;
+  --accent-mint-deep: #00A87E;
+  --accent-mint-ink: #0B1F1A;
+  --bg-canvas: #F4F6F8;
+  --bg-row: #F2F4F7;
+  --semantic-coral: #E55353;
+}
+
 @layer base {
+  html,
+  body {
+    overflow-x: clip;
+  }
+
   body {
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    background-color: #f8fafc;
-    color: #0f172a;
+    background-color: #F4F6F8;
+    color: #111A21;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
   h1, h2, h3, h4 {
     font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    letter-spacing: -0.015em;
+    letter-spacing: -0.018em;
   }
 }
 
@@ -47,10 +64,10 @@
 
 @keyframes ctaSoftGlow {
   0%, 100% {
-    box-shadow: 0 0 0 0 rgba(79, 70, 229, 0.32), 0 4px 12px -2px rgba(79, 70, 229, 0.28);
+    box-shadow: 0 0 0 0 rgba(0, 208, 156, 0.42), 0 6px 16px -4px rgba(0, 208, 156, 0.35);
   }
   50% {
-    box-shadow: 0 0 0 5px rgba(79, 70, 229, 0.14), 0 6px 16px -2px rgba(79, 70, 229, 0.38);
+    box-shadow: 0 0 0 6px rgba(0, 208, 156, 0.16), 0 8px 20px -4px rgba(0, 208, 156, 0.45);
   }
 }
 
@@ -69,12 +86,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: #cfd7e0;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: #9aa7b5;
 }
 
 /* Dedicated Professional A4 Print Styles (Boletines, Expedientes y Matriz del Grupo) */

@@ -1471,12 +1471,12 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
 
   const renderStepBadge = (num: number, done: boolean, isCurrent: boolean) => (
     <span
-      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-xs font-extrabold transition-colors duration-300 ${
+      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-extrabold transition-colors duration-300 tabular-nums ${
         done
-          ? 'bg-emerald-600 text-white'
+          ? 'bg-[#00D09C] text-[#0B1F1A]'
           : isCurrent
-            ? 'bg-indigo-600 text-white shadow-xs'
-            : 'bg-slate-100 text-slate-500'
+            ? 'bg-[#111A21] text-[#00D09C] shadow-xs'
+            : 'bg-[#F2F4F7] text-slate-400'
       }`}
     >
       {done ? <Check className="h-3.5 w-3.5 stroke-[3]" /> : num}
@@ -1484,16 +1484,18 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
   );
 
   return (
-    <div className="space-y-3">
-      {/* Page Title with Indigo Section Badge + Compact 5-Step Progress Strip */}
+    <div className="space-y-3.5">
+      {/* Page Title + Compact 5-Step Progress Strip */}
       <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
         <div className="flex items-center gap-2.5 min-w-0">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-bold text-indigo-800 shrink-0">
-            <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
-            {t.nav.evaluate}
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#111A21] text-[#00D09C]">
+            <Sparkles className="h-4 w-4" />
           </span>
+          <h2 className="text-xl font-extrabold tracking-tight text-[#111A21] truncate">
+            {t.nav.evaluate}
+          </h2>
           {groupStudents.length > 0 && evaluatedMap.size > 0 && (
-            <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 shrink-0">
+            <span className="rounded-full bg-[#00D09C]/15 border border-[#00D09C]/30 px-2.5 py-0.5 text-[11px] font-extrabold text-[#008663] tabular-nums shrink-0">
               {evaluatedMap.size}/{groupStudents.length}
             </span>
           )}
@@ -1510,19 +1512,19 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                 <li
                   className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-bold transition-all duration-300 ${
                     st.done
-                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                      ? 'border-[#00D09C]/35 bg-[#00D09C]/15 text-[#008663]'
                       : isCurrent
-                        ? 'border-indigo-400 bg-indigo-50 text-indigo-900 ring-1 ring-indigo-400/40'
-                        : 'border-slate-200 bg-white text-slate-400'
+                        ? 'border-[#111A21] bg-[#111A21] text-white shadow-2xs'
+                        : 'border-[#111A21]/[0.06] bg-white text-slate-400'
                   }`}
                 >
                   <span
-                    className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-extrabold transition-colors duration-300 ${
+                    className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-extrabold transition-colors duration-300 tabular-nums ${
                       st.done
-                        ? 'bg-emerald-600 text-white'
+                        ? 'bg-[#00D09C] text-[#0B1F1A]'
                         : isCurrent
-                          ? 'bg-indigo-600 text-white'
-                          : 'bg-slate-200 text-slate-500'
+                          ? 'bg-[#00D09C] text-[#0B1F1A]'
+                          : 'bg-[#F2F4F7] text-slate-500'
                     }`}
                   >
                     {st.done ? <Check className="h-2.5 w-2.5 stroke-[3]" /> : st.num}
@@ -1532,7 +1534,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                 {idx < stepsMeta.length - 1 && (
                   <span
                     className={`hidden md:inline-block h-0.5 w-2.5 rounded-full transition-colors duration-300 ${
-                      st.done ? 'bg-emerald-400' : 'bg-slate-200'
+                      st.done ? 'bg-[#00D09C]' : 'bg-slate-200'
                     }`}
                   />
                 )}
@@ -1545,21 +1547,21 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
       {/* PASO 1 — Hizkuntza (Idioma del texto: Euskera | Lengua Castellana, none preselected by default) */}
       <div
         ref={step1Ref}
-        className={`rounded-2xl border border-t-2 border-t-indigo-500 bg-white px-4 py-3 shadow-2xs transition-all duration-300 ${
+        className={`rounded-3xl border bg-white px-5 py-4 shadow-[0_2px_14px_rgba(17,26,33,0.05)] transition-all duration-300 ${
           !step1Done
-            ? 'border-indigo-300 ring-2 ring-indigo-400/50'
-            : 'border-slate-200/90'
+            ? 'border-[#00D09C] ring-2 ring-[#00D09C]/25'
+            : 'border-[#111A21]/[0.05]'
         }`}
       >
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2.5">
             {renderStepBadge(1, step1Done, !step1Done)}
             <div>
-              <h3 className="text-xs font-extrabold text-slate-900">
+              <h3 className="text-xs font-extrabold text-[#111A21]">
                 1. {t.evaluate.compactStep1}
               </h3>
               {!step1Done && (
-                <p className="text-[11px] text-indigo-700 font-medium">{t.evaluate.step1Hint}</p>
+                <p className="text-[11px] text-[#008663] font-semibold">{t.evaluate.step1Hint}</p>
               )}
             </div>
           </div>
@@ -1569,10 +1571,10 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
               type="button"
               disabled={groups.length > 0 && euskeraAllowedGroups.length === 0}
               onClick={() => handleSelectSubjectStep1('euskera')}
-              className={`rounded-xl border-2 px-4 py-2 text-xs font-extrabold transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed ${
+              className={`rounded-full border px-4 py-2 text-xs font-extrabold transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed ${
                 selectedSubject === 'euskera'
-                  ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
-                  : 'border-slate-200 bg-slate-50/70 text-slate-700 hover:border-emerald-400 hover:bg-emerald-50/50'
+                  ? 'border-[#00D09C] bg-[#00D09C] text-[#0B1F1A] shadow-xs'
+                  : 'border-transparent bg-[#F2F4F7] text-[#111A21] hover:bg-[#E7ECF0]'
               }`}
             >
               <span>{t.subjects.euskera}</span>
@@ -1581,8 +1583,8 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                   <span
                     className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
                       selectedSubject === 'euskera'
-                        ? 'bg-white/20 text-white'
-                        : 'bg-emerald-100 text-emerald-800'
+                        ? 'bg-[#0B1F1A]/15 text-[#0B1F1A]'
+                        : 'bg-white text-[#111A21]'
                     }`}
                   >
                     {euskeraAllowedGroups.map((g) => g.name).join(', ')}
@@ -1593,10 +1595,10 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
               type="button"
               disabled={groups.length > 0 && castellanoAllowedGroups.length === 0}
               onClick={() => handleSelectSubjectStep1('castellano')}
-              className={`rounded-xl border-2 px-4 py-2 text-xs font-extrabold transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed ${
+              className={`rounded-full border px-4 py-2 text-xs font-extrabold transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed ${
                 selectedSubject === 'castellano'
-                  ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
-                  : 'border-slate-200 bg-slate-50/70 text-slate-700 hover:border-indigo-400 hover:bg-indigo-50/50'
+                  ? 'border-[#111A21] bg-[#111A21] text-white shadow-xs'
+                  : 'border-transparent bg-[#F2F4F7] text-[#111A21] hover:bg-[#E7ECF0]'
               }`}
             >
               <span>{t.subjects.castellano}</span>
@@ -1605,8 +1607,8 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                   <span
                     className={`ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
                       selectedSubject === 'castellano'
-                        ? 'bg-white/20 text-white'
-                        : 'bg-indigo-100 text-indigo-800'
+                        ? 'bg-[#00D09C]/20 text-[#00D09C]'
+                        : 'bg-white text-[#111A21]'
                     }`}
                   >
                     {castellanoAllowedGroups.map((g) => g.name).join(', ')}
@@ -1620,23 +1622,23 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
       {/* PASO 2 — Trebetasuna eta Testu-mota (+ Errubrika kompaktoa) */}
       <div
         ref={step2Ref}
-        className={`rounded-2xl border bg-white px-4 py-3 shadow-2xs space-y-2.5 transition-all duration-300 ${
+        className={`rounded-3xl border bg-white px-5 py-4 shadow-[0_2px_14px_rgba(17,26,33,0.05)] space-y-3 transition-all duration-300 ${
           !step1Done
-            ? 'border-slate-200/70 opacity-60'
+            ? 'border-[#111A21]/[0.05] opacity-60'
             : !step2Done
-              ? 'panel-slide-down border-indigo-300 ring-2 ring-indigo-400/50'
-              : 'border-slate-200/90'
+              ? 'panel-slide-down border-[#00D09C] ring-2 ring-[#00D09C]/25'
+              : 'border-[#111A21]/[0.05]'
         }`}
       >
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2.5">
             {renderStepBadge(2, step2Done, step1Done && !step2Done)}
             <div>
-              <h3 className="text-xs font-extrabold text-slate-900">
+              <h3 className="text-xs font-extrabold text-[#111A21]">
                 2. {t.evaluate.compactStep2}
               </h3>
               {step1Done && !step2Done && (
-                <p className="text-[11px] text-indigo-700 font-medium">{t.evaluate.step2Hint}</p>
+                <p className="text-[11px] text-[#008663] font-semibold">{t.evaluate.step2Hint}</p>
               )}
             </div>
           </div>
@@ -1654,13 +1656,13 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                 setSelectedRubricId('base');
                 setDraft(null);
               }}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-xl border-2 px-3.5 py-2 text-xs font-extrabold transition-all duration-200 ${
+              className={`inline-flex items-center justify-center gap-1.5 rounded-full border px-4 py-2 text-xs font-extrabold transition-all duration-200 ${
                 selectedSkill === 'reading'
-                  ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
-                  : 'border-slate-200 bg-slate-50/70 text-slate-700 hover:border-indigo-400 hover:bg-indigo-50/50'
+                  ? 'border-[#111A21] bg-[#111A21] text-white shadow-xs'
+                  : 'border-transparent bg-[#F2F4F7] text-[#111A21] hover:bg-[#E7ECF0]'
               }`}
             >
-              <BookOpen className="h-3.5 w-3.5 shrink-0" />
+              <BookOpen className={`h-3.5 w-3.5 shrink-0 ${selectedSkill === 'reading' ? 'text-[#00D09C]' : ''}`} />
               <span className="truncate">{t.rubrics.readingCardTitle}</span>
             </button>
             <button
@@ -1675,10 +1677,10 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                 setSelectedRubricId('base');
                 setDraft(null);
               }}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-xl border-2 px-3.5 py-2 text-xs font-extrabold transition-all duration-200 ${
+              className={`inline-flex items-center justify-center gap-1.5 rounded-full border px-4 py-2 text-xs font-extrabold transition-all duration-200 ${
                 selectedSkill === 'writing'
-                  ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
-                  : 'border-slate-200 bg-slate-50/70 text-slate-700 hover:border-indigo-400 hover:bg-indigo-50/50'
+                  ? 'border-[#00D09C] bg-[#00D09C] text-[#0B1F1A] shadow-xs'
+                  : 'border-transparent bg-[#F2F4F7] text-[#111A21] hover:bg-[#E7ECF0]'
               }`}
             >
               <PenTool className="h-3.5 w-3.5 shrink-0" />
@@ -1689,7 +1691,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
 
         {/* 7 Text Typologies (compact chips when Expresión Escrita is selected) */}
         {selectedSkill === 'writing' && (
-          <div className="panel-slide-down flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
+          <div className="panel-slide-down flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
             {TEXT_TYPOLOGIES.map((typ) => {
               const active = typology === typ.id;
               return (
@@ -1701,10 +1703,10 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                     setSelectedRubricId('base');
                     setDraft(null);
                   }}
-                  className={`rounded-xl border px-3 py-1 text-[11px] font-bold transition-all duration-200 ${
+                  className={`rounded-full px-3.5 py-1.5 text-[11px] font-bold transition-all duration-200 ${
                     active
-                      ? 'border-indigo-600 bg-indigo-50 text-indigo-900 ring-1 ring-indigo-500/30'
-                      : 'border-slate-200 bg-slate-50/70 text-slate-600 hover:border-indigo-300 hover:text-slate-900'
+                      ? 'bg-[#111A21] text-[#00D09C] shadow-2xs'
+                      : 'bg-[#F2F4F7] text-slate-600 hover:bg-[#E7ECF0] hover:text-[#111A21]'
                   }`}
                 >
                   {typ.title[lang]}
@@ -1716,22 +1718,22 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
 
         {/* Compact 1-line Rubric Accordion inside Step 2 */}
         {step2Done && (
-          <div className="panel-slide-down rounded-xl border border-slate-200/90 bg-slate-50/60 overflow-hidden">
+          <div className="panel-slide-down rounded-2xl bg-[#F2F4F7] overflow-hidden">
             <button
               type="button"
               onClick={() => setRubricOpen((v) => !v)}
-              className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs hover:bg-slate-100/70 transition"
+              className="flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-xs hover:bg-[#EAEFF4] transition"
             >
               <span className="flex items-center gap-2 min-w-0">
-                <ClipboardList className="h-3.5 w-3.5 shrink-0 text-cyan-600" />
-                <span className="font-bold text-slate-800 truncate">
+                <ClipboardList className="h-3.5 w-3.5 shrink-0 text-[#00A87E]" />
+                <span className="font-bold text-[#111A21] truncate">
                   {t.evaluate.compactRubricSummary(activeRubric.criteria.length)}
                 </span>
-                <span className="hidden sm:inline-block truncate max-w-[240px] rounded-full bg-white border border-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                <span className="hidden sm:inline-block truncate max-w-[240px] rounded-full bg-white px-2.5 py-0.5 text-[10px] font-semibold text-slate-600">
                   {activeRubric.title}
                 </span>
               </span>
-              <span className="inline-flex items-center gap-1 rounded-lg bg-white border border-slate-200 px-2 py-0.5 text-[10px] font-bold text-indigo-700 shrink-0">
+              <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#111A21] shrink-0">
                 {rubricOpen ? t.evaluate.compactCloseAction : t.evaluate.compactChangeAction}
                 {rubricOpen ? (
                   <ChevronUp className="h-3 w-3" />
@@ -1742,7 +1744,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
             </button>
 
             {rubricOpen && (
-              <div className="panel-slide-down border-t border-slate-200 bg-white p-3 space-y-2">
+              <div className="panel-slide-down border-t border-white bg-white p-3.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <select
                     value={selectedRubricId}
@@ -1750,7 +1752,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                       setSelectedRubricId(e.target.value);
                       setDraft(null);
                     }}
-                    className="flex-1 rounded-lg border border-slate-200 bg-slate-50/60 px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none"
+                    className="flex-1 rounded-full border border-transparent bg-[#F2F4F7] px-3.5 py-1.5 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none"
                   >
                     <option value="base">
                       {t.rubrics.baseRubricOption} ({evalLang.toUpperCase()})
@@ -1765,7 +1767,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                   <button
                     type="button"
                     onClick={onGoToRubrics}
-                    className="shrink-0 rounded-lg border border-cyan-200 bg-cyan-50 px-2.5 py-1.5 text-[11px] font-bold text-cyan-800 hover:bg-cyan-100 transition"
+                    className="shrink-0 rounded-full bg-[#111A21] px-3.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#18222B] transition"
                   >
                     {t.evaluate.customizeRubricBtn}
                   </button>
@@ -1781,17 +1783,17 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
 
       {/* PASO 3 — Taldea eta Probaren Izenburua (Clase, Título obligatorio y Fecha) */}
       <div
-        className={`rounded-2xl border bg-white px-4 py-3 shadow-2xs space-y-2.5 transition-all duration-300 ${
+        className={`rounded-3xl border bg-white px-5 py-4 shadow-[0_2px_14px_rgba(17,26,33,0.05)] space-y-3 transition-all duration-300 ${
           !step2Done
-            ? 'border-slate-200/70 opacity-60'
+            ? 'border-[#111A21]/[0.05] opacity-60'
             : !step3Done
-              ? 'panel-slide-down border-indigo-300 ring-2 ring-indigo-400/50'
-              : 'border-slate-200/90'
+              ? 'panel-slide-down border-[#00D09C] ring-2 ring-[#00D09C]/25'
+              : 'border-[#111A21]/[0.05]'
         }`}
       >
         <div className="flex items-center gap-2.5">
           {renderStepBadge(3, step3Done, step2Done && !step3Done)}
-          <h3 className="text-xs font-extrabold text-slate-900">
+          <h3 className="text-xs font-extrabold text-[#111A21]">
             3. {t.evaluate.compactStep3}
           </h3>
         </div>
@@ -1805,7 +1807,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
             <select
               value={selectedGroupId}
               onChange={(e) => handleSelectGroupStep3(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-2.5 py-2 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none"
+              className="w-full rounded-2xl border border-transparent bg-[#F2F4F7] px-3 py-2 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none"
             >
               {groups.map((g) => {
                 const grpSubjects = getAllowedSubjectsForClass(teacherEmail, g.name);
@@ -1822,7 +1824,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
               })}
             </select>
             {allowedSubjectsForSelectedGroup.length === 1 && (
-              <p className="mt-1 text-[10px] font-bold text-indigo-700">
+              <p className="mt-1 text-[10px] font-extrabold text-[#008663]">
                 {getSubjectLabel(allowedSubjectsForSelectedGroup[0], lang)}
               </p>
             )}
@@ -1832,7 +1834,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
           <div className="sm:col-span-6">
             <label
               className={`block text-[11px] font-bold mb-1 ${
-                titleError ? 'text-rose-700' : 'text-slate-600'
+                titleError ? 'text-[#C93B3B]' : 'text-slate-600'
               }`}
             >
               {t.evaluate.activityTitleLabel}
@@ -1847,10 +1849,10 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                 setSessionEvaluatedIds({});
               }}
               placeholder={t.evaluate.activityTitlePlaceholder}
-              className={`w-full rounded-xl border px-3 py-2 text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none transition-all duration-300 ${
+              className={`w-full rounded-2xl border px-3.5 py-2 text-xs font-bold text-[#111A21] placeholder:text-slate-400 focus:outline-none transition-all duration-300 ${
                 titleError
-                  ? 'border-rose-500 bg-rose-50/60 ring-2 ring-rose-500/25'
-                  : 'border-slate-200 bg-slate-50/60 focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-500/15'
+                  ? 'border-[#E55353] bg-[#E55353]/10 ring-2 ring-[#E55353]/25'
+                  : 'border-transparent bg-[#F2F4F7] focus:border-[#00D09C] focus:bg-white'
               }`}
             />
           </div>
@@ -1858,7 +1860,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
           {/* Delivery Date */}
           <div className="sm:col-span-3">
             <label className="flex items-center gap-1 text-[11px] font-bold text-slate-500 mb-1">
-              <Calendar className="h-3 w-3 text-indigo-600" />
+              <Calendar className="h-3 w-3 text-[#00A87E]" />
               {t.evaluate.dateLabel}
             </label>
             <input
@@ -1868,13 +1870,13 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                 setDeliveryDate(e.target.value);
                 setSessionEvaluatedIds({});
               }}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-2.5 py-2 text-xs font-semibold text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none"
+              className="w-full rounded-2xl border border-transparent bg-[#F2F4F7] px-3 py-2 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none"
             />
           </div>
         </div>
 
         {titleError && (
-          <p className="panel-slide-down flex items-center gap-1.5 text-[11px] font-bold text-rose-600">
+          <p className="panel-slide-down flex items-center gap-1.5 text-[11px] font-bold text-[#C93B3B]">
             <AlertCircle className="h-3.5 w-3.5 shrink-0" />
             {t.evaluate.titleRequiredError}
           </p>
@@ -1883,14 +1885,14 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
 
       {/* PASO 4 — Oinarrizko Testua / Enuntziatua (Texto base + Foto(s) de referencia) */}
       <div
-        className={`rounded-2xl border bg-white overflow-hidden shadow-2xs transition-all duration-300 ${
+        className={`rounded-3xl border bg-white overflow-hidden shadow-[0_2px_14px_rgba(17,26,33,0.05)] transition-all duration-300 ${
           !step3Done
-            ? 'border-slate-200/70 opacity-60'
+            ? 'border-[#111A21]/[0.05] opacity-60'
             : !step4Done && !step5HasWork && !contextOpen
-              ? 'border-indigo-300 ring-2 ring-indigo-400/40'
+              ? 'border-[#00D09C]/60'
               : step4Done
-                ? 'border-emerald-200/90'
-                : 'border-slate-200/90'
+                ? 'border-[#00D09C]/40'
+                : 'border-[#111A21]/[0.05]'
         }`}
       >
         <input
@@ -1916,7 +1918,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
           className="hidden"
         />
 
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5">
           <button
             type="button"
             onClick={() => setContextOpen((v) => !v)}
@@ -1924,11 +1926,11 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
           >
             {renderStepBadge(4, step4Done, step3Done && !step4Done && !step5HasWork)}
             <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <h3 className="text-xs font-extrabold text-slate-900">
+              <h3 className="text-xs font-extrabold text-[#111A21]">
                 4. {t.evaluate.compactStep4}
               </h3>
               {contextSummaryBadge ? (
-                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                <span className="rounded-full bg-[#00D09C]/15 px-2.5 py-0.5 text-[10px] font-extrabold text-[#008663]">
                   {t.evaluate.compactContextReady} · {contextSummaryBadge}
                 </span>
               ) : (
@@ -1944,7 +1946,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
               type="button"
               disabled={optimizingRefPhotos}
               onClick={() => refCameraInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 transition disabled:opacity-50 min-h-[34px]"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#00D09C] px-3.5 py-1.5 text-[11px] font-extrabold text-[#0B1F1A] hover:bg-[#00B588] transition disabled:opacity-50 min-h-[34px]"
             >
               <Camera className="h-3.5 w-3.5" />
               <span>{t.evaluate.takePhotoBtn}</span>
@@ -1954,12 +1956,12 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
               type="button"
               disabled={optimizingRefPhotos}
               onClick={() => refPhotoInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/80 px-2.5 py-1.5 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100 transition disabled:opacity-50 min-h-[34px]"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#111A21] px-3.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#18222B] transition disabled:opacity-50 min-h-[34px]"
             >
               {optimizingRefPhotos ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#00D09C]" />
               ) : (
-                <ImagePlus className="h-3.5 w-3.5" />
+                <ImagePlus className="h-3.5 w-3.5 text-[#00D09C]" />
               )}
               <span className="hidden sm:inline">{t.evaluate.uploadRefPhotosBtn}</span>
               <span className="sm:hidden">Irudia</span>
@@ -1968,7 +1970,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
             <button
               type="button"
               onClick={() => setContextOpen((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100 transition min-h-[34px]"
+              className="inline-flex items-center gap-1 rounded-full bg-[#F2F4F7] px-3 py-1.5 text-[11px] font-bold text-[#111A21] hover:bg-[#E7ECF0] transition min-h-[34px]"
             >
               {contextOpen ? t.evaluate.compactCloseAction : t.evaluate.compactOpenAction}
               {contextOpen ? (
@@ -2056,18 +2058,18 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
 
       {/* PASO 5 — Lanen Sarrerak (Ejercicios del alumnado + Botón principal "Ebaluatu") */}
       <div
-        className={`rounded-2xl border bg-white px-4 py-3.5 shadow-2xs space-y-3 transition-all duration-300 ${
+        className={`rounded-3xl border bg-white px-5 py-4 shadow-[0_2px_14px_rgba(17,26,33,0.05)] space-y-3.5 transition-all duration-300 ${
           !step3Done
-            ? 'border-slate-200/70 opacity-65'
+            ? 'border-[#111A21]/[0.05] opacity-65'
             : !step5HasWork
-              ? 'border-indigo-300 ring-2 ring-indigo-400/50'
-              : 'border-slate-200/90'
+              ? 'border-[#00D09C] ring-2 ring-[#00D09C]/25'
+              : 'border-[#111A21]/[0.05]'
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             {renderStepBadge(5, step5Done, step3Done && !step5Done)}
-            <h3 className="text-xs font-extrabold text-slate-900">
+            <h3 className="text-xs font-extrabold text-[#111A21]">
               5. {t.evaluate.compactStep5}
             </h3>
           </div>
@@ -2077,31 +2079,31 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
               type="button"
               onClick={handleSaveTestWithoutWork}
               disabled={batchProcessing || evaluating}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50/90 px-3 py-1.5 text-[11px] font-bold text-amber-900 shadow-2xs hover:bg-amber-100 hover:border-amber-400 transition disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#F2F4F7] px-3.5 py-1.5 text-[11px] font-bold text-[#111A21] hover:bg-[#E7ECF0] transition disabled:opacity-50"
             >
-              <BookmarkPlus className="h-3.5 w-3.5 text-amber-700 shrink-0" />
+              <BookmarkPlus className="h-3.5 w-3.5 text-[#00A87E] shrink-0" />
               <span>{t.evaluate.saveWithoutWorkBtn}</span>
             </button>
 
             {groupStudents.length > 0 && (
-              <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-0.5">
+              <div className="inline-flex flex-wrap items-center gap-1 rounded-full bg-[#F2F4F7] p-1">
               <button
                 type="button"
                 onClick={() => setInputMode('photo_batch')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-extrabold transition ${
                   inputMode === 'photo_batch'
-                    ? 'bg-indigo-600 text-white shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#111A21] text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-[#111A21]'
                 }`}
               >
-                <Images className="h-3.5 w-3.5" />
+                <Images className={`h-3.5 w-3.5 ${inputMode === 'photo_batch' ? 'text-[#00D09C]' : ''}`} />
                 <span>{t.evaluate.inputModePhotoBatch}</span>
                 {batchPhotos.length > 0 && (
                   <span
-                    className={`rounded-full px-1.5 text-[10px] font-bold ${
+                    className={`rounded-full px-1.5 text-[10px] font-extrabold tabular-nums ${
                       inputMode === 'photo_batch'
-                        ? 'bg-white/25 text-white'
-                        : 'bg-indigo-600 text-white'
+                        ? 'bg-[#00D09C] text-[#0B1F1A]'
+                        : 'bg-[#111A21] text-white'
                     }`}
                   >
                     {batchPhotos.length}
@@ -2111,10 +2113,10 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
               <button
                 type="button"
                 onClick={() => setInputMode('text')}
-                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold transition ${
                   inputMode === 'text'
-                    ? 'bg-white text-indigo-800 shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white text-[#111A21] shadow-2xs'
+                    : 'text-slate-600 hover:text-[#111A21]'
                 }`}
               >
                 <FileText className="h-3 w-3" />
@@ -2123,16 +2125,16 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
               <button
                 type="button"
                 onClick={() => setInputMode('image')}
-                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold transition ${
                   inputMode === 'image'
-                    ? 'bg-white text-indigo-800 shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-white text-[#111A21] shadow-2xs'
+                    : 'text-slate-600 hover:text-[#111A21]'
                 }`}
               >
                 <Camera className="h-3 w-3" />
                 {t.evaluate.inputModePhoto}
                 {(images.length > 0 || individualDocx) && (
-                  <span className="rounded-full bg-indigo-600 px-1.5 text-[10px] text-white">
+                  <span className="rounded-full bg-[#00D09C] px-1.5 text-[10px] font-extrabold text-[#0B1F1A]">
                     {individualDocx ? 'DOCX' : images.length}
                   </span>
                 )}
@@ -2509,7 +2511,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                         type="button"
                         onClick={handleManualDraft}
                         disabled={evaluating}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[#111A21]/10 bg-white px-4 py-2.5 text-xs font-bold text-[#111A21] hover:bg-[#F2F4F7] transition disabled:opacity-50"
                       >
                         <PenLine className="h-3.5 w-3.5" />
                         {t.evaluate.manualFallbackBtn}
@@ -2519,9 +2521,9 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                         type="button"
                         onClick={requestIndividualEvaluation}
                         disabled={evaluating}
-                        className={`inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-emerald-600 px-6 py-2.5 text-xs font-bold text-white shadow-sm shadow-indigo-600/25 hover:from-indigo-700 hover:to-emerald-700 transition-all duration-300 disabled:cursor-not-allowed disabled:opacity-60 ${
+                        className={`inline-flex items-center gap-2 rounded-full bg-[#00D09C] px-6 py-2.5 text-xs font-extrabold text-[#0B1F1A] shadow-sm shadow-[#00D09C]/30 hover:bg-[#00B588] transition-all duration-300 disabled:cursor-not-allowed disabled:opacity-60 ${
                           step3Done && step5HasWork && !evaluating && !draft
-                            ? 'ring-2 ring-indigo-400/60 cta-ready-pulse scale-[1.02]'
+                            ? 'ring-2 ring-[#00D09C]/60 cta-ready-pulse scale-[1.02]'
                             : ''
                         }`}
                       >
@@ -2578,25 +2580,25 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
 
       {/* Missing Reference Context Warning Modal */}
       {pendingEvalConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
           <div
-            className="fixed inset-0 bg-slate-900/55 backdrop-blur-xs"
+            className="fixed inset-0 bg-[#111A21]/70 backdrop-blur-xs"
             onClick={() => setPendingEvalConfirm(null)}
           />
-          <div className="relative z-10 w-full max-w-md rounded-2xl border border-amber-200 bg-white shadow-2xl overflow-hidden">
-            <div className="flex items-start gap-3 border-b border-amber-100 bg-amber-50/80 px-6 py-4">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+          <div className="relative z-10 w-full max-w-md rounded-3xl border border-[#E5E9EF] bg-white shadow-2xl overflow-hidden">
+            <div className="flex items-start gap-3 bg-[#111A21] text-white px-6 py-4">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-amber-400 text-[#111A21]">
                 <AlertCircle className="h-5 w-5" />
               </div>
               <div className="flex-1 min-w-0">
-                <h3 className="text-base font-extrabold text-amber-950">
+                <h3 className="text-base font-extrabold text-white">
                   {t.evaluate.missingContextModal.title}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setPendingEvalConfirm(null)}
-                className="rounded-lg p-1 text-amber-500 hover:bg-amber-100 hover:text-amber-800"
+                className="rounded-full p-1 text-slate-300 hover:bg-white/10 hover:text-white transition"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -2607,7 +2609,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                 {t.evaluate.missingContextModal.message}
               </p>
 
-              <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-[#E5E9EF]">
                 <button
                   type="button"
                   onClick={() => {
@@ -2621,7 +2623,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                       contextTextareaRef.current?.focus();
                     }, 120);
                   }}
-                  className="rounded-xl bg-teal-600 px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-teal-700 transition"
+                  className="rounded-full bg-[#00D09C] px-5 py-2.5 text-xs font-extrabold text-[#0B1F1A] shadow-xs hover:bg-[#00B588] transition"
                 >
                   {t.evaluate.missingContextModal.addContextBtn}
                 </button>
@@ -2636,7 +2638,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                       void executeBatchPhotosEvaluation();
                     }
                   }}
-                  className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
+                  className="rounded-full border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-[#111A21] hover:bg-[#F2F4F7] transition"
                 >
                   {t.evaluate.missingContextModal.continueAnywayBtn}
                 </button>

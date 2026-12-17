@@ -755,6 +755,10 @@ export const translations = {
       deleteFullTestBtn: 'Ezabatu proba osoa',
       deleteSingleTooltip: 'Ezabatu ikasle honen espedientetik',
       openDossierTooltip: 'Ireki espediente osoa',
+      viewSubmissionTooltip: 'Ikusi proba honen txostena',
+      backToTestStudents: 'Itzuli probako ikasleen zerrendara',
+      singleSubmissionBadge: 'Proba honen fitxa',
+      editSubmissionBtn: 'Editatu entrega',
       confirmSingleDelete: (studentName: string, testTitle: string) =>
         `Ziur zaude ${studentName} ikaslearen "${testTitle}" entrega ezabatu nahi duzula? Gainerako ikasleen notak mantenduko dira.`,
       modalTitle: 'Berretsi proba osoa ezabatzea',
@@ -1583,6 +1587,10 @@ export const translations = {
       deleteFullTestBtn: 'Eliminar prueba completa',
       deleteSingleTooltip: 'Eliminar del expediente de este alumno',
       openDossierTooltip: 'Abrir expediente completo',
+      viewSubmissionTooltip: 'Ver informe de esta prueba',
+      backToTestStudents: 'Volver a la lista de alumnos de la prueba',
+      singleSubmissionBadge: 'Informe de esta prueba',
+      editSubmissionBtn: 'Editar entrega',
       confirmSingleDelete: (studentName: string, testTitle: string) =>
         `¿Seguro que quieres eliminar la entrega de ${studentName} en "${testTitle}"? El resto de la clase no se verá afectado.`,
       modalTitle: 'Confirmar borrado en cascada',

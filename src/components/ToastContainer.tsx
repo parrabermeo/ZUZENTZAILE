@@ -14,39 +14,39 @@ export const ToastContainer: React.FC<ToastContainerProps> = ({ toasts, onDismis
     <div
       role="status"
       aria-live="polite"
-      className="no-print fixed bottom-5 right-5 z-[60] flex flex-col gap-2.5 max-w-sm w-[calc(100vw-2.5rem)] pointer-events-none"
+      className="no-print fixed bottom-20 md:bottom-5 right-4 sm:right-5 z-[60] flex flex-col gap-2.5 max-w-sm w-[calc(100vw-2rem)] pointer-events-none"
     >
       {toasts.map((toast) => {
         const style =
           toast.type === 'success'
             ? {
                 icon: CheckCircle2,
-                cls: 'bg-white/95 text-slate-900 border-emerald-200 ring-1 ring-emerald-500/10',
-                iconWrap: 'bg-emerald-50 text-emerald-600',
+                cls: 'bg-[#111A21]/95 text-white border-[#00D09C]/30',
+                iconWrap: 'bg-[#00D09C]/20 text-[#00D09C]',
               }
             : toast.type === 'warning'
               ? {
                   icon: AlertTriangle,
-                  cls: 'bg-white/95 text-slate-900 border-amber-200 ring-1 ring-amber-500/15',
-                  iconWrap: 'bg-amber-50 text-amber-600',
+                  cls: 'bg-[#111A21]/95 text-white border-amber-400/35',
+                  iconWrap: 'bg-amber-400/20 text-amber-300',
                 }
               : toast.type === 'error'
                 ? {
                     icon: XCircle,
-                    cls: 'bg-white/95 text-slate-900 border-rose-200 ring-1 ring-rose-500/15',
-                    iconWrap: 'bg-rose-50 text-rose-600',
+                    cls: 'bg-[#111A21]/95 text-white border-[#E55353]/40',
+                    iconWrap: 'bg-[#E55353]/20 text-[#FF7B7B]',
                   }
                 : {
                     icon: Info,
-                    cls: 'bg-white/95 text-slate-900 border-indigo-200 ring-1 ring-indigo-500/10',
-                    iconWrap: 'bg-indigo-50 text-indigo-600',
+                    cls: 'bg-[#111A21]/95 text-white border-white/15',
+                    iconWrap: 'bg-white/10 text-[#00D09C]',
                   };
 
         const Icon = style.icon;
         return (
           <div
             key={toast.id}
-            className={`toast-enter pointer-events-auto flex items-center gap-3 rounded-2xl border px-3.5 py-3 text-xs font-semibold shadow-lg shadow-slate-900/10 backdrop-blur-md ${style.cls}`}
+            className={`toast-enter pointer-events-auto flex items-center gap-3 rounded-2xl border px-3.5 py-3 text-xs font-semibold shadow-xl shadow-[#111A21]/25 backdrop-blur-md ${style.cls}`}
           >
             <span
               className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl ${style.iconWrap}`}
@@ -58,7 +58,7 @@ export const ToastContainer: React.FC<ToastContainerProps> = ({ toasts, onDismis
               type="button"
               onClick={() => onDismiss(toast.id)}
               aria-label="Cerrar notificación"
-              className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition"
+              className="rounded-full p-1 text-slate-400 hover:bg-white/10 hover:text-white transition"
             >
               <X className="h-3.5 w-3.5" />
             </button>

@@ -13,7 +13,6 @@ import {
   Award,
   ClipboardCheck,
   Sparkles,
-  ExternalLink,
   X,
   ZoomIn,
   ZoomOut,
@@ -67,6 +66,7 @@ import {
   EditTestSessionModal,
   type TestSessionUpdatePayload,
 } from './EditTestSessionModal';
+import { SingleTestSubmissionView } from './SingleTestSubmissionView';
 
 export interface GroupedTestEntry {
   student: Student;
@@ -231,6 +231,8 @@ interface TestHistoryModuleProps {
   onSaveBatchEvaluations: (
     entries: Array<{ studentId: string; record: EvaluationRecord }>
   ) => void;
+  onUpdateEvaluation: (studentId: string, updated: EvaluationRecord) => void;
+  onEditStudent: (student: Student) => void;
   onUpdateTestSession: (
     session: GroupedTestSession,
     payload: TestSessionUpdatePayload
@@ -246,7 +248,6 @@ interface TestHistoryModuleProps {
   ) => void;
   onDeleteSingleEvaluation: (studentId: string, evaluationId: string) => void;
   onMarkEvaluationEmailSent: (studentId: string, evaluationId: string, sentAtIso: string) => void;
-  onOpenStudentDossier: (studentId: string) => void;
   onGoToEvaluate: () => void;
   onOpenSettings: () => void;
   onNotify: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
@@ -273,12 +274,13 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
   t,
   onSaveEvaluation,
   onSaveBatchEvaluations,
+  onUpdateEvaluation,
+  onEditStudent,
   onUpdateTestSession,
   onUpdateTestSessionImages,
   onDeleteTestSession,
   onDeleteSingleEvaluation,
   onMarkEvaluationEmailSent,
-  onOpenStudentDossier,
   onGoToEvaluate,
   onOpenSettings,
   onNotify,
@@ -296,10 +298,19 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
   const [expandedModalityKeys, setExpandedModalityKeys] = useState<Record<string, boolean>>({});
   const [expandedSessions, setExpandedSessions] = useState<Record<string, boolean>>({});
   const [editingSession, setEditingSession] = useState<GroupedTestSession | null>(null);
+  // Strict single-test submission detail view (NEVER redirects to global StudentDossierView)
+  const [selectedSubmissionRef, setSelectedSubmissionRef] = useState<{
+    studentId: string;
+    evaluationId: string;
+    sessionKey: string;
+    groupId: string;
+    skill: SkillMode;
+  } | null>(null);
 
   // When navigated from the top-bar Bell popover, auto-expand the target test's class, modality, and student list
   useEffect(() => {
     if (!focusTarget) return;
+    setSelectedSubmissionRef(null);
     setExpandedClassIds((prev) => ({ ...prev, [focusTarget.groupId]: true }));
     setExpandedModalityKeys((prev) => ({
       ...prev,
@@ -725,8 +736,54 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
     [bulkEmailDialog, students]
   );
 
+  // Resolve live single-test submission when a student is clicked inside a specific test
+  const resolvedSelectedSubmission = useMemo(() => {
+    if (!selectedSubmissionRef) return null;
+    const student = students.find((s) => s.id === selectedSubmissionRef.studentId);
+    if (!student) return null;
+    const evaluation = student.evaluations.find(
+      (ev) => ev.id === selectedSubmissionRef.evaluationId
+    );
+    if (!evaluation) return null;
+    const grp = groups.find((g) => g.id === (evaluation.groupId || student.groupId));
+    return {
+      student,
+      evaluation,
+      groupName: grp?.name || '—',
+    };
+  }, [selectedSubmissionRef, students, groups]);
+
+  if (selectedSubmissionRef && resolvedSelectedSubmission) {
+    return (
+      <SingleTestSubmissionView
+        student={resolvedSelectedSubmission.student}
+        evaluation={resolvedSelectedSubmission.evaluation}
+        groupName={resolvedSelectedSubmission.groupName}
+        savedRubrics={savedRubrics}
+        lang={lang}
+        t={t}
+        onBack={() => {
+          const ref = selectedSubmissionRef;
+          setSelectedSubmissionRef(null);
+          // Ensure the teacher returns directly to the expanded student list of that exact test
+          setExpandedClassIds((prev) => ({ ...prev, [ref.groupId]: true }));
+          setExpandedModalityKeys((prev) => ({
+            ...prev,
+            [`${ref.groupId}::${ref.skill}`]: true,
+          }));
+          setExpandedSessions((prev) => ({ ...prev, [ref.sessionKey]: true }));
+        }}
+        onEditStudent={onEditStudent}
+        onUpdateEvaluation={onUpdateEvaluation}
+        onDeleteEvaluation={onDeleteSingleEvaluation}
+        onMarkEvaluationEmailSent={onMarkEvaluationEmailSent}
+        onNotify={onNotify}
+      />
+    );
+  }
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Hidden multi-file & direct rear-camera inputs for attaching/updating reference prompt photos */}
       <input
         ref={promptPhotoInputRef}
@@ -751,23 +808,19 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
         className="hidden"
       />
 
-      {/* Header (Amber Theme) */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      {/* Minimalist High-Contrast Header */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 mb-2">
-            <History className="h-3.5 w-3.5 text-amber-600" />
-            {t.nav.history}
-          </span>
-          <h2 className="text-2xl font-extrabold tracking-tight text-slate-900">
+          <h2 className="text-2xl font-extrabold tracking-tight text-[#111A21]">
             {t.history.title}
           </h2>
-          <p className="text-sm text-slate-500 mt-1 max-w-3xl">{t.history.subtitle}</p>
+          <p className="text-xs sm:text-sm text-slate-500 mt-1 max-w-3xl">{t.history.subtitle}</p>
         </div>
 
         <button
           type="button"
           onClick={onGoToEvaluate}
-          className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-bold text-white shadow-sm shadow-amber-500/20 hover:bg-amber-600 transition"
+          className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-[#00D09C] px-5 py-2.5 text-xs font-extrabold text-[#0B1F1A] shadow-sm shadow-[#00D09C]/25 hover:bg-[#00B588] transition min-h-[42px]"
         >
           <Sparkles className="h-4 w-4" />
           {t.history.goToEvaluate}
@@ -776,11 +829,11 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
 
       {/* Active Bulk Email Sending Progress Banner */}
       {bulkSendProgress && (
-        <div className="rounded-2xl border border-indigo-200 bg-indigo-50/90 p-4 shadow-xs space-y-2.5">
+        <div className="rounded-3xl bg-[#111A21] p-4 sm:p-5 text-white shadow-md space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2 font-extrabold text-indigo-950 min-w-0">
-              <Loader2 className="h-4 w-4 animate-spin text-indigo-600 shrink-0" />
-              <span className="truncate">
+            <div className="flex items-center gap-2 font-extrabold text-white min-w-0">
+              <Loader2 className="h-4 w-4 animate-spin text-[#00D09C] shrink-0" />
+              <span className="truncate tabular-nums">
                 {t.history.bulkEmailSendingProgress(
                   Math.max(1, bulkSendProgress.current),
                   bulkSendProgress.total
@@ -788,13 +841,13 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                 · {bulkSendProgress.sessionTitle}
               </span>
             </div>
-            <span className="text-[11px] font-semibold text-indigo-700 truncate">
+            <span className="text-[11px] font-semibold text-[#00D09C] truncate">
               {bulkSendProgress.currentStudentName}
             </span>
           </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-indigo-100">
+          <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
             <div
-              className="h-full rounded-full bg-indigo-600 transition-all duration-300"
+              className="h-full rounded-full bg-[#00D09C] transition-all duration-300"
               style={{
                 width: `${Math.max(
                   4,
@@ -806,38 +859,55 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
         </div>
       )}
 
-      {/* KPI Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="rounded-2xl border border-slate-200/80 border-t-2 border-t-amber-500 bg-white p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+      {/* Dark Charcoal & White Summary KPI Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        <div className="rounded-3xl bg-[#111A21] p-5 text-white shadow-md shadow-[#111A21]/10">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
             <span>{t.history.statsTests}</span>
-            <History className="h-4 w-4 text-amber-600" />
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#18222B] text-[#00D09C]">
+              <History className="h-4 w-4" />
+            </span>
           </div>
-          <p className="mt-2 text-2xl font-extrabold text-slate-900">{allSessions.length}</p>
+          <p className="mt-2.5 text-3xl font-extrabold text-white tabular-nums">
+            {allSessions.length}
+          </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+        <div className="rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05]">
           <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
             <span>{t.history.statsSubmissions}</span>
-            <ClipboardCheck className="h-4 w-4 text-indigo-600" />
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#F2F4F7] text-[#111A21]">
+              <ClipboardCheck className="h-4 w-4" />
+            </span>
           </div>
-          <p className="mt-2 text-2xl font-extrabold text-slate-900">{totalSubmissions}</p>
+          <p className="mt-2.5 text-3xl font-extrabold text-[#111A21] tabular-nums">
+            {totalSubmissions}
+          </p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs">
+        <div className="rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05]">
           <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
             <span>{t.history.statsGlobalAvg}</span>
-            <Award className="h-4 w-4 text-emerald-600" />
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#00D09C]/15 text-[#00A87E]">
+              <Award className="h-4 w-4" />
+            </span>
           </div>
-          <p className="mt-2 text-2xl font-extrabold text-slate-900">
-            {globalAvg !== null ? `${globalAvg.toFixed(1)} / 10` : '—'}
+          <p className="mt-2.5 text-3xl font-extrabold text-[#111A21] tabular-nums">
+            {globalAvg !== null ? (
+              <>
+                {globalAvg.toFixed(1)}
+                <span className="text-sm font-bold text-slate-400 ml-1">/ 10</span>
+              </>
+            ) : (
+              '—'
+            )}
           </p>
         </div>
       </div>
 
       {/* Filters Toolbar */}
       {allSessions.length > 0 && (
-        <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs md:flex-row md:items-center md:justify-between">
+        <div className="flex flex-col gap-3 rounded-3xl bg-white p-4 shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05] md:flex-row md:items-center md:justify-between">
           <div className="relative flex-1 max-w-md">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
@@ -845,7 +915,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t.history.searchPlaceholder}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/60 py-2 pl-10 pr-4 text-xs text-slate-800 placeholder:text-slate-400 focus:border-teal-500 focus:bg-white focus:outline-none"
+              className="w-full rounded-full border border-transparent bg-[#F2F4F7] py-2.5 pl-10 pr-4 text-xs font-medium text-[#111A21] placeholder:text-slate-400 focus:border-[#00D09C] focus:bg-white focus:outline-none transition"
             />
           </div>
 
@@ -853,7 +923,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
             <select
               value={subjectFilter}
               onChange={(e) => setSubjectFilter(e.target.value as 'all' | SubjectId)}
-              className="rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:bg-white focus:outline-none"
+              className="rounded-full border border-transparent bg-[#F2F4F7] px-3.5 py-2 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none"
             >
               <option value="all">{t.history.allSubjects}</option>
               <option value="euskera">{t.subjects.euskera}</option>
@@ -863,7 +933,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
             <select
               value={groupFilter}
               onChange={(e) => setGroupFilter(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs font-semibold text-slate-700 focus:border-indigo-500 focus:bg-white focus:outline-none"
+              className="rounded-full border border-transparent bg-[#F2F4F7] px-3.5 py-2 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none"
             >
               <option value="all">{t.history.allGroups}</option>
               {groups.map((g) => (
@@ -876,7 +946,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
             <select
               value={modalityFilter}
               onChange={(e) => setModalityFilter(e.target.value as 'all' | SkillMode)}
-              className="rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-xs font-semibold text-slate-700 focus:border-teal-500 focus:bg-white focus:outline-none"
+              className="rounded-full border border-transparent bg-[#F2F4F7] px-3.5 py-2 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none"
             >
               <option value="all">{t.history.allModalities}</option>
               <option value="reading">{t.rubrics.readingCardTitle}</option>
@@ -888,26 +958,26 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
 
       {/* Sessions List or Empty State */}
       {allSessions.length === 0 ? (
-        <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-white px-6 py-16 text-center space-y-3">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-teal-50 text-teal-600">
+        <div className="rounded-3xl bg-white px-6 py-16 text-center shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05] space-y-3">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#111A21] text-[#00D09C]">
             <History className="h-7 w-7" />
           </div>
-          <h3 className="text-base font-bold text-slate-900">{t.history.emptyTitle}</h3>
+          <h3 className="text-base font-extrabold text-[#111A21]">{t.history.emptyTitle}</h3>
           <p className="mx-auto max-w-md text-xs leading-relaxed text-slate-500">
             {t.history.emptyDesc}
           </p>
           <button
             type="button"
             onClick={onGoToEvaluate}
-            className="mt-2 inline-flex items-center gap-2 rounded-xl bg-teal-600 px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-teal-700 transition"
+            className="mt-2 inline-flex items-center gap-2 rounded-full bg-[#00D09C] px-5 py-2.5 text-xs font-extrabold text-[#0B1F1A] shadow-sm hover:bg-[#00B588] transition"
           >
             <Sparkles className="h-4 w-4" />
             {t.history.goToEvaluate}
           </button>
         </div>
       ) : filteredSessions.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 bg-white px-6 py-12 text-center space-y-3">
-          <p className="text-sm font-bold text-slate-800">{t.history.noResultsTitle}</p>
+        <div className="rounded-3xl bg-white px-6 py-12 text-center shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05] space-y-3">
+          <p className="text-sm font-extrabold text-[#111A21]">{t.history.noResultsTitle}</p>
           <button
             type="button"
             onClick={() => {
@@ -916,7 +986,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
               setModalityFilter('all');
               setSearchQuery('');
             }}
-            className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            className="rounded-full bg-[#111A21] px-4 py-2 text-xs font-bold text-white hover:bg-[#18222B] transition"
           >
             {t.history.clearFilters}
           </button>
@@ -938,8 +1008,6 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
               title: string;
               sessions: GroupedTestSession[];
               icon: React.ComponentType<{ className?: string }>;
-              accentActive: string;
-              badgeClasses: string;
               iconClasses: string;
             }> = [
               {
@@ -947,18 +1015,14 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                 title: t.rubrics.readingCardTitle,
                 sessions: reading,
                 icon: BookOpen,
-                accentActive: 'border-indigo-300 bg-indigo-50/60',
-                badgeClasses: 'bg-indigo-100 text-indigo-800 border-indigo-200',
-                iconClasses: 'bg-indigo-100 text-indigo-700',
+                iconClasses: 'bg-[#111A21] text-white',
               },
               {
                 skill: 'writing',
                 title: t.rubrics.writingCardTitle,
                 sessions: writing,
                 icon: PenTool,
-                accentActive: 'border-emerald-300 bg-emerald-50/60',
-                badgeClasses: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-                iconClasses: 'bg-emerald-100 text-emerald-700',
+                iconClasses: 'bg-[#00D09C] text-[#0B1F1A]',
               },
             ];
 
@@ -971,14 +1035,14 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
               return (
                 <div
                   key={session.key}
-                  className="rounded-2xl border border-slate-200/90 bg-white shadow-2xs overflow-hidden"
+                  className="rounded-2xl bg-white border border-[#111A21]/[0.06] shadow-[0_1px_8px_rgba(17,26,33,0.04)] overflow-hidden"
                 >
                   {/* Test Session Row / Card Header */}
                   <div className="flex flex-col gap-4 p-4 sm:p-5 lg:flex-row lg:items-center lg:justify-between">
-                    <div className="flex items-start gap-4 min-w-0 flex-1">
+                    <div className="flex items-start gap-3.5 min-w-0 flex-1">
                       {/* Prominent Expandable Reference Prompt Thumbnail(s) OR Clean Attach-Photo Placeholder */}
                       {session.pruebaImagenes && session.pruebaImagenes.length > 0 ? (
-                        <div className="flex flex-col items-center gap-1 shrink-0">
+                        <div className="flex flex-col items-center gap-1.5 shrink-0">
                           <button
                             type="button"
                             onClick={() =>
@@ -989,7 +1053,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                                 zoom: 1,
                               })
                             }
-                            className="group relative h-16 w-16 sm:h-[72px] sm:w-[72px] overflow-hidden rounded-xl border-2 border-indigo-200 bg-slate-100 shadow-2xs hover:border-indigo-500 transition"
+                            className="group relative h-16 w-16 sm:h-[72px] sm:w-[72px] overflow-hidden rounded-2xl border-2 border-[#111A21]/15 bg-[#F2F4F7] hover:border-[#00D09C] transition"
                             title={t.dossier.zoomHint}
                           >
                             <img
@@ -998,11 +1062,11 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                               className="h-full w-full object-cover transition group-hover:scale-110"
                             />
                             {session.pruebaImagenes.length > 1 && (
-                              <span className="absolute bottom-1 right-1 rounded-md bg-slate-900/85 px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-white shadow-xs">
+                              <span className="absolute bottom-1 right-1 rounded-full bg-[#111A21]/90 px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-[#00D09C] tabular-nums">
                                 1/{session.pruebaImagenes.length}
                               </span>
                             )}
-                            <span className="absolute inset-0 flex items-center justify-center bg-slate-900/0 group-hover:bg-slate-900/35 transition">
+                            <span className="absolute inset-0 flex items-center justify-center bg-[#111A21]/0 group-hover:bg-[#111A21]/35 transition">
                               <ZoomIn className="h-4 w-4 text-white opacity-0 group-hover:opacity-100 transition" />
                             </span>
                           </button>
@@ -1011,7 +1075,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                               type="button"
                               disabled={uploadingSessionKey === session.key}
                               onClick={() => handleTriggerPromptUpload(session)}
-                              className="inline-flex items-center gap-0.5 text-[10px] font-bold text-indigo-700 hover:underline disabled:opacity-50"
+                              className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#111A21] hover:text-[#00A87E] disabled:opacity-50"
                             >
                               {uploadingSessionKey === session.key ? (
                                 <Loader2 className="h-2.5 w-2.5 animate-spin" />
@@ -1029,25 +1093,25 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                               disabled={uploadingSessionKey === session.key}
                               onClick={() => handleTriggerPromptCamera(session)}
                               title={t.evaluate.takePhotoBtn}
-                              className="inline-flex items-center text-[10px] font-bold text-emerald-700 hover:text-emerald-900 disabled:opacity-50"
+                              className="inline-flex items-center text-[10px] font-bold text-[#00A87E] hover:text-[#0B5A46] disabled:opacity-50"
                             >
                               <Camera className="h-3 w-3" />
                             </button>
                           </div>
                         </div>
                       ) : (
-                        <div className="flex flex-col gap-1 shrink-0">
+                        <div className="flex flex-col gap-1.5 shrink-0">
                           <button
                             type="button"
                             disabled={uploadingSessionKey === session.key}
                             onClick={() => handleTriggerPromptUpload(session)}
                             title={t.history.addPromptPhotoBtn}
-                            className="group flex h-[62px] w-[112px] sm:w-[132px] flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-amber-300 bg-amber-50/50 px-2 text-center text-amber-800 hover:border-amber-500 hover:bg-amber-50 transition disabled:opacity-50"
+                            className="group flex h-[60px] w-[110px] sm:w-[126px] flex-col items-center justify-center gap-1 rounded-2xl border border-dashed border-[#111A21]/20 bg-[#F2F4F7] px-2 text-center text-[#111A21] hover:border-[#00D09C] hover:bg-[#00D09C]/10 transition disabled:opacity-50"
                           >
                             {uploadingSessionKey === session.key ? (
-                              <Loader2 className="h-4 w-4 animate-spin text-amber-600" />
+                              <Loader2 className="h-4 w-4 animate-spin text-[#00A87E]" />
                             ) : (
-                              <ImagePlus className="h-4 w-4 text-amber-600 group-hover:scale-110 transition" />
+                              <ImagePlus className="h-4 w-4 text-[#00A87E] group-hover:scale-110 transition" />
                             )}
                             <span className="text-[10px] font-bold leading-tight">
                               {uploadingSessionKey === session.key
@@ -1059,9 +1123,9 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                             type="button"
                             disabled={uploadingSessionKey === session.key}
                             onClick={() => handleTriggerPromptCamera(session)}
-                            className="inline-flex items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-emerald-700 transition disabled:opacity-50"
+                            className="inline-flex items-center justify-center gap-1 rounded-full bg-[#111A21] px-2.5 py-1 text-[10px] font-bold text-white hover:bg-[#18222B] transition disabled:opacity-50"
                           >
-                            <Camera className="h-3 w-3" />
+                            <Camera className="h-3 w-3 text-[#00D09C]" />
                             <span>{t.evaluate.takePhotoBtn}</span>
                           </button>
                         </div>
@@ -1069,7 +1133,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
 
                       {/* Test Metadata */}
                       <div className="min-w-0 flex-1 space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
                           <span
                             className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${getSubjectBadgeClasses(
                               session.asignatura
@@ -1077,26 +1141,26 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                           >
                             {getSubjectLabel(session.asignatura, lang)}
                           </span>
-                          <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-0.5 font-semibold text-slate-700">
-                            <Calendar className="h-3 w-3 text-teal-600" />
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#F2F4F7] px-2.5 py-0.5 font-semibold text-[#111A21] tabular-nums">
+                            <Calendar className="h-3 w-3 text-[#00A87E]" />
                             {session.date}
                           </span>
                           {session.type === 'writing' && typologyMeta && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 border border-teal-200/70 px-2.5 py-0.5 text-[11px] font-bold text-teal-800">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#00D09C]/12 px-2.5 py-0.5 text-[11px] font-bold text-[#0B5A46]">
                               {typologyMeta.title[lang]}
                             </span>
                           )}
-                          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600">
+                          <span className="rounded-full bg-[#F2F4F7] px-2 py-0.5 font-mono text-[10px] font-bold text-slate-500">
                             {session.language.toUpperCase()}
                           </span>
                         </div>
 
-                        <h3 className="text-base font-extrabold text-slate-900 truncate">
+                        <h3 className="text-base font-extrabold text-[#111A21] truncate">
                           {session.title}
                         </h3>
 
-                        <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-500">
-                          <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                          <span className="inline-flex items-center gap-1.5 font-bold text-[#111A21]/80 tabular-nums">
                             <Users className="h-3.5 w-3.5 text-slate-400" />
                             {t.history.evaluatedRatio(
                               session.entries.length,
@@ -1117,8 +1181,8 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                             return (
                               <>
                                 {sentCountInSession > 0 && (
-                                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                                    <MailCheck className="h-3 w-3 text-emerald-600" />
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-[#00D09C]/15 border border-[#00D09C]/30 px-2.5 py-0.5 text-[10px] font-bold text-[#008663] tabular-nums">
+                                    <MailCheck className="h-3 w-3 text-[#00A87E]" />
                                     {t.history.bulkEmailSentRatioBadge(
                                       sentCountInSession,
                                       session.entries.length
@@ -1130,18 +1194,18 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                                   type="button"
                                   disabled={Boolean(bulkSendProgress)}
                                   onClick={() => handleOpenBulkEmailDialog(session)}
-                                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-bold shadow-2xs transition disabled:opacity-60 disabled:cursor-not-allowed ${
+                                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-extrabold shadow-2xs transition disabled:opacity-60 disabled:cursor-not-allowed ${
                                     isThisSessionSending
-                                      ? 'bg-indigo-700 text-white cursor-wait'
+                                      ? 'bg-[#111A21] text-[#00D09C] cursor-wait'
                                       : allAlreadySent
-                                        ? 'border border-emerald-300 bg-emerald-600 text-white hover:bg-emerald-700'
-                                        : 'bg-violet-600 text-white hover:bg-violet-700'
+                                        ? 'bg-[#111A21] text-white hover:bg-[#18222B]'
+                                        : 'bg-[#00D09C] text-[#0B1F1A] hover:bg-[#00B588]'
                                   }`}
                                 >
                                   {isThisSessionSending && bulkSendProgress ? (
                                     <>
                                       <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
-                                      <span>
+                                      <span className="tabular-nums">
                                         {t.history.bulkEmailSendingProgress(
                                           Math.max(1, bulkSendProgress.current),
                                           bulkSendProgress.total
@@ -1165,20 +1229,20 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                     {/* Right side: Group Average + Add Work & Evaluate + Edit + Expand + Delete */}
                     <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2 shrink-0">
                       {session.entries.length === 0 ? (
-                        <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] font-extrabold text-amber-800">
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] font-extrabold text-amber-800">
                           <Sparkles className="h-3.5 w-3.5 text-amber-600" />
                           {t.history.zeroEvaluatedBadge}
                         </span>
                       ) : (
                         <div
-                          className={`rounded-xl border px-3 py-1.5 text-center ${getScoreBadgeClasses(
+                          className={`rounded-2xl border px-3.5 py-1.5 text-center ${getScoreBadgeClasses(
                             session.averageScore
                           )}`}
                         >
                           <p className="text-[9px] font-bold uppercase tracking-wider opacity-75">
                             {t.history.groupAvgLabel}
                           </p>
-                          <p className="text-sm font-extrabold">
+                          <p className="text-sm font-extrabold tabular-nums">
                             {session.averageScore.toFixed(1)} / 10
                           </p>
                         </div>
@@ -1187,18 +1251,18 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                       <button
                         type="button"
                         onClick={() => setLateSubmissionSessionKey(session.key)}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-indigo-700 transition"
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[#111A21] px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#18222B] transition"
                       >
-                        <UserPlus className="h-3.5 w-3.5" />
+                        <UserPlus className="h-3.5 w-3.5 text-[#00D09C]" />
                         <span>{t.history.addLateStudentBtn}</span>
                       </button>
 
                       <button
                         type="button"
                         onClick={(e) => handleStartEditSession(e, session)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs font-bold text-amber-900 hover:border-amber-300 hover:bg-amber-100 transition"
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[#F2F4F7] px-3.5 py-2 text-xs font-bold text-[#111A21] hover:bg-[#E5EAF0] transition"
                       >
-                        <Pencil className="h-3.5 w-3.5 text-amber-700" />
+                        <Pencil className="h-3.5 w-3.5 text-slate-600" />
                         <span>{t.history.editTestBtn}</span>
                       </button>
 
@@ -1206,15 +1270,19 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                         <button
                           type="button"
                           onClick={() => toggleSession(session.key)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+                          className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold transition ${
+                            isExpanded
+                              ? 'bg-[#00D09C]/15 text-[#008663]'
+                              : 'border border-[#111A21]/10 bg-white text-[#111A21] hover:bg-[#F2F4F7]'
+                          }`}
                         >
                           <span>
                             {isExpanded ? t.history.hideStudentsBtn : t.history.viewStudentsBtn}
                           </span>
                           {isExpanded ? (
-                            <ChevronUp className="h-4 w-4 text-slate-400" />
+                            <ChevronUp className="h-4 w-4" />
                           ) : (
-                            <ChevronDown className="h-4 w-4 text-slate-400" />
+                            <ChevronDown className="h-4 w-4" />
                           )}
                         </button>
                       )}
@@ -1222,7 +1290,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                       <button
                         type="button"
                         onClick={() => setPendingDeleteSession(session)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 hover:border-rose-300 transition"
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[#E55353]/25 bg-[#E55353]/10 px-3.5 py-2 text-xs font-bold text-[#C93B3B] hover:bg-[#E55353]/20 transition"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                         <span>{t.history.deleteFullTestBtn}</span>
@@ -1230,44 +1298,69 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                     </div>
                   </div>
 
-                  {/* Expandable Per-Student List (Selective Delete + Link to Dossier) */}
+                  {/* Expandable Per-Student List (Opens Single-Test Submission Report — NEVER Global Dossier) */}
                   {isExpanded && (
-                    <div className="border-t border-slate-100 bg-slate-50/70 p-4 sm:px-6">
-                      <div className="divide-y divide-slate-200/70 rounded-xl border border-slate-200/90 bg-white overflow-hidden">
+                    <div className="border-t border-slate-100 bg-[#F4F6F8]/70 p-3.5 sm:p-5">
+                      <div className="space-y-2">
                         {session.entries.map((entry) => (
                           <div
                             key={entry.evaluation.id}
-                            className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 hover:bg-slate-50/70 transition"
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => {
+                              setSelectedSubmissionRef({
+                                studentId: entry.student.id,
+                                evaluationId: entry.evaluation.id,
+                                sessionKey: session.key,
+                                groupId: session.groupId,
+                                skill: session.type,
+                              });
+                              window.scrollTo({ top: 0, behavior: 'smooth' });
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                setSelectedSubmissionRef({
+                                  studentId: entry.student.id,
+                                  evaluationId: entry.evaluation.id,
+                                  sessionKey: session.key,
+                                  groupId: session.groupId,
+                                  skill: session.type,
+                                });
+                                window.scrollTo({ top: 0, behavior: 'smooth' });
+                              }
+                            }}
+                            title={t.history.viewSubmissionTooltip}
+                            className="group flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#F2F4F7] hover:bg-white border border-transparent hover:border-[#00D09C]/40 hover:shadow-[0_2px_10px_rgba(17,26,33,0.06)] px-3.5 py-3 cursor-pointer transition"
                           >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <code className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-600">
-                                {entry.student.code}
-                              </code>
-                              <button
-                                type="button"
-                                onClick={() => onOpenStudentDossier(entry.student.id)}
-                                title={t.history.openDossierTooltip}
-                                className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900 hover:text-teal-700 truncate transition"
-                              >
-                                <span className="truncate">{entry.student.fullName}</span>
-                                <ExternalLink className="h-3 w-3 shrink-0 opacity-60" />
-                              </button>
+                            <div className="flex items-center gap-3 min-w-0 flex-1">
+                              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#111A21] font-mono text-[10px] font-extrabold text-[#00D09C]">
+                                {entry.student.code.slice(-2)}
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <p className="text-xs sm:text-sm font-extrabold text-[#111A21] group-hover:text-[#008663] truncate transition">
+                                  {entry.student.fullName}
+                                </p>
+                                <p className="text-[10px] font-semibold text-slate-400">
+                                  {entry.student.code} · {t.history.viewSubmissionTooltip}
+                                </p>
+                              </div>
                             </div>
 
-                            <div className="flex items-center gap-2.5 shrink-0">
+                            <div className="flex items-center gap-2 shrink-0">
                               {entry.evaluation.emailSentAt && (
                                 <span
-                                  className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800"
+                                  className="inline-flex items-center gap-1 rounded-full border border-[#00D09C]/30 bg-[#00D09C]/15 px-2.5 py-0.5 text-[10px] font-bold text-[#008663]"
                                   title={entry.evaluation.emailSentAt}
                                 >
-                                  <MailCheck className="h-3 w-3 text-emerald-600" />
+                                  <MailCheck className="h-3 w-3 text-[#00A87E]" />
                                   <span className="hidden sm:inline">
                                     {t.dossier.emailSentBadge}
                                   </span>
                                 </span>
                               )}
                               <span
-                                className={`rounded-lg border px-2.5 py-0.5 text-xs font-extrabold ${getScoreBadgeClasses(
+                                className={`rounded-full border px-3 py-1 text-xs font-extrabold tabular-nums ${getScoreBadgeClasses(
                                   entry.evaluation.overallScore
                                 )}`}
                               >
@@ -1276,12 +1369,17 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
 
                               <button
                                 type="button"
-                                onClick={() => handleDeleteSingle(entry, session.title)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDeleteSingle(entry, session.title);
+                                }}
                                 title={t.history.deleteSingleTooltip}
-                                className="inline-flex items-center gap-1 rounded-lg border border-transparent p-1.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 transition"
+                                className="inline-flex items-center justify-center rounded-full p-1.5 text-slate-400 hover:bg-[#E55353]/12 hover:text-[#C93B3B] transition"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
+
+                              <ChevronRight className="h-4 w-4 text-slate-400 group-hover:text-[#00A87E] group-hover:translate-x-0.5 transition" />
                             </div>
                           </div>
                         ))}
@@ -1295,44 +1393,58 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
             return (
               <section
                 key={group.id}
-                className={`rounded-2xl border bg-white shadow-2xs overflow-hidden transition-all duration-200 ${
-                  isClassExpanded
-                    ? 'border-amber-300/90 shadow-xs'
-                    : 'border-slate-200/90 hover:border-amber-300/70'
-                }`}
+                className="rounded-3xl bg-white shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05] overflow-hidden transition-all duration-200"
               >
                 {/* LEVEL 1: Class Header */}
                 <button
                   type="button"
                   aria-expanded={isClassExpanded}
                   onClick={() => toggleClassExpanded(group.id)}
-                  className={`flex w-full items-center justify-between gap-3 px-4 py-4 sm:px-5 text-left transition-colors ${
+                  className={`flex w-full items-center justify-between gap-3 px-4 py-4 sm:px-6 text-left transition-colors ${
                     isClassExpanded
-                      ? 'bg-gradient-to-r from-amber-50/70 via-white to-white border-b border-slate-100'
-                      : 'bg-white hover:bg-slate-50/80'
+                      ? 'bg-[#111A21] text-white'
+                      : 'bg-white hover:bg-[#F2F4F7]/70 text-[#111A21]'
                   }`}
                 >
                   <div className="flex flex-wrap items-center gap-2.5 min-w-0">
                     <span
-                      className={`h-3 w-3 shrink-0 rounded-full ${GROUP_DOT_CLASSES[group.color]}`}
-                    />
-                    <GraduationCap className="h-4 w-4 text-amber-600 shrink-0" />
-                    <span className="text-base font-extrabold text-slate-900 truncate">
-                      {group.name}
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                        isClassExpanded
+                          ? 'bg-[#00D09C] text-[#0B1F1A]'
+                          : 'bg-[#111A21] text-[#00D09C]'
+                      }`}
+                    >
+                      <GraduationCap className="h-4.5 w-4.5" />
                     </span>
-                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                    <span
+                      className={`h-2.5 w-2.5 shrink-0 rounded-full ${GROUP_DOT_CLASSES[group.color]}`}
+                    />
+                    <span className="text-base font-extrabold truncate">{group.name}</span>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${
+                        isClassExpanded
+                          ? 'bg-[#18222B] text-slate-300'
+                          : 'bg-[#F2F4F7] text-slate-600'
+                      }`}
+                    >
                       {group.academicYear}
                     </span>
-                    <span className="rounded-full bg-amber-50 border border-amber-200/80 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                        isClassExpanded
+                          ? 'bg-[#00D09C]/20 text-[#00D09C]'
+                          : 'bg-[#00D09C]/15 text-[#008663]'
+                      }`}
+                    >
                       {t.history.testsCountBadge(total)}
                     </span>
                   </div>
 
                   <span
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition ${
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition ${
                       isClassExpanded
-                        ? 'border-amber-200 bg-amber-50 text-amber-700'
-                        : 'border-slate-200 bg-slate-50 text-slate-500'
+                        ? 'bg-[#18222B] text-[#00D09C]'
+                        : 'bg-[#F2F4F7] text-[#111A21]'
                     }`}
                   >
                     {isClassExpanded ? (
@@ -1345,7 +1457,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
 
                 {/* LEVEL 2: Skill / Modality (Irakurmena & Idazmena) */}
                 {isClassExpanded && (
-                  <div className="panel-slide-down p-3 sm:p-4 space-y-2.5 bg-slate-50/50">
+                  <div className="panel-slide-down p-3.5 sm:p-5 space-y-2.5 bg-[#F4F6F8]/60">
                     {modalities.map((mod) => {
                       if (modalityFilter !== 'all' && modalityFilter !== mod.skill) {
                         return null;
@@ -1359,33 +1471,39 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                       return (
                         <div
                           key={modKey}
-                          className={`rounded-xl border bg-white overflow-hidden transition-all ${
-                            isModExpanded ? mod.accentActive : 'border-slate-200/90'
+                          className={`rounded-2xl overflow-hidden transition-all border ${
+                            isModExpanded
+                              ? 'border-[#00D09C]/35 bg-white shadow-xs'
+                              : 'border-transparent bg-[#F2F4F7] hover:bg-white hover:border-[#111A21]/10'
                           }`}
                         >
                           <button
                             type="button"
                             aria-expanded={isModExpanded}
                             onClick={() => toggleModalityExpanded(group.id, mod.skill)}
-                            className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-50/70 transition min-h-[48px]"
+                            className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition min-h-[52px]"
                           >
-                            <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="flex items-center gap-3 min-w-0">
                               <span
-                                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${mod.iconClasses}`}
+                                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${mod.iconClasses}`}
                               >
                                 <ModIcon className="h-4 w-4" />
                               </span>
-                              <span className="text-sm font-extrabold text-slate-900 truncate">
+                              <span className="text-sm font-extrabold text-[#111A21] truncate">
                                 {mod.title}
                               </span>
-                              <span
-                                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold shrink-0 ${mod.badgeClasses}`}
-                              >
+                              <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-[#111A21] tabular-nums shadow-2xs shrink-0">
                                 {t.history.testsCountBadge(mod.sessions.length)}
                               </span>
                             </div>
 
-                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/80 border border-slate-200 text-slate-500">
+                            <span
+                              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition ${
+                                isModExpanded
+                                  ? 'bg-[#111A21] text-[#00D09C]'
+                                  : 'bg-white text-slate-500'
+                              }`}
+                            >
                               {isModExpanded ? (
                                 <ChevronUp className="h-4 w-4" />
                               ) : (
@@ -1396,7 +1514,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
 
                           {/* LEVEL 3: Saved Tests for this Class + Modality */}
                           {isModExpanded && (
-                            <div className="panel-slide-down border-t border-slate-100 bg-slate-50/60 p-3 sm:p-4 space-y-3">
+                            <div className="panel-slide-down border-t border-slate-100 bg-[#F4F6F8]/60 p-3 sm:p-4 space-y-3">
                               {mod.sessions.length === 0 ? (
                                 <p className="text-xs text-slate-500 py-2 px-1">
                                   {t.history.noTestsInModality}
@@ -1459,19 +1577,19 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
             <div
-              className="fixed inset-0 bg-slate-900/55 backdrop-blur-xs"
+              className="fixed inset-0 bg-[#111A21]/65 backdrop-blur-xs"
               onClick={() => setBulkEmailDialog(null)}
             />
-            <div className="relative z-10 w-full max-w-lg rounded-2xl border border-indigo-200 bg-white shadow-2xl overflow-hidden">
-              <div className="flex items-start gap-3 border-b border-indigo-100 bg-indigo-50/80 px-6 py-4">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-100 text-indigo-700">
+            <div className="relative z-10 w-full max-w-lg rounded-3xl bg-white shadow-2xl overflow-hidden">
+              <div className="flex items-start gap-3 bg-[#111A21] px-6 py-4 text-white">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#00D09C]/20 text-[#00D09C]">
                   <Mail className="h-5 w-5" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <h3 className="text-base font-extrabold text-indigo-950">
+                  <h3 className="text-base font-extrabold text-white">
                     {t.history.bulkEmailModal.title}
                   </h3>
-                  <p className="mt-0.5 text-xs font-semibold text-indigo-700 truncate">
+                  <p className="mt-0.5 text-xs font-semibold text-slate-300 truncate">
                     {t.history.bulkEmailModal.subtitle(
                       session.title,
                       session.groupName,
@@ -1482,7 +1600,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                 <button
                   type="button"
                   onClick={() => setBulkEmailDialog(null)}
-                  className="rounded-lg p-1 text-indigo-400 hover:bg-indigo-100 hover:text-indigo-700"
+                  className="rounded-full bg-[#18222B] p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -1490,8 +1608,8 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
 
               <div className="p-6 space-y-4">
                 {withValidEmail.length === 0 ? (
-                  <div className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">
-                    <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" />
+                  <div className="flex items-start gap-2.5 rounded-2xl border border-[#E55353]/25 bg-[#E55353]/10 px-4 py-3 text-xs text-[#C93B3B]">
+                    <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-[#E55353]" />
                     <span className="leading-relaxed font-semibold">
                       {t.history.bulkEmailModal.noValidEmailsError}
                     </span>
@@ -1499,15 +1617,15 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                 ) : (
                   <>
                     {/* Valid recipient summary */}
-                    <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs font-bold text-emerald-900">
-                      <MailCheck className="h-4 w-4 shrink-0 text-emerald-600" />
+                    <div className="flex items-center gap-3 rounded-2xl border border-[#00D09C]/35 bg-[#00D09C]/10 px-4 py-3 text-xs font-extrabold text-[#0B5A46]">
+                      <MailCheck className="h-4 w-4 shrink-0 text-[#00A87E]" />
                       <span>{t.history.bulkEmailModal.willReceiveCount(selectedRecipientCount)}</span>
                     </div>
 
                     {/* Already-sent smart filter selector */}
                     {alreadySent.length > 0 && (
-                      <div className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-3.5 space-y-2.5">
-                        <p className="text-xs font-semibold text-indigo-950 leading-relaxed">
+                      <div className="rounded-2xl bg-[#F2F4F7] p-3.5 space-y-2.5">
+                        <p className="text-xs font-semibold text-[#111A21] leading-relaxed">
                           {t.history.bulkEmailModal.alreadySentNotice(
                             alreadySent.length,
                             pendingSend.length
@@ -1523,16 +1641,16 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                                   prev ? { ...prev, mode: 'pending' } : null
                                 )
                               }
-                              className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-xs font-bold transition ${
+                              className={`flex items-center justify-between rounded-2xl border px-3.5 py-2.5 text-left text-xs font-bold transition ${
                                 mode === 'pending'
-                                  ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
-                                  : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300'
+                                  ? 'border-[#111A21] bg-[#111A21] text-white shadow-xs'
+                                  : 'border-transparent bg-white text-[#111A21] hover:border-[#111A21]/20'
                               }`}
                             >
                               <span>
                                 {t.history.bulkEmailModal.modePendingOnly(pendingSend.length)}
                               </span>
-                              {mode === 'pending' && <Check className="h-4 w-4 shrink-0" />}
+                              {mode === 'pending' && <Check className="h-4 w-4 text-[#00D09C] shrink-0" />}
                             </button>
 
                             <button
@@ -1542,16 +1660,16 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                                   prev ? { ...prev, mode: 'all' } : null
                                 )
                               }
-                              className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-xs font-bold transition ${
+                              className={`flex items-center justify-between rounded-2xl border px-3.5 py-2.5 text-left text-xs font-bold transition ${
                                 mode === 'all'
-                                  ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
-                                  : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300'
+                                  ? 'border-[#111A21] bg-[#111A21] text-white shadow-xs'
+                                  : 'border-transparent bg-white text-[#111A21] hover:border-[#111A21]/20'
                               }`}
                             >
                               <span>
                                 {t.history.bulkEmailModal.modeAllStudents(withValidEmail.length)}
                               </span>
-                              {mode === 'all' && <Check className="h-4 w-4 shrink-0" />}
+                              {mode === 'all' && <Check className="h-4 w-4 text-[#00D09C] shrink-0" />}
                             </button>
                           </div>
                         )}
@@ -1562,7 +1680,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
 
                 {/* Students missing an email */}
                 {missingEmail.length > 0 && (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3.5 space-y-1.5">
+                  <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-3.5 space-y-1.5">
                     <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
                       <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
                       <span>{t.history.bulkEmailModal.missingEmailWarning(missingEmail.length)}</span>
@@ -1583,7 +1701,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => setBulkEmailDialog(null)}
-                    className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+                    className="rounded-full border border-[#111A21]/10 bg-white px-4 py-2 text-xs font-bold text-[#111A21] hover:bg-[#F2F4F7] transition"
                   >
                     {t.history.bulkEmailModal.cancelBtn}
                   </button>
@@ -1591,7 +1709,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                     type="button"
                     disabled={selectedRecipientCount === 0}
                     onClick={() => void handleConfirmBulkEmailSend()}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-violet-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#00D09C] px-5 py-2 text-xs font-extrabold text-[#0B1F1A] shadow-sm hover:bg-[#00B588] transition disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <Send className="h-3.5 w-3.5" />
                     <span>{t.history.bulkEmailModal.confirmSendBtn(selectedRecipientCount)}</span>
@@ -1607,31 +1725,31 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
       {pendingDeleteSession && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
-            className="fixed inset-0 bg-slate-900/55 backdrop-blur-xs"
+            className="fixed inset-0 bg-[#111A21]/65 backdrop-blur-xs"
             onClick={() => setPendingDeleteSession(null)}
           />
-          <div className="relative z-10 w-full max-w-md rounded-2xl border border-rose-200 bg-white shadow-2xl overflow-hidden">
-            <div className="flex items-start gap-3 border-b border-rose-100 bg-rose-50/80 px-6 py-4">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-600">
+          <div className="relative z-10 w-full max-w-md rounded-3xl bg-white shadow-2xl overflow-hidden">
+            <div className="flex items-start gap-3 bg-[#111A21] px-6 py-4 text-white">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#E55353]/20 text-[#FF7B7B]">
                 <AlertTriangle className="h-5 w-5" />
               </div>
               <div className="flex-1 min-w-0">
-                <h3 className="text-base font-extrabold text-rose-950">{t.history.modalTitle}</h3>
-                <p className="mt-0.5 text-xs font-semibold text-rose-700">
+                <h3 className="text-base font-extrabold text-white">{t.history.modalTitle}</h3>
+                <p className="mt-0.5 text-xs font-semibold text-slate-300 tabular-nums">
                   {pendingDeleteSession.groupName} · {pendingDeleteSession.date}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setPendingDeleteSession(null)}
-                className="rounded-lg p-1 text-rose-400 hover:bg-rose-100 hover:text-rose-700"
+                className="rounded-full bg-[#18222B] p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <div className="p-6 space-y-5">
-              <p className="text-sm leading-relaxed text-slate-700">
+              <p className="text-sm leading-relaxed text-[#111A21]/85">
                 {t.history.modalMessage(
                   pendingDeleteSession.title,
                   pendingDeleteSession.date,
@@ -1643,14 +1761,14 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                 <button
                   type="button"
                   onClick={() => setPendingDeleteSession(null)}
-                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+                  className="rounded-full border border-[#111A21]/10 bg-white px-4 py-2 text-xs font-bold text-[#111A21] hover:bg-[#F2F4F7] transition"
                 >
                   {t.history.modalCancel}
                 </button>
                 <button
                   type="button"
                   onClick={handleConfirmCascadeDelete}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-rose-700 transition"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[#E55353] px-5 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#D14343] transition"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   {t.history.modalConfirm}
@@ -1664,7 +1782,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
       {/* Full-Screen Multi-Image Lightbox for Reference Prompt Photos (Esc or click outside to close) */}
       {lightbox && lightbox.images[lightbox.index] && (
         <div
-          className="fixed inset-0 z-[70] flex flex-col bg-slate-950/90 backdrop-blur-xs"
+          className="fixed inset-0 z-[70] flex flex-col bg-[#111A21]/95 backdrop-blur-xs"
           onClick={() => setLightbox(null)}
         >
           {/* Top Lightbox Controls */}
@@ -1674,7 +1792,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
           >
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="rounded-full bg-amber-500/20 border border-amber-400/40 px-2.5 py-0.5 font-mono text-[11px] font-bold text-amber-200">
+                <span className="rounded-full bg-[#00D09C]/20 border border-[#00D09C]/40 px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#00D09C] tabular-nums">
                   {lightbox.index + 1} / {lightbox.images.length}
                 </span>
                 <p className="truncate text-sm font-bold text-white">{lightbox.title}</p>
@@ -1692,12 +1810,12 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                     prev ? { ...prev, zoom: Math.max(0.75, prev.zoom - 0.25) } : null
                   )
                 }
-                className="rounded-lg bg-white/10 p-2 hover:bg-white/20 transition"
+                className="rounded-full bg-white/10 p-2 hover:bg-white/20 transition"
                 aria-label="Zoom out"
               >
                 <ZoomOut className="h-4 w-4" />
               </button>
-              <span className="min-w-12 text-center font-mono text-xs font-bold">
+              <span className="min-w-12 text-center font-mono text-xs font-bold tabular-nums">
                 {Math.round(lightbox.zoom * 100)}%
               </span>
               <button
@@ -1707,7 +1825,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                     prev ? { ...prev, zoom: Math.min(2.5, prev.zoom + 0.25) } : null
                   )
                 }
-                className="rounded-lg bg-white/10 p-2 hover:bg-white/20 transition"
+                className="rounded-full bg-white/10 p-2 hover:bg-white/20 transition"
                 aria-label="Zoom in"
               >
                 <ZoomIn className="h-4 w-4" />
@@ -1715,7 +1833,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
               <button
                 type="button"
                 onClick={() => setLightbox(null)}
-                className="ml-2 rounded-lg bg-white/15 p-2 hover:bg-rose-600 transition"
+                className="ml-2 rounded-full bg-white/15 p-2 hover:bg-[#E55353] transition"
                 aria-label={t.dossier.close}
               >
                 <X className="h-4 w-4" />
@@ -1755,7 +1873,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                 transform: `scale(${lightbox.zoom})`,
                 transformOrigin: 'center center',
               }}
-              className="max-h-[78vh] max-w-[90vw] rounded-xl shadow-2xl transition-transform duration-150"
+              className="max-h-[78vh] max-w-[90vw] rounded-2xl shadow-2xl transition-transform duration-150"
             />
 
             {lightbox.images.length > 1 && (
@@ -1780,7 +1898,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
           {/* Bottom Thumbnail Strip for Multi-Page Reference Prompts */}
           {lightbox.images.length > 1 && (
             <div
-              className="flex items-center justify-center gap-2 border-t border-white/10 bg-slate-950/80 px-4 py-3"
+              className="flex items-center justify-center gap-2 border-t border-white/10 bg-[#111A21]/90 px-4 py-3"
               onClick={(e) => e.stopPropagation()}
             >
               {lightbox.images.map((img, idx) => (
@@ -1788,9 +1906,9 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                   key={img.id}
                   type="button"
                   onClick={() => setLightbox((prev) => (prev ? { ...prev, index: idx, zoom: 1 } : null))}
-                  className={`relative h-12 w-12 overflow-hidden rounded-lg border-2 transition ${
+                  className={`relative h-12 w-12 overflow-hidden rounded-xl border-2 transition ${
                     idx === lightbox.index
-                      ? 'border-amber-400 scale-105'
+                      ? 'border-[#00D09C] scale-105'
                       : 'border-white/20 opacity-60 hover:opacity-100'
                   }`}
                 >

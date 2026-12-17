@@ -42,8 +42,8 @@ interface RubricsModuleProps {
 const LEVEL_STYLES = [
   {
     level: 1 as const,
-    headerBg: 'bg-rose-50/90 border-rose-200/80 text-rose-900',
-    badgeBg: 'bg-rose-100 text-rose-800',
+    headerBg: 'bg-[#E55353]/10 border-[#E55353]/20 text-[#C93B3B]',
+    badgeBg: 'bg-[#E55353]/15 text-[#C93B3B]',
   },
   {
     level: 2 as const,
@@ -52,13 +52,13 @@ const LEVEL_STYLES = [
   },
   {
     level: 3 as const,
-    headerBg: 'bg-teal-50/90 border-teal-200/80 text-teal-900',
-    badgeBg: 'bg-teal-100 text-teal-800',
+    headerBg: 'bg-[#F2F4F7] border-[#111A21]/10 text-[#111A21]',
+    badgeBg: 'bg-[#111A21] text-white',
   },
   {
     level: 4 as const,
-    headerBg: 'bg-emerald-50/90 border-emerald-200/80 text-emerald-900',
-    badgeBg: 'bg-emerald-100 text-emerald-800',
+    headerBg: 'bg-[#00D09C]/12 border-[#00D09C]/25 text-[#0B5A46]',
+    badgeBg: 'bg-[#00D09C] text-[#0B1F1A]',
   },
 ];
 
@@ -286,24 +286,23 @@ export const RubricsModule: React.FC<RubricsModuleProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Page Header (Cyan Theme) */}
+      {/* Page Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-cyan-50 border border-cyan-200 px-2.5 py-0.5 text-[11px] font-bold text-cyan-800 mb-2">
-            <ClipboardList className="h-3.5 w-3.5 text-cyan-600" />
-            {t.nav.rubrics}
-          </span>
-          <h2 className="text-2xl font-extrabold tracking-tight text-slate-900">
-            {t.rubrics.title}
+          <h2 className="text-2xl font-extrabold tracking-tight text-[#111A21] flex items-center gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-[#111A21] text-[#00D09C]">
+              <ClipboardList className="h-4.5 w-4.5" />
+            </span>
+            <span>{t.rubrics.title}</span>
           </h2>
-          <p className="text-sm text-slate-500 mt-1 max-w-3xl">{t.rubrics.subtitle}</p>
+          <p className="text-xs sm:text-sm text-slate-500 mt-1 max-w-3xl">{t.rubrics.subtitle}</p>
         </div>
 
         {/* Primary AI Generator Button */}
         <button
           type="button"
           onClick={() => setAiModalOpen(true)}
-          className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-cyan-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm shadow-cyan-600/20 hover:bg-cyan-700 transition"
+          className="inline-flex shrink-0 items-center gap-2 rounded-full bg-[#00D09C] px-5 py-2.5 text-xs font-extrabold text-[#0B1F1A] shadow-sm shadow-[#00D09C]/25 hover:bg-[#00B588] transition"
         >
           <Sparkles className="h-4 w-4" />
           <span>{t.rubrics.aiGenerateBtn}</span>
@@ -311,9 +310,9 @@ export const RubricsModule: React.FC<RubricsModuleProps> = ({
       </div>
 
       {/* Prominent Subject Selector (Euskera | Lengua Castellana) */}
-      <div className="rounded-2xl border border-slate-200/90 border-t-2 border-t-cyan-500 bg-white p-4 shadow-2xs flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+      <div className="rounded-3xl bg-white p-4 sm:p-5 shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05] flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#111A21] text-[#00D09C]">
             <Languages className="h-4 w-4" />
           </span>
           <div>
@@ -328,14 +327,14 @@ export const RubricsModule: React.FC<RubricsModuleProps> = ({
           </div>
         </div>
 
-        <div className="inline-flex rounded-xl bg-slate-100 p-1 shrink-0">
+        <div className="inline-flex rounded-full bg-[#F2F4F7] p-1 shrink-0">
           <button
             type="button"
             onClick={() => handleChangeSubject('euskera')}
-            className={`rounded-lg px-4 py-2 text-xs font-extrabold transition ${
+            className={`rounded-full px-4 py-2 text-xs font-extrabold transition ${
               activeSubject === 'euskera'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-[#00D09C] text-[#0B1F1A] shadow-2xs'
+                : 'text-slate-600 hover:text-[#111A21]'
             }`}
           >
             {t.subjects.euskera}
@@ -343,10 +342,10 @@ export const RubricsModule: React.FC<RubricsModuleProps> = ({
           <button
             type="button"
             onClick={() => handleChangeSubject('castellano')}
-            className={`rounded-lg px-4 py-2 text-xs font-extrabold transition ${
+            className={`rounded-full px-4 py-2 text-xs font-extrabold transition ${
               activeSubject === 'castellano'
-                ? 'bg-indigo-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-[#111A21] text-white shadow-2xs'
+                : 'text-slate-600 hover:text-[#111A21]'
             }`}
           >
             {t.subjects.castellano}
@@ -365,9 +364,9 @@ export const RubricsModule: React.FC<RubricsModuleProps> = ({
       />
 
       {/* Rubric Toolbar & Editor Card */}
-      <div className="rounded-2xl border border-slate-200/90 bg-white shadow-2xs overflow-hidden">
+      <div className="rounded-3xl bg-white shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05] overflow-hidden">
         {/* Top Controls Bar */}
-        <div className="border-b border-slate-100 bg-slate-50/70 p-4 sm:px-6 space-y-4">
+        <div className="border-b border-slate-100 bg-[#F4F6F8]/70 p-4 sm:px-6 space-y-4">
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             {/* Saved Rubric Switcher + Language */}
             <div className="flex flex-wrap items-center gap-3">
@@ -378,7 +377,7 @@ export const RubricsModule: React.FC<RubricsModuleProps> = ({
                 <select
                   value={selectedRubricId}
                   onChange={(e) => setSelectedRubricId(e.target.value)}
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 focus:border-teal-500 focus:outline-none"
+                  className="rounded-full border border-[#111A21]/10 bg-white px-3.5 py-1.5 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:outline-none"
                 >
                   <option value="base">{t.rubrics.baseRubricOption}</option>
                   {matchingSavedRubrics.map((r) => (
@@ -391,7 +390,7 @@ export const RubricsModule: React.FC<RubricsModuleProps> = ({
               </div>
 
               {/* Rubric Content Language Toggle (EU / ES) */}
-              <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1">
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-[#111A21]/10 bg-white px-2.5 py-1">
                 <Languages className="h-3.5 w-3.5 text-slate-400" />
                 <span className="text-[11px] font-semibold text-slate-500">
                   {t.rubrics.rubricLangLabel}:
@@ -399,10 +398,10 @@ export const RubricsModule: React.FC<RubricsModuleProps> = ({
                 <button
                   type="button"
                   onClick={() => handleChangeRubricLang('eu')}
-                  className={`rounded-md px-2 py-0.5 text-[11px] font-bold transition ${
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold transition ${
                     rubricLang === 'eu'
-                      ? 'bg-teal-600 text-white'
-                      : 'text-slate-600 hover:bg-slate-100'
+                      ? 'bg-[#111A21] text-[#00D09C]'
+                      : 'text-slate-600 hover:bg-[#F2F4F7]'
                   }`}
                 >
                   EU
@@ -410,10 +409,10 @@ export const RubricsModule: React.FC<RubricsModuleProps> = ({
                 <button
                   type="button"
                   onClick={() => handleChangeRubricLang('es')}
-                  className={`rounded-md px-2 py-0.5 text-[11px] font-bold transition ${
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold transition ${
                     rubricLang === 'es'
-                      ? 'bg-teal-600 text-white'
-                      : 'text-slate-600 hover:bg-slate-100'
+                      ? 'bg-[#111A21] text-[#00D09C]'
+                      : 'text-slate-600 hover:bg-[#F2F4F7]'
                   }`}
                 >
                   ES
@@ -426,7 +425,7 @@ export const RubricsModule: React.FC<RubricsModuleProps> = ({
               <button
                 type="button"
                 onClick={handleResetBase}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 transition"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#111A21]/10 bg-white px-3.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-[#F2F4F7] transition"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 {t.rubrics.resetBaseBtn}
@@ -437,7 +436,7 @@ export const RubricsModule: React.FC<RubricsModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => handleSave(true)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#111A21]/10 bg-white px-3.5 py-1.5 text-xs font-bold text-[#111A21] hover:bg-[#F2F4F7] transition"
                   >
                     <CopyPlus className="h-3.5 w-3.5" />
                     {t.rubrics.saveAsNewBtn}
@@ -445,7 +444,7 @@ export const RubricsModule: React.FC<RubricsModuleProps> = ({
                   <button
                     type="button"
                     onClick={handleDeleteCurrent}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#E55353]/30 bg-[#E55353]/10 px-3.5 py-1.5 text-xs font-bold text-[#C93B3B] hover:bg-[#E55353]/20 transition"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     {t.rubrics.deleteRubricBtn}
@@ -456,10 +455,10 @@ export const RubricsModule: React.FC<RubricsModuleProps> = ({
               <button
                 type="button"
                 onClick={() => handleSave(false)}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-bold shadow-xs transition ${
+                className={`inline-flex items-center gap-1.5 rounded-full px-4.5 py-1.5 text-xs font-extrabold shadow-xs transition ${
                   isDirty
-                    ? 'bg-teal-600 text-white hover:bg-teal-700'
-                    : 'bg-slate-900 text-white hover:bg-slate-800'
+                    ? 'bg-[#00D09C] text-[#0B1F1A] hover:bg-[#00B588]'
+                    : 'bg-[#111A21] text-white hover:bg-[#18222B]'
                 }`}
               >
                 <Save className="h-3.5 w-3.5" />
@@ -476,22 +475,22 @@ export const RubricsModule: React.FC<RubricsModuleProps> = ({
                 value={draft.title}
                 onChange={(e) => updateDraft((prev) => ({ ...prev, title: e.target.value }))}
                 placeholder={t.rubrics.rubricTitlePlaceholder}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-bold text-slate-900 focus:border-teal-500 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+                className="w-full rounded-2xl border border-[#111A21]/10 bg-white px-4 py-2.5 text-sm font-extrabold text-[#111A21] focus:border-[#00D09C] focus:outline-none"
               />
               <div className="flex flex-wrap items-center gap-2">
                 {draft.generatedByAI && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 border border-indigo-200 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-700">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#111A21] px-2.5 py-0.5 text-[11px] font-bold text-[#00D09C]">
                     <Zap className="h-3 w-3" />
                     {t.rubrics.aiGeneratedBadge}
                   </span>
                 )}
                 {draft.topic && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-700">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#F2F4F7] px-2.5 py-0.5 text-[11px] font-medium text-slate-700">
                     <strong>{t.rubrics.topicBadge}</strong> {draft.topic}
                   </span>
                 )}
                 {isDirty && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
                     {t.rubrics.unsavedBadge}
                   </span>
                 )}
@@ -501,14 +500,14 @@ export const RubricsModule: React.FC<RubricsModuleProps> = ({
             {/* Live Weight / 10 Points Indicator */}
             <div className="flex items-center gap-2.5 shrink-0">
               <div
-                className={`flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold ${
+                className={`flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-extrabold tabular-nums ${
                   isWeightValid
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                    ? 'border-[#00D09C]/35 bg-[#00D09C]/15 text-[#008663]'
                     : 'border-amber-300 bg-amber-50 text-amber-900'
                 }`}
               >
                 {isWeightValid ? (
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                  <CheckCircle2 className="h-4 w-4 text-[#00A87E]" />
                 ) : (
                   <AlertTriangle className="h-4 w-4 text-amber-600" />
                 )}
@@ -521,7 +520,7 @@ export const RubricsModule: React.FC<RubricsModuleProps> = ({
                 <button
                   type="button"
                   onClick={handleAutoBalanceWeights}
-                  className="inline-flex items-center gap-1 rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-50 transition"
+                  className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-white px-3.5 py-2 text-xs font-bold text-amber-800 hover:bg-amber-50 transition"
                 >
                   <Scale className="h-3.5 w-3.5" />
                   {t.rubrics.autoBalanceBtn}

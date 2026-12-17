@@ -45,6 +45,7 @@ import { getTagDisplay, type Translations } from '../i18n/translations';
 import { TEXT_TYPOLOGIES, getBaseRubric } from '../data/defaultRubrics';
 import { getScoreBadgeClasses, RUBRIC_LEVEL_BADGE_CLASSES } from '../utils/scoreStyles';
 import { getSubjectLabel, resolveEvaluationSubject } from '../utils/subjects';
+import { computeStudentTrend } from '../utils/analytics';
 import { getAllowedSubjectsForClass } from '../config/teacherPermissions';
 import { EvaluationEditorPanel } from './EvaluationEditorPanel';
 import { EmailReportButtons } from './EmailReportButtons';
@@ -274,6 +275,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
   const subjectAvg = computeAvg(subjectEvals);
   const readingAvg = computeAvg(readingEvals);
   const writingAvg = computeAvg(writingEvals);
+  const subjectTrend = useMemo(() => computeStudentTrend(subjectEvals), [subjectEvals]);
 
   const visibleEvals =
     activeBlock === 'reading'
@@ -382,28 +384,28 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
       return (
         <div
           key={ev.id}
-          className="rounded-2xl border-2 border-teal-500 bg-white shadow-md overflow-hidden"
+          className="rounded-3xl border-2 border-[#00D09C] bg-white shadow-md overflow-hidden"
         >
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-teal-50/70 px-5 py-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-[#F2F4F7] px-5 py-3.5">
             <div className="flex flex-wrap items-center gap-3 flex-1 min-w-0">
               <input
                 type="text"
                 value={editingTitle}
                 onChange={(e) => setEditingTitle(e.target.value)}
-                className="flex-1 min-w-[200px] rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm font-bold text-slate-900 focus:border-teal-500 focus:outline-none"
+                className="flex-1 min-w-[200px] rounded-2xl border border-[#111A21]/10 bg-white px-3.5 py-2 text-sm font-bold text-[#111A21] focus:border-[#00D09C] focus:outline-none"
               />
               <input
                 type="date"
                 value={editingDate}
                 onChange={(e) => setEditingDate(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 focus:border-teal-500 focus:outline-none"
+                className="rounded-2xl border border-[#111A21]/10 bg-white px-3.5 py-2 text-xs font-semibold text-[#111A21] focus:border-[#00D09C] focus:outline-none"
               />
             </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={handleCancelEditEval}
-                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                className="inline-flex items-center gap-1 rounded-full border border-[#111A21]/10 bg-white px-4 py-2 text-xs font-bold text-[#111A21] hover:bg-slate-50"
               >
                 <X className="h-3.5 w-3.5" />
                 {t.dossier.cancelEdit}
@@ -411,7 +413,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
               <button
                 type="button"
                 onClick={() => handleCommitEditEval(ev)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-teal-700"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#00D09C] px-4.5 py-2 text-xs font-extrabold text-[#0B1F1A] shadow-xs hover:bg-[#00B588]"
               >
                 <Save className="h-3.5 w-3.5" />
                 {t.dossier.saveEvaluationChanges}
@@ -419,7 +421,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
             </div>
           </div>
 
-          <div className="p-4 sm:p-5 bg-slate-50/60">
+          <div className="p-4 sm:p-5 bg-[#F4F6F8]">
             <EvaluationEditorPanel
               draft={editingDraft}
               rubric={activeRubric}
@@ -456,7 +458,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
         {ev.criteriaResults && ev.criteriaResults.length > 0 && (
           <section className="space-y-3">
             <h4 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-500">
-              <ClipboardCheck className="h-4 w-4 text-teal-600" />
+              <ClipboardCheck className="h-4 w-4 text-[#00A87E]" />
               {t.dossier.rubricBreakdown}
             </h4>
             <div
@@ -468,17 +470,26 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
                 const lvlIdx = Math.min(4, Math.max(1, crit.level)) - 1;
                 const lvlName = t.rubrics.levels[lvlIdx]?.name || `Nivel ${crit.level}`;
                 const earned = ((crit.level / 4) * crit.weight).toFixed(2);
+                const pct = Math.min(100, Math.max(0, (crit.level / 4) * 100));
+                const barColor =
+                  crit.level >= 4
+                    ? 'bg-[#00D09C]'
+                    : crit.level === 3
+                      ? 'bg-[#111A21]'
+                      : crit.level === 2
+                        ? 'bg-amber-400'
+                        : 'bg-[#E55353]';
                 return (
                   <div
                     key={crit.criterionId}
-                    className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3.5 space-y-2"
+                    className="rounded-2xl bg-[#F2F4F7] p-3.5 space-y-2.5"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <span className="inline-block rounded bg-teal-50 border border-teal-200/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-teal-800 mr-1.5">
+                        <span className="inline-block rounded-lg bg-[#111A21] px-2 py-0.5 font-mono text-[10px] font-bold text-[#00D09C] mr-1.5">
                           {crit.code}
                         </span>
-                        <span className="text-xs font-bold text-slate-900">{crit.name}</span>
+                        <span className="text-xs font-extrabold text-[#111A21]">{crit.name}</span>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <span
@@ -486,10 +497,16 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
                         >
                           {crit.level}/4 · {lvlName}
                         </span>
-                        <span className="text-[11px] font-bold text-slate-500">
-                          {earned}/{crit.weight}pt
+                        <span className="text-[11px] font-extrabold text-[#111A21] tabular-nums">
+                          {earned}/{crit.weight}
                         </span>
                       </div>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/90">
+                      <div
+                        className={`h-full rounded-full transition-all duration-300 ${barColor}`}
+                        style={{ width: `${pct}%` }}
+                      />
                     </div>
                     {crit.justification && (
                       <p className="text-xs leading-relaxed text-slate-600">
@@ -508,17 +525,17 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
           <section className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-500">
-                <FileText className="h-4 w-4 text-slate-500" />
+                <FileText className="h-4 w-4 text-[#111A21]" />
                 {t.dossier.transcriptionTitle}
               </h4>
               {ev.sourceDocxFileName && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[10px] font-bold text-blue-800">
-                  <FileText className="h-3 w-3 text-blue-600" />
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#111A21] px-2.5 py-0.5 text-[10px] font-bold text-[#00D09C]">
+                  <FileText className="h-3 w-3" />
                   Word · {ev.sourceDocxFileName}
                 </span>
               )}
             </div>
-            <div className="rounded-xl border border-slate-200/90 bg-slate-50/70 p-4 text-sm leading-relaxed text-slate-800 whitespace-pre-wrap">
+            <div className="rounded-2xl bg-[#F2F4F7] p-4 text-sm leading-relaxed text-[#111A21] whitespace-pre-wrap">
               {ev.transcription || ev.extractedText}
             </div>
           </section>
@@ -528,24 +545,24 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
         {((ev.strengths && ev.strengths.length > 0) ||
           (ev.improvements && ev.improvements.length > 0)) && (
           <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-4 space-y-2">
-              <h4 className="flex items-center gap-2 text-xs font-extrabold text-emerald-900">
-                <ThumbsUp className="h-4 w-4 text-emerald-600" />
+            <div className="rounded-2xl border border-[#00D09C]/30 bg-[#00D09C]/[0.07] p-4 space-y-2">
+              <h4 className="flex items-center gap-2 text-xs font-extrabold text-[#0B5A46]">
+                <ThumbsUp className="h-4 w-4 text-[#00A87E]" />
                 {t.dossier.strengthsTitle}
               </h4>
-              <ul className="space-y-1.5 text-xs leading-relaxed text-slate-700 list-disc pl-4">
+              <ul className="space-y-1.5 text-xs leading-relaxed text-[#111A21]/85 list-disc pl-4">
                 {(ev.strengths || []).map((item, idx) => (
                   <li key={idx}>{item}</li>
                 ))}
               </ul>
             </div>
 
-            <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-4 space-y-2">
-              <h4 className="flex items-center gap-2 text-xs font-extrabold text-amber-900">
+            <div className="rounded-2xl border border-amber-200/80 bg-amber-50/60 p-4 space-y-2">
+              <h4 className="flex items-center gap-2 text-xs font-extrabold text-amber-950">
                 <TrendingUp className="h-4 w-4 text-amber-600" />
                 {t.dossier.improvementsTitle}
               </h4>
-              <ul className="space-y-1.5 text-xs leading-relaxed text-slate-700 list-disc pl-4">
+              <ul className="space-y-1.5 text-xs leading-relaxed text-[#111A21]/85 list-disc pl-4">
                 {(ev.improvements || []).map((item, idx) => (
                   <li key={idx}>{item}</li>
                 ))}
@@ -558,19 +575,19 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
         {ev.linguisticCorrections && ev.linguisticCorrections.length > 0 && (
           <section className="space-y-2.5">
             <h4 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-500">
-              <SpellCheck className="h-4 w-4 text-indigo-600" />
+              <SpellCheck className="h-4 w-4 text-[#111A21]" />
               {t.dossier.linguisticTitle} ({ev.linguisticCorrections.length})
             </h4>
-            <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 overflow-hidden bg-white">
+            <div className="space-y-1.5">
               {ev.linguisticCorrections.map((lc) => (
                 <div
                   key={lc.id}
-                  className="grid grid-cols-1 sm:grid-cols-12 gap-2 px-4 py-2.5 text-xs items-baseline"
+                  className="grid grid-cols-1 sm:grid-cols-12 gap-2 rounded-2xl bg-[#F2F4F7] px-4 py-2.5 text-xs items-baseline"
                 >
-                  <div className="sm:col-span-3 font-medium text-rose-700 line-through">
+                  <div className="sm:col-span-3 font-semibold text-[#C93B3B] line-through">
                     {lc.original}
                   </div>
-                  <div className="sm:col-span-3 font-bold text-emerald-700">→ {lc.correction}</div>
+                  <div className="sm:col-span-3 font-extrabold text-[#008663]">→ {lc.correction}</div>
                   <div className="sm:col-span-6 text-slate-600">{lc.explanation}</div>
                 </div>
               ))}
@@ -581,17 +598,17 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
         {/* 5. Pending Subject Assessment (LH4 / LH5) */}
         {ev.pendingSubjectAssessment && (
           <section
-            className={`rounded-xl border p-4 space-y-2 ${
+            className={`rounded-2xl border p-4 space-y-2 ${
               ev.pendingSubjectAssessment.sufficient
-                ? 'border-emerald-300 bg-emerald-50/60'
-                : 'border-amber-300 bg-amber-50/70'
+                ? 'border-[#00D09C]/35 bg-[#00D09C]/[0.08]'
+                : 'border-amber-300 bg-amber-50/75'
             }`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="flex items-center gap-2 text-xs font-extrabold text-slate-900">
+              <h4 className="flex items-center gap-2 text-xs font-extrabold text-[#111A21]">
                 <AlertTriangle
                   className={`h-4 w-4 shrink-0 ${
-                    ev.pendingSubjectAssessment.sufficient ? 'text-emerald-600' : 'text-amber-600'
+                    ev.pendingSubjectAssessment.sufficient ? 'text-[#00A87E]' : 'text-amber-600'
                   }`}
                 />
                 <span>
@@ -602,10 +619,10 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
                 </span>
               </h4>
               <span
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
+                className={`inline-flex items-center gap-1 rounded-full px-3 py-0.5 text-[11px] font-extrabold ${
                   ev.pendingSubjectAssessment.sufficient
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-rose-600 text-white'
+                    ? 'bg-[#00D09C] text-[#0B1F1A]'
+                    : 'bg-[#E55353] text-white'
                 }`}
               >
                 {ev.pendingSubjectAssessment.sufficient ? (
@@ -619,7 +636,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
               </span>
             </div>
             {ev.pendingSubjectAssessment.justification && (
-              <p className="text-xs leading-relaxed text-slate-800">
+              <p className="text-xs leading-relaxed text-[#111A21]/85">
                 {ev.pendingSubjectAssessment.justification}
               </p>
             )}
@@ -628,12 +645,12 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
 
         {/* 6. Personalized Student Feedback */}
         {ev.feedbackSummary && (
-          <section className="rounded-xl border border-teal-200/80 bg-teal-50/50 p-4 space-y-1.5">
-            <h4 className="flex items-center gap-2 text-xs font-extrabold text-teal-900">
-              <MessageSquareHeart className="h-4 w-4 text-teal-600" />
+          <section className="rounded-2xl bg-[#111A21] p-4 sm:p-5 text-white space-y-1.5">
+            <h4 className="flex items-center gap-2 text-xs font-extrabold text-[#00D09C]">
+              <MessageSquareHeart className="h-4 w-4" />
               {t.dossier.feedbackTitle}
             </h4>
-            <p className="text-sm leading-relaxed text-slate-800">{ev.feedbackSummary}</p>
+            <p className="text-sm leading-relaxed text-slate-100">{ev.feedbackSummary}</p>
           </section>
         )}
       </div>
@@ -647,10 +664,10 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
     return (
       <article
         key={ev.id}
-        className={`rounded-2xl border bg-white shadow-2xs overflow-hidden transition-all duration-200 ${
+        className={`rounded-3xl border bg-white overflow-hidden transition-all duration-200 ${
           isExpanded
-            ? 'border-emerald-300/90 shadow-sm'
-            : 'border-slate-200/90 hover:border-emerald-300/80 hover:shadow-xs'
+            ? 'border-[#00D09C]/45 shadow-[0_4px_20px_rgba(17,26,33,0.07)]'
+            : 'border-[#111A21]/[0.05] shadow-[0_2px_12px_rgba(17,26,33,0.04)] hover:border-[#00D09C]/35'
         }`}
       >
         {/* Compact Clickable Summary Header (Collapsed by default; click anywhere to expand/collapse) */}
@@ -673,10 +690,10 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
               togglePruebaExpanded(ev.id);
             }
           }}
-          className={`print-avoid-break flex flex-col gap-3 px-4 py-3.5 sm:px-5 sm:flex-row sm:items-center sm:justify-between cursor-pointer select-none transition-colors ${
+          className={`print-avoid-break flex flex-col gap-3 px-4 py-4 sm:px-5 sm:flex-row sm:items-center sm:justify-between cursor-pointer select-none transition-colors ${
             isExpanded
-              ? 'border-b border-slate-100 bg-gradient-to-r from-emerald-50/40 via-white to-white'
-              : 'bg-white hover:bg-slate-50/70'
+              ? 'border-b border-slate-100 bg-[#F4F6F8]/60'
+              : 'bg-white hover:bg-[#F2F4F7]/60'
           }`}
         >
           <div className="min-w-0 flex-1 space-y-1">
@@ -689,13 +706,13 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
                   type="text"
                   value={quickEditTitle}
                   onChange={(e) => setQuickEditTitle(e.target.value)}
-                  className="flex-1 min-w-[200px] rounded-xl border border-emerald-400 bg-white px-3 py-1.5 text-sm font-bold text-slate-900 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  className="flex-1 min-w-[200px] rounded-full border border-[#00D09C] bg-white px-3.5 py-1.5 text-sm font-bold text-[#111A21] focus:outline-none"
                 />
                 <input
                   type="date"
                   value={quickEditDate}
                   onChange={(e) => setQuickEditDate(e.target.value)}
-                  className="rounded-xl border border-emerald-400 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 focus:border-emerald-600 focus:outline-none"
+                  className="rounded-full border border-[#00D09C] bg-white px-3 py-1.5 text-xs font-semibold text-[#111A21] focus:outline-none"
                 />
                 <button
                   type="button"
@@ -708,7 +725,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
                     });
                     setQuickEditId(null);
                   }}
-                  className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  className="inline-flex items-center gap-1 rounded-full bg-[#00D09C] px-3.5 py-1.5 text-xs font-extrabold text-[#0B1F1A] hover:bg-[#00B588] disabled:opacity-50"
                 >
                   <Save className="h-3.5 w-3.5" />
                   {t.dossier.saveMetaBtn}
@@ -716,59 +733,60 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setQuickEditId(null)}
-                  className="rounded-xl border border-slate-200 bg-white p-1.5 text-slate-500 hover:bg-slate-50"
+                  className="rounded-full border border-[#111A21]/10 bg-white p-1.5 text-slate-500 hover:bg-slate-50"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
               </div>
             ) : (
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-                <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-700 shrink-0">
-                  <Calendar className="h-3 w-3 text-emerald-600" />
-                  {formatDisplayDate(ev.date)}
-                </span>
-                <span className="text-slate-300 hidden sm:inline">—</span>
-                <h3 className="text-sm sm:text-base font-extrabold text-slate-900 leading-snug truncate max-w-full sm:max-w-md">
-                  {ev.title}
-                </h3>
                 <span
-                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold shrink-0 ${
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
                     ev.type === 'reading'
-                      ? 'bg-indigo-50 text-indigo-800 border-indigo-200/80'
-                      : 'bg-emerald-50 text-emerald-800 border-emerald-200/80'
+                      ? 'bg-[#111A21] text-white'
+                      : 'bg-[#00D09C] text-[#0B1F1A]'
                   }`}
                 >
                   {ev.type === 'reading' ? (
-                    <BookOpen className="h-3 w-3" />
+                    <BookOpen className="h-3.5 w-3.5" />
                   ) : (
-                    <PenTool className="h-3 w-3" />
+                    <PenTool className="h-3.5 w-3.5" />
                   )}
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#F2F4F7] px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#111A21] tabular-nums shrink-0">
+                  <Calendar className="h-3 w-3 text-[#00A87E]" />
+                  {formatDisplayDate(ev.date)}
+                </span>
+                <h3 className="text-sm sm:text-base font-extrabold text-[#111A21] leading-snug truncate max-w-full sm:max-w-md">
+                  {ev.title}
+                </h3>
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#F2F4F7] px-2.5 py-0.5 text-[11px] font-bold text-slate-600 shrink-0">
                   {modalityPillText}
                 </span>
                 {ev.emailSentAt && (
                   <span
-                    className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 shrink-0"
+                    className="inline-flex items-center gap-1 rounded-full border border-[#00D09C]/30 bg-[#00D09C]/15 px-2.5 py-0.5 text-[10px] font-bold text-[#008663] shrink-0"
                     title={ev.emailSentAt}
                   >
-                    <MailCheck className="h-3 w-3 text-emerald-600" />
+                    <MailCheck className="h-3 w-3 text-[#00A87E]" />
                     {t.dossier.emailSentBadge}
                   </span>
                 )}
               </div>
             )}
             {isExpanded && ev.rubricTitle && (
-              <p className="text-[11px] text-slate-500">{ev.rubricTitle}</p>
+              <p className="text-[11px] text-slate-500 pl-10">{ev.rubricTitle}</p>
             )}
           </div>
 
           {/* Right side: Semantic Score Badge + Subtle Expand/Collapse Indicator */}
           <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
             <div
-              className={`flex items-baseline gap-1 rounded-xl border px-3 py-1 ${getScoreBadgeClasses(
+              className={`flex items-baseline gap-1 rounded-full border px-3.5 py-1 ${getScoreBadgeClasses(
                 ev.overallScore
               )}`}
             >
-              <span className="text-base sm:text-lg font-extrabold">
+              <span className="text-base sm:text-lg font-extrabold tabular-nums">
                 {ev.overallScore.toFixed(1)}
               </span>
               <span className="text-[11px] font-bold opacity-75">/ 10</span>
@@ -776,15 +794,15 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
 
             {!forceExpandedForPrint && (
               <span
-                className={`no-print inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                className={`no-print inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold transition ${
                   isExpanded
-                    ? 'border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200/70'
-                    : 'border-emerald-200 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100/70'
+                    ? 'bg-[#111A21] text-white'
+                    : 'bg-[#F2F4F7] text-[#111A21] hover:bg-[#00D09C]/15 hover:text-[#008663]'
                 }`}
               >
                 <span>{isExpanded ? t.dossier.collapseReportBtn : t.dossier.viewReportBtn}</span>
                 {isExpanded ? (
-                  <ChevronUp className="h-3.5 w-3.5" />
+                  <ChevronUp className="h-3.5 w-3.5 text-[#00D09C]" />
                 ) : (
                   <ChevronDown className="h-3.5 w-3.5" />
                 )}
@@ -797,7 +815,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
         {isExpanded && (
           <div className="panel-slide-down">
             {/* Action Toolbar inside Expanded Report (Email Report, Edit Title/Date, Full Edit, Delete) */}
-            <div className="no-print space-y-2.5 border-b border-slate-100 bg-slate-50/60 px-4 sm:px-5 py-3">
+            <div className="no-print space-y-2.5 border-b border-slate-100 bg-[#F4F6F8]/70 px-4 sm:px-5 py-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <button
@@ -807,17 +825,17 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
                       setQuickEditTitle(ev.title);
                       setQuickEditDate(ev.date);
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 transition"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#111A21]/10 bg-white px-3 py-1.5 text-[11px] font-bold text-[#111A21] hover:bg-[#F2F4F7] transition"
                   >
-                    <Calendar className="h-3.5 w-3.5 text-emerald-600" />
+                    <Calendar className="h-3.5 w-3.5 text-[#00A87E]" />
                     {t.dossier.quickEditMetaBtn}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleStartEditEval(ev)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-800 transition"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#111A21] px-3.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#18222B] transition"
                   >
-                    <Pencil className="h-3.5 w-3.5" />
+                    <Pencil className="h-3.5 w-3.5 text-[#00D09C]" />
                     {t.dossier.editEvaluation}
                   </button>
                 </div>
@@ -825,7 +843,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handleConfirmDeleteEval(ev)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-100 transition"
+                  className="inline-flex items-center gap-1 rounded-full border border-[#E55353]/30 bg-[#E55353]/10 px-3 py-1.5 text-[11px] font-bold text-[#C93B3B] hover:bg-[#E55353]/20 transition"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   {t.dossier.deleteEvaluation}
@@ -990,9 +1008,9 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 shadow-2xs hover:bg-slate-50 hover:text-slate-900 transition"
+          className="inline-flex items-center gap-2 rounded-full bg-[#111A21] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#18222B] transition"
         >
-          <ArrowLeft className="h-4 w-4 text-teal-600" />
+          <ArrowLeft className="h-4 w-4 text-[#00D09C]" />
           {t.dossier.backToList.replace(/^←\s*/, '')}
         </button>
 
@@ -1000,7 +1018,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
           <button
             type="button"
             onClick={() => onEditStudent(student)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#111A21]/10 bg-white px-4 py-2 text-xs font-bold text-[#111A21] hover:bg-[#F2F4F7] transition"
           >
             <Pencil className="h-3.5 w-3.5 text-slate-500" />
             {t.dossier.editStudent}
@@ -1009,7 +1027,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
           <button
             type="button"
             onClick={() => onGoToEvaluate(student.id)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-teal-700 transition"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#00D09C] px-4.5 py-2 text-xs font-extrabold text-[#0B1F1A] shadow-sm shadow-[#00D09C]/25 hover:bg-[#00B588] transition"
           >
             <Sparkles className="h-3.5 w-3.5" />
             {t.dossier.goToEvaluate}
@@ -1018,22 +1036,22 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-slate-800 transition"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#111A21] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#18222B] transition"
           >
-            <Printer className="h-3.5 w-3.5" />
+            <Printer className="h-3.5 w-3.5 text-[#00D09C]" />
             {t.dossier.printPdf}
           </button>
         </div>
       </div>
 
       {/* Dedicated Formal A4 Print Header (only visible when printing full dossier, scoped to active subject) */}
-      <div className="hidden print:block dossier-non-boletin border-b-2 border-indigo-600 pb-4 mb-2">
+      <div className="hidden print:block dossier-non-boletin border-b-2 border-[#111A21] pb-4 mb-2">
         <div className="flex items-end justify-between gap-4">
           <div className="space-y-1">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-700">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#008663]">
               {t.curriculumBadge} · {activeSubjectLabel}
             </p>
-            <h1 className="text-xl font-extrabold text-slate-900">
+            <h1 className="text-xl font-extrabold text-[#111A21]">
               {t.dossier.printFormalTitle} ({activeSubjectLabel})
             </h1>
             <p className="text-xs text-slate-700">
@@ -1050,15 +1068,15 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
             </p>
           </div>
           <div className="flex items-center gap-2.5 text-center shrink-0">
-            <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-1.5">
-              <p className="text-[9px] font-bold uppercase text-indigo-700">{t.dossier.readingAvg}</p>
-              <p className="text-sm font-extrabold text-indigo-950">
+            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5">
+              <p className="text-[9px] font-bold uppercase text-slate-600">{t.dossier.readingAvg}</p>
+              <p className="text-sm font-extrabold text-[#111A21] tabular-nums">
                 {readingAvg !== null ? `${readingAvg.toFixed(1)}/10` : '—'}
               </p>
             </div>
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-1.5">
-              <p className="text-[9px] font-bold uppercase text-emerald-700">{t.dossier.writingAvg}</p>
-              <p className="text-sm font-extrabold text-emerald-950">
+            <div className="rounded-xl border border-[#00D09C]/35 bg-[#00D09C]/10 px-3 py-1.5">
+              <p className="text-[9px] font-bold uppercase text-[#008663]">{t.dossier.writingAvg}</p>
+              <p className="text-sm font-extrabold text-[#0B5A46] tabular-nums">
                 {writingAvg !== null ? `${writingAvg.toFixed(1)}/10` : '—'}
               </p>
             </div>
@@ -1066,45 +1084,62 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
         </div>
       </div>
 
-      {/* Full-Width Student Header Card with STRICTLY SEPARATED Subject Averages (Emerald Dossier Accent) */}
-      <div className="no-print dossier-non-boletin rounded-2xl border border-slate-200/90 border-t-2 border-t-emerald-500 bg-white p-6 shadow-2xs space-y-5">
+      {/* Dark Charcoal Full-Width Student Hero Card (Global Stats + Subject Averages + Trend) */}
+      <div className="no-print dossier-non-boletin rounded-3xl bg-[#111A21] p-6 text-white shadow-lg shadow-[#111A21]/10 space-y-5">
         <div className="flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
           <div className="flex items-start gap-4 min-w-0">
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-600 to-emerald-600 text-xl font-extrabold text-white shadow-sm">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-[#00D09C] text-xl font-extrabold text-[#0B1F1A] shadow-sm">
               {getInitials(student.fullName)}
             </div>
             <div className="min-w-0 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <code className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs font-bold text-slate-700">
+                <code className="rounded-full bg-[#18222B] border border-white/10 px-2.5 py-0.5 font-mono text-xs font-bold text-[#00D09C]">
                   {student.code}
                 </code>
                 {group && (
-                  <span className="rounded-full bg-indigo-50 border border-indigo-200/70 px-3 py-0.5 text-xs font-bold text-indigo-800">
+                  <span className="rounded-full bg-[#18222B] border border-white/10 px-3 py-0.5 text-xs font-bold text-white">
                     {group.name} · {group.academicYear}
+                  </span>
+                )}
+                {subjectTrend.direction !== 'none' && subjectTrend.delta !== null && (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                      subjectTrend.direction === 'up'
+                        ? 'bg-[#00D09C]/20 text-[#00D09C]'
+                        : subjectTrend.direction === 'down'
+                          ? 'bg-[#E55353]/25 text-[#FF8C8C]'
+                          : 'bg-white/10 text-slate-300'
+                    }`}
+                  >
+                    {subjectTrend.direction === 'up'
+                      ? `↗ ${t.reports.trendUp} (+${subjectTrend.delta.toFixed(1)})`
+                      : subjectTrend.direction === 'down'
+                        ? `↘ ${t.reports.trendDown} (${subjectTrend.delta.toFixed(1)})`
+                        : `→ ${t.reports.trendStable} (${subjectTrend.delta.toFixed(1)})`}
                   </span>
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-2xl font-extrabold tracking-tight text-slate-900 break-words">
+                <h2 className="text-2xl font-extrabold tracking-tight text-white break-words">
                   {student.fullName}
                 </h2>
                 {student.pendingSubjects?.euskera && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
-                    <AlertTriangle className="h-3 w-3 text-amber-600 shrink-0" />
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-400/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-200">
+                    <AlertTriangle className="h-3 w-3 text-amber-300 shrink-0" />
                     {t.studentForm.pendingBadgeEu(student.pendingSubjects.euskera)}
                   </span>
                 )}
                 {student.pendingSubjects?.lengua && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
-                    <AlertTriangle className="h-3 w-3 text-amber-600 shrink-0" />
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-400/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-200">
+                    <AlertTriangle className="h-3 w-3 text-amber-300 shrink-0" />
                     {t.studentForm.pendingBadgeEs(student.pendingSubjects.lengua)}
                   </span>
                 )}
               </div>
 
               {student.email && (
-                <p className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
-                  <Mail className="h-3.5 w-3.5 text-indigo-500 shrink-0" />
+                <p className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-300">
+                  <Mail className="h-3.5 w-3.5 text-[#00D09C] shrink-0" />
                   <span className="truncate">{student.email}</span>
                 </p>
               )}
@@ -1118,7 +1153,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
                     return (
                       <span
                         key={tag}
-                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${disp.classes}`}
+                        className="rounded-full bg-[#18222B] border border-white/10 px-2.5 py-0.5 text-[11px] font-semibold text-slate-200"
                       >
                         {disp.label}
                       </span>
@@ -1140,34 +1175,42 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
               <button
                 type="button"
                 onClick={() => handleSelectSubject('euskera')}
-                className={`rounded-2xl border-2 p-3.5 text-left transition ${
+                className={`rounded-2xl border p-4 text-left transition ${
                   activeSubject === 'euskera'
-                    ? 'border-emerald-500 bg-emerald-50/70 shadow-xs'
-                    : 'border-slate-200 bg-slate-50/50 hover:border-emerald-300'
+                    ? 'border-[#00D09C] bg-[#18222B] shadow-sm'
+                    : 'border-white/10 bg-[#18222B]/60 hover:border-white/25'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <span className="text-xs font-extrabold text-emerald-900">
+                <div className="flex items-center justify-between gap-2 mb-2.5">
+                  <span className="text-xs font-extrabold text-[#00D09C]">
                     {t.subjects.euskera}
                   </span>
-                  <span className="rounded-full bg-white border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                  <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-extrabold text-white tabular-nums">
                     {euskeraEvals.length}
                   </span>
                 </div>
-                <div className="grid grid-cols-2 gap-2 text-center">
-                  <div className="rounded-xl bg-white/90 border border-emerald-200/60 px-2.5 py-1.5">
-                    <p className="text-[10px] font-bold text-slate-500 truncate">
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-xl bg-[#111A21] px-2.5 py-1.5">
+                    <p className="text-[9px] font-bold text-slate-400 truncate">
+                      {t.reports.colGlobal}
+                    </p>
+                    <p className="text-base font-extrabold text-[#00D09C] tabular-nums">
+                      {computeAvg(euskeraEvals)?.toFixed(1) ?? '—'}
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-[#111A21] px-2.5 py-1.5">
+                    <p className="text-[9px] font-bold text-slate-400 truncate">
                       {t.reports.readingSeries}
                     </p>
-                    <p className="text-base font-extrabold text-slate-900">
+                    <p className="text-base font-extrabold text-white tabular-nums">
                       {euReadingAvg !== null ? euReadingAvg.toFixed(1) : '—'}
                     </p>
                   </div>
-                  <div className="rounded-xl bg-white/90 border border-emerald-200/60 px-2.5 py-1.5">
-                    <p className="text-[10px] font-bold text-slate-500 truncate">
+                  <div className="rounded-xl bg-[#111A21] px-2.5 py-1.5">
+                    <p className="text-[9px] font-bold text-slate-400 truncate">
                       {t.reports.writingSeries}
                     </p>
-                    <p className="text-base font-extrabold text-slate-900">
+                    <p className="text-base font-extrabold text-white tabular-nums">
                       {euWritingAvg !== null ? euWritingAvg.toFixed(1) : '—'}
                     </p>
                   </div>
@@ -1180,34 +1223,42 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
               <button
                 type="button"
                 onClick={() => handleSelectSubject('castellano')}
-                className={`rounded-2xl border-2 p-3.5 text-left transition ${
+                className={`rounded-2xl border p-4 text-left transition ${
                   activeSubject === 'castellano'
-                    ? 'border-indigo-500 bg-indigo-50/70 shadow-xs'
-                    : 'border-slate-200 bg-slate-50/50 hover:border-indigo-300'
+                    ? 'border-[#00D09C] bg-[#18222B] shadow-sm'
+                    : 'border-white/10 bg-[#18222B]/60 hover:border-white/25'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <span className="text-xs font-extrabold text-indigo-900">
+                <div className="flex items-center justify-between gap-2 mb-2.5">
+                  <span className="text-xs font-extrabold text-white">
                     {t.subjects.castellano}
                   </span>
-                  <span className="rounded-full bg-white border border-indigo-200 px-2 py-0.5 text-[10px] font-bold text-indigo-800">
+                  <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-extrabold text-white tabular-nums">
                     {castellanoEvals.length}
                   </span>
                 </div>
-                <div className="grid grid-cols-2 gap-2 text-center">
-                  <div className="rounded-xl bg-white/90 border border-indigo-200/60 px-2.5 py-1.5">
-                    <p className="text-[10px] font-bold text-slate-500 truncate">
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-xl bg-[#111A21] px-2.5 py-1.5">
+                    <p className="text-[9px] font-bold text-slate-400 truncate">
+                      {t.reports.colGlobal}
+                    </p>
+                    <p className="text-base font-extrabold text-[#00D09C] tabular-nums">
+                      {computeAvg(castellanoEvals)?.toFixed(1) ?? '—'}
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-[#111A21] px-2.5 py-1.5">
+                    <p className="text-[9px] font-bold text-slate-400 truncate">
                       {t.reports.readingSeries}
                     </p>
-                    <p className="text-base font-extrabold text-slate-900">
+                    <p className="text-base font-extrabold text-white tabular-nums">
                       {esReadingAvg !== null ? esReadingAvg.toFixed(1) : '—'}
                     </p>
                   </div>
-                  <div className="rounded-xl bg-white/90 border border-indigo-200/60 px-2.5 py-1.5">
-                    <p className="text-[10px] font-bold text-slate-500 truncate">
+                  <div className="rounded-xl bg-[#111A21] px-2.5 py-1.5">
+                    <p className="text-[9px] font-bold text-slate-400 truncate">
                       {t.reports.writingSeries}
                     </p>
-                    <p className="text-base font-extrabold text-slate-900">
+                    <p className="text-base font-extrabold text-white tabular-nums">
                       {esWritingAvg !== null ? esWritingAvg.toFixed(1) : '—'}
                     </p>
                   </div>
@@ -1219,8 +1270,8 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
 
         {/* Pedagogical Notes Strip (if any) */}
         {student.notes && (
-          <div className="rounded-xl border border-slate-100 bg-slate-50/70 px-4 py-3 text-xs leading-relaxed text-slate-700">
-            <strong className="text-slate-900">{t.dossier.notes}: </strong>
+          <div className="rounded-2xl bg-[#18222B] border border-white/[0.06] px-4 py-3 text-xs leading-relaxed text-slate-200">
+            <strong className="text-[#00D09C]">{t.dossier.notes}: </strong>
             {student.notes}
           </div>
         )}
@@ -1232,18 +1283,18 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
           <button
             type="button"
             onClick={() => handleSelectSubject('euskera')}
-            className={`flex items-center justify-between rounded-2xl border-2 px-5 py-3.5 text-left transition ${
+            className={`flex items-center justify-between rounded-2xl border px-5 py-3.5 text-left transition ${
               activeSubject === 'euskera'
-                ? 'border-emerald-600 bg-emerald-600 text-white shadow-sm'
-                : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-300'
+                ? 'border-[#00D09C] bg-[#00D09C] text-[#0B1F1A] shadow-sm'
+                : 'border-[#111A21]/[0.06] bg-white text-[#111A21] hover:bg-[#F2F4F7]'
             }`}
           >
             <span className="text-sm font-extrabold">{t.subjects.euskera}</span>
             <span
-              className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
+              className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold tabular-nums ${
                 activeSubject === 'euskera'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                  ? 'bg-[#0B1F1A]/15 text-[#0B1F1A]'
+                  : 'bg-[#F2F4F7] text-[#111A21]'
               }`}
             >
               {euskeraEvals.length}
@@ -1253,18 +1304,18 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
           <button
             type="button"
             onClick={() => handleSelectSubject('castellano')}
-            className={`flex items-center justify-between rounded-2xl border-2 px-5 py-3.5 text-left transition ${
+            className={`flex items-center justify-between rounded-2xl border px-5 py-3.5 text-left transition ${
               activeSubject === 'castellano'
-                ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
-                : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300'
+                ? 'border-[#111A21] bg-[#111A21] text-white shadow-sm'
+                : 'border-[#111A21]/[0.06] bg-white text-[#111A21] hover:bg-[#F2F4F7]'
             }`}
           >
             <span className="text-sm font-extrabold">{t.subjects.castellano}</span>
             <span
-              className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
+              className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold tabular-nums ${
                 activeSubject === 'castellano'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-indigo-50 text-indigo-800 border border-indigo-200'
+                  ? 'bg-[#00D09C]/20 text-[#00D09C]'
+                  : 'bg-[#F2F4F7] text-[#111A21]'
               }`}
             >
               {castellanoEvals.length}
@@ -1304,25 +1355,31 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
         <button
           type="button"
           onClick={() => setActiveBlock('reading')}
-          className={`md:col-span-5 flex items-center justify-between rounded-2xl border-2 px-5 py-4 text-left transition ${
+          className={`md:col-span-5 flex items-center justify-between rounded-2xl border px-5 py-4 text-left transition ${
             activeBlock === 'reading'
-              ? 'border-indigo-600 bg-indigo-50/80 text-indigo-950 shadow-sm'
-              : 'border-slate-200 bg-white text-slate-700 hover:border-indigo-300'
+              ? 'border-[#111A21] bg-[#111A21] text-white shadow-sm'
+              : 'border-[#111A21]/[0.06] bg-white text-[#111A21] hover:bg-[#F2F4F7]'
           }`}
         >
           <div className="flex items-center gap-3 min-w-0">
             <span
               className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
                 activeBlock === 'reading'
-                  ? 'bg-indigo-600 text-white'
-                  : 'bg-indigo-50 text-indigo-600'
+                  ? 'bg-[#00D09C] text-[#0B1F1A]'
+                  : 'bg-[#F2F4F7] text-[#111A21]'
               }`}
             >
               <BookOpen className="h-5 w-5" />
             </span>
             <span className="text-sm font-extrabold truncate">{t.dossier.tabReading}</span>
           </div>
-          <span className="ml-2 rounded-full bg-white border border-indigo-200 px-2.5 py-0.5 text-xs font-extrabold text-indigo-800">
+          <span
+            className={`ml-2 rounded-full px-2.5 py-0.5 text-xs font-extrabold tabular-nums ${
+              activeBlock === 'reading'
+                ? 'bg-[#00D09C]/20 text-[#00D09C]'
+                : 'bg-[#F2F4F7] text-[#111A21]'
+            }`}
+          >
             {readingEvals.length}
           </span>
         </button>
@@ -1330,25 +1387,31 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
         <button
           type="button"
           onClick={() => setActiveBlock('writing')}
-          className={`md:col-span-5 flex items-center justify-between rounded-2xl border-2 px-5 py-4 text-left transition ${
+          className={`md:col-span-5 flex items-center justify-between rounded-2xl border px-5 py-4 text-left transition ${
             activeBlock === 'writing'
-              ? 'border-teal-600 bg-teal-50/80 text-teal-950 shadow-sm'
-              : 'border-slate-200 bg-white text-slate-700 hover:border-teal-300'
+              ? 'border-[#00D09C] bg-[#00D09C] text-[#0B1F1A] shadow-sm'
+              : 'border-[#111A21]/[0.06] bg-white text-[#111A21] hover:bg-[#F2F4F7]'
           }`}
         >
           <div className="flex items-center gap-3 min-w-0">
             <span
               className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
                 activeBlock === 'writing'
-                  ? 'bg-teal-600 text-white'
-                  : 'bg-teal-50 text-teal-600'
+                  ? 'bg-[#111A21] text-[#00D09C]'
+                  : 'bg-[#00D09C]/15 text-[#008663]'
               }`}
             >
               <PenTool className="h-5 w-5" />
             </span>
             <span className="text-sm font-extrabold truncate">{t.dossier.tabWriting}</span>
           </div>
-          <span className="ml-2 rounded-full bg-white border border-teal-200 px-2.5 py-0.5 text-xs font-extrabold text-teal-800">
+          <span
+            className={`ml-2 rounded-full px-2.5 py-0.5 text-xs font-extrabold tabular-nums ${
+              activeBlock === 'writing'
+                ? 'bg-[#0B1F1A]/15 text-[#0B1F1A]'
+                : 'bg-[#F2F4F7] text-[#111A21]'
+            }`}
+          >
             {writingEvals.length}
           </span>
         </button>
@@ -1356,16 +1419,16 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
         <button
           type="button"
           onClick={() => setActiveBlock('all')}
-          className={`md:col-span-2 flex items-center justify-center gap-2 rounded-2xl border-2 px-4 py-4 text-xs font-extrabold transition ${
+          className={`md:col-span-2 flex items-center justify-center gap-2 rounded-2xl border px-4 py-4 text-xs font-extrabold transition ${
             activeBlock === 'all'
-              ? 'border-slate-900 bg-slate-900 text-white shadow-sm'
-              : 'border-slate-200 bg-white text-slate-600 hover:border-slate-400'
+              ? 'border-[#111A21] bg-[#111A21] text-white shadow-sm'
+              : 'border-[#111A21]/[0.06] bg-white text-[#111A21] hover:bg-[#F2F4F7]'
           }`}
         >
           <span>{t.dossier.tabAll}</span>
           <span
-            className={`rounded-full px-2 py-0.5 text-[11px] ${
-              activeBlock === 'all' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
+            className={`rounded-full px-2 py-0.5 text-[11px] tabular-nums ${
+              activeBlock === 'all' ? 'bg-[#00D09C] text-[#0B1F1A]' : 'bg-[#F2F4F7] text-[#111A21]'
             }`}
           >
             {subjectEvals.length}
@@ -1377,7 +1440,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
       <div className="space-y-3 print:hidden">
         {visibleEvals.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <p className="text-xs font-bold text-slate-500">
+            <p className="text-xs font-bold text-slate-500 tabular-nums">
               {visibleEvals.length} {t.dossier.evaluationsTitle.toLowerCase()}
             </p>
             <div className="flex items-center gap-2">
@@ -1390,15 +1453,15 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
                   });
                   setExpandedPruebaIds(next);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 transition"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#111A21]/10 bg-white px-3.5 py-1.5 text-[11px] font-bold text-[#111A21] hover:bg-[#F2F4F7] transition"
               >
-                <ChevronDown className="h-3.5 w-3.5" />
+                <ChevronDown className="h-3.5 w-3.5 text-[#00A87E]" />
                 {t.dossier.expandAllEvalsBtn}
               </button>
               <button
                 type="button"
                 onClick={() => setExpandedPruebaIds({})}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-100 transition"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#111A21]/10 bg-white px-3.5 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-[#F2F4F7] transition"
               >
                 <ChevronUp className="h-3.5 w-3.5" />
                 {t.dossier.collapseAllEvalsBtn}
@@ -1408,11 +1471,11 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
         )}
 
         {subjectEvals.length === 0 ? (
-          <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-white px-6 py-14 text-center space-y-3">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
+          <div className="rounded-3xl bg-white px-6 py-14 text-center shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05] space-y-3">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#111A21] text-[#00D09C]">
               <Sparkles className="h-7 w-7" />
             </div>
-            <h3 className="text-base font-bold text-slate-900">
+            <h3 className="text-base font-extrabold text-[#111A21]">
               {t.dossier.noEvalsForSubject(activeSubjectLabel)}
             </h3>
             <p className="mx-auto max-w-md text-xs leading-relaxed text-slate-500">
@@ -1421,19 +1484,19 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
             <button
               type="button"
               onClick={() => onGoToEvaluate(student.id)}
-              className="mt-2 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-indigo-700 transition"
+              className="mt-2 inline-flex items-center gap-2 rounded-full bg-[#00D09C] px-5 py-2.5 text-xs font-extrabold text-[#0B1F1A] shadow-sm hover:bg-[#00B588] transition"
             >
               <Sparkles className="h-4 w-4" />
               {t.dossier.goToEvaluate}
             </button>
           </div>
         ) : visibleEvals.length === 0 ? (
-          <div className="rounded-2xl border border-slate-200 bg-white px-6 py-12 text-center space-y-2">
-            <p className="text-sm font-semibold text-slate-600">{t.dossier.emptyCategoryDesc}</p>
+          <div className="rounded-3xl bg-white px-6 py-12 text-center shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05] space-y-2">
+            <p className="text-sm font-bold text-[#111A21]">{t.dossier.emptyCategoryDesc}</p>
             <button
               type="button"
               onClick={() => onGoToEvaluate(student.id)}
-              className="mt-2 inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+              className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[#00D09C] px-4.5 py-2 text-xs font-extrabold text-[#0B1F1A] hover:bg-[#00B588]"
             >
               <Sparkles className="h-3.5 w-3.5" />
               {t.dossier.goToEvaluate}
@@ -1479,7 +1542,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
       {/* Full-Screen Zoom Lightbox Modal for Test & Student Sheet Photos */}
       {lightbox && lightbox.images[lightbox.index] && (
         <div
-          className="no-print fixed inset-0 z-[70] flex flex-col bg-slate-950/90 backdrop-blur-xs"
+          className="no-print fixed inset-0 z-[70] flex flex-col bg-[#111A21]/95 backdrop-blur-xs"
           onClick={() => setLightbox(null)}
         >
           {/* Lightbox Top Controls */}
@@ -1488,10 +1551,10 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="min-w-0">
-              <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-teal-200">
+              <span className="rounded-full bg-[#00D09C]/20 px-2.5 py-0.5 text-[11px] font-bold text-[#00D09C]">
                 {lightbox.images[lightbox.index].badge}
               </span>
-              <p className="mt-1 truncate text-xs text-slate-300">
+              <p className="mt-1 truncate text-xs text-slate-300 tabular-nums">
                 {lightbox.images[lightbox.index].caption} ({lightbox.index + 1} /{' '}
                 {lightbox.images.length})
               </p>
@@ -1505,12 +1568,12 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
                     prev ? { ...prev, zoom: Math.max(0.75, prev.zoom - 0.25) } : null
                   )
                 }
-                className="rounded-lg bg-white/10 p-2 hover:bg-white/20 transition"
+                className="rounded-full bg-white/10 p-2 hover:bg-white/20 transition"
                 aria-label="Zoom out"
               >
                 <ZoomOut className="h-4 w-4" />
               </button>
-              <span className="min-w-12 text-center font-mono text-xs font-bold">
+              <span className="min-w-12 text-center font-mono text-xs font-bold tabular-nums">
                 {Math.round(lightbox.zoom * 100)}%
               </span>
               <button
@@ -1520,7 +1583,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
                     prev ? { ...prev, zoom: Math.min(2.5, prev.zoom + 0.25) } : null
                   )
                 }
-                className="rounded-lg bg-white/10 p-2 hover:bg-white/20 transition"
+                className="rounded-full bg-white/10 p-2 hover:bg-white/20 transition"
                 aria-label="Zoom in"
               >
                 <ZoomIn className="h-4 w-4" />
@@ -1528,7 +1591,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
               <button
                 type="button"
                 onClick={() => setLightbox(null)}
-                className="ml-2 rounded-lg bg-white/15 p-2 hover:bg-rose-600 transition"
+                className="ml-2 rounded-full bg-white/15 p-2 hover:bg-[#E55353] transition"
                 aria-label={t.dossier.close}
               >
                 <X className="h-4 w-4" />

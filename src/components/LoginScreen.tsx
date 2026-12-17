@@ -23,11 +23,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   t,
 }) => {
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-gradient-to-br from-slate-50 via-indigo-50/40 to-emerald-50/40 px-4 py-8">
+    <div className="min-h-screen flex flex-col items-center justify-center bg-[#111A21] px-4 py-8 relative overflow-hidden">
+      {/* Subtle mint ambient glow */}
+      <div className="pointer-events-none absolute -top-32 left-1/2 -translate-x-1/2 h-80 w-80 rounded-full bg-[#00D09C]/15 blur-3xl" />
+
       {/* Top-right language toggle */}
       <div className="fixed top-4 right-4 z-10">
         <div
-          className="inline-flex items-center rounded-xl border border-slate-200 bg-white/90 backdrop-blur-xs p-1 shadow-2xs"
+          className="inline-flex items-center rounded-full border border-white/10 bg-[#18222B]/90 backdrop-blur-xs p-1 shadow-sm"
           role="group"
           aria-label={t.sidebar.language}
         >
@@ -35,10 +38,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           <button
             type="button"
             onClick={() => onChangeLanguage('eu')}
-            className={`rounded-lg px-2.5 py-1 text-xs font-bold transition-all ${
+            className={`rounded-full px-3 py-1 text-xs font-bold transition-all ${
               lang === 'eu'
-                ? 'bg-indigo-600 text-white shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-[#00D09C] text-[#0B1F1A] shadow-2xs'
+                : 'text-slate-300 hover:text-white'
             }`}
           >
             EU
@@ -46,10 +49,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           <button
             type="button"
             onClick={() => onChangeLanguage('es')}
-            className={`rounded-lg px-2.5 py-1 text-xs font-bold transition-all ${
+            className={`rounded-full px-3 py-1 text-xs font-bold transition-all ${
               lang === 'es'
-                ? 'bg-indigo-600 text-white shadow-2xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-[#00D09C] text-[#0B1F1A] shadow-2xs'
+                : 'text-slate-300 hover:text-white'
             }`}
           >
             ES
@@ -57,17 +60,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         </div>
       </div>
 
-      <div className="w-full max-w-md rounded-3xl border border-slate-200/90 bg-white p-7 sm:p-9 shadow-xl shadow-slate-900/5 space-y-6">
+      <div className="relative z-10 w-full max-w-md rounded-3xl bg-white p-7 sm:p-9 shadow-2xl shadow-black/30 space-y-6">
         {/* Brand mark */}
         <div className="flex flex-col items-center text-center space-y-3">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-600 to-emerald-600 text-white shadow-lg shadow-indigo-600/25">
+          <div className="flex h-15 w-15 items-center justify-center rounded-2xl bg-[#111A21] text-[#00D09C] shadow-lg shadow-[#111A21]/20">
             <BookOpenCheck className="h-7 w-7" />
           </div>
           <div>
-            <span className="inline-flex items-center rounded-full bg-indigo-50 border border-indigo-200/80 px-2.5 py-0.5 text-[11px] font-bold text-indigo-700">
+            <span className="inline-flex items-center rounded-full bg-[#00D09C]/15 border border-[#00D09C]/30 px-3 py-0.5 text-[11px] font-bold text-[#008663]">
               {t.curriculumBadge}
             </span>
-            <h1 className="mt-2.5 text-xl sm:text-2xl font-extrabold tracking-tight text-slate-900">
+            <h1 className="mt-3 text-xl sm:text-2xl font-extrabold tracking-tight text-[#111A21]">
               {t.appName} LH6
             </h1>
             <p className="mt-1.5 text-xs sm:text-sm leading-relaxed text-slate-500">
@@ -78,15 +81,19 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
         {/* Cloud sync feature pills */}
         <div className="grid grid-cols-2 gap-2.5">
-          <div className="flex items-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5">
-            <Cloud className="h-4 w-4 text-indigo-600 shrink-0" />
-            <span className="text-[11px] font-semibold text-slate-700 leading-tight">
+          <div className="flex items-center gap-2.5 rounded-2xl bg-[#F2F4F7] px-3.5 py-3">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-[#111A21] text-[#00D09C]">
+              <Cloud className="h-3.5 w-3.5" />
+            </div>
+            <span className="text-[11px] font-bold text-[#111A21] leading-tight">
               {t.auth.cloudSyncFeature}
             </span>
           </div>
-          <div className="flex items-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2.5">
-            <Smartphone className="h-4 w-4 text-emerald-600 shrink-0" />
-            <span className="text-[11px] font-semibold text-slate-700 leading-tight">
+          <div className="flex items-center gap-2.5 rounded-2xl bg-[#F2F4F7] px-3.5 py-3">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-[#00D09C]/20 text-[#008663]">
+              <Smartphone className="h-3.5 w-3.5" />
+            </div>
+            <span className="text-[11px] font-bold text-[#111A21] leading-tight">
               {t.auth.mobileCameraFeature}
             </span>
           </div>
@@ -94,16 +101,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
 
         {/* Error banner (unauthorized account or auth failure) */}
         {errorMessage && (
-          <div className="flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">
-            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" />
-            <span className="leading-relaxed font-medium break-words">{errorMessage}</span>
+          <div className="flex items-start gap-2.5 rounded-2xl border border-[#E55353]/25 bg-[#E55353]/10 px-4 py-3 text-xs text-[#C93B3B]">
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-[#E55353]" />
+            <span className="leading-relaxed font-semibold break-words">{errorMessage}</span>
           </div>
         )}
 
         {/* Primary Google Sign-In CTA */}
         {loading ? (
           <div className="flex items-center justify-center gap-2.5 py-4 text-xs font-semibold text-slate-500">
-            <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
+            <Loader2 className="h-4 w-4 animate-spin text-[#00A87E]" />
             <span>{t.auth.checkingSession}</span>
           </div>
         ) : (
@@ -111,10 +118,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             type="button"
             disabled={signingIn}
             onClick={onSignInWithGoogle}
-            className="w-full min-h-[48px] inline-flex items-center justify-center gap-3 rounded-2xl border border-slate-300 bg-white px-5 py-3 text-sm font-bold text-slate-800 shadow-sm hover:bg-slate-50 hover:border-indigo-400 active:scale-[0.99] transition disabled:opacity-60"
+            className="w-full min-h-[50px] inline-flex items-center justify-center gap-3 rounded-full bg-[#111A21] px-6 py-3 text-sm font-bold text-white shadow-md shadow-[#111A21]/15 hover:bg-[#18222B] active:scale-[0.99] transition disabled:opacity-60"
           >
             {signingIn ? (
-              <Loader2 className="h-5 w-5 animate-spin text-indigo-600 shrink-0" />
+              <Loader2 className="h-5 w-5 animate-spin text-[#00D09C] shrink-0" />
             ) : (
               <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                 <path
@@ -140,7 +147,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         )}
 
         <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-400 pt-1">
-          <ShieldCheck className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+          <ShieldCheck className="h-3.5 w-3.5 text-[#00A87E] shrink-0" />
           <span>{t.auth.privateAccessNote}</span>
         </div>
       </div>

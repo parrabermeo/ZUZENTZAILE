@@ -1163,7 +1163,7 @@ export function App() {
   }
 
   return (
-    <div className="min-h-screen flex bg-slate-50 text-slate-900">
+    <div className="min-h-screen flex bg-[#111A21] text-[#111A21] overflow-x-clip">
       <Sidebar
         activeTab={activeTab}
         onSelectTab={handleSelectNavTab}
@@ -1177,30 +1177,30 @@ export function App() {
         onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Unified Persistent Top Bar (Desktop & Mobile) with Instant EU/ES Switcher */}
-        <header className="no-print sticky top-0 z-30 flex items-center justify-between gap-2 sm:gap-3 border-b border-slate-200/80 bg-white/90 backdrop-blur-md px-3 py-2 sm:px-6 lg:px-10">
+      <div className="flex-1 flex flex-col min-w-0 bg-[#111A21]">
+        {/* Dark Charcoal Persistent Top Bar (Desktop & Mobile) */}
+        <header className="no-print sticky top-0 z-30 flex items-center justify-between gap-2 sm:gap-3 bg-[#111A21]/95 backdrop-blur-md px-3.5 py-3 sm:px-6 lg:px-10 text-white">
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="md:hidden flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100 active:bg-slate-200/70"
+              className="md:hidden flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#18222B] text-white hover:bg-[#22303C] active:scale-95 transition"
               aria-label="Open menu"
             >
-              <Menu className="h-5 w-5" />
+              <Menu className="h-4.5 w-4.5" />
             </button>
-            <div className="flex md:hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-600 to-emerald-600 text-white">
-              <BookOpenCheck className="h-4 w-4" />
+            <div className="flex md:hidden h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#00D09C] text-[#0B1F1A]">
+              <BookOpenCheck className="h-4 w-4 stroke-[2.2]" />
             </div>
             <div className="flex items-center gap-2.5 min-w-0">
               <span
-                className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                className={`h-2 w-2 shrink-0 rounded-full ${
                   activeDossierStudent
                     ? SECTION_THEMES.students.dot
                     : SECTION_THEMES[activeTab].dot
                 }`}
               />
-              <span className="truncate text-sm font-extrabold tracking-tight text-slate-900">
+              <span className="truncate text-sm sm:text-base font-extrabold tracking-tight text-white">
                 {activeDossierStudent
                   ? activeDossierStudent.fullName
                   : t.nav[activeTab]}
@@ -1214,7 +1214,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setSettingsOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/80 px-2.5 py-1 text-[11px] font-bold text-indigo-700 transition"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#00D09C]/30 bg-[#18222B] px-3 py-1.5 text-[11px] font-bold text-[#00D09C] transition"
                 title={pcAutoSave.fileName || undefined}
               >
                 <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
@@ -1224,10 +1224,10 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setSettingsOpen(true)}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-all ${
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-bold transition-all ${
                   pcSavedPulse
-                    ? 'border-emerald-300 bg-emerald-100/90 text-emerald-900 shadow-2xs ring-2 ring-emerald-400/30'
-                    : 'border-emerald-200/80 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100/70'
+                    ? 'border-[#00D09C] bg-[#00D09C]/20 text-[#00D09C] ring-2 ring-[#00D09C]/30'
+                    : 'border-white/10 bg-[#18222B] text-slate-200 hover:border-[#00D09C]/40 hover:text-white'
                 }`}
                 title={
                   pcAutoSave.fileName
@@ -1235,24 +1235,24 @@ export function App() {
                     : t.settings.pcFileSavedShort
                 }
               >
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                <CheckCircle2 className="h-3.5 w-3.5 text-[#00D09C] shrink-0" />
                 <span className="hidden sm:inline">{t.settings.pcFileSavedShort}</span>
               </button>
             ) : pcAutoSave.status === 'needs-permission' ? (
               <button
                 type="button"
                 onClick={handleReauthorizeOrSavePcFile}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-100 transition"
+                className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-400/15 px-3 py-1.5 text-[11px] font-bold text-amber-200 hover:bg-amber-400/25 transition"
                 title={pcAutoSave.fileName || undefined}
               >
-                <HardDrive className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                <HardDrive className="h-3.5 w-3.5 text-amber-300 shrink-0" />
                 <span className="hidden sm:inline">{t.settings.pcFileNeedsPermShort}</span>
               </button>
             ) : pcAutoSave.status === 'error' ? (
               <button
                 type="button"
                 onClick={() => setSettingsOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100 transition"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#E55353]/40 bg-[#E55353]/20 px-3 py-1.5 text-[11px] font-bold text-[#FF8C8C] hover:bg-[#E55353]/30 transition"
                 title={pcAutoSave.lastError || t.toasts.pcFileError}
               >
                 <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
@@ -1262,7 +1262,7 @@ export function App() {
               <button
                 type="button"
                 onClick={() => setSettingsOpen(true)}
-                className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50/90 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-indigo-700 transition"
+                className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-[#18222B] px-3 py-1.5 text-[11px] font-semibold text-slate-300 hover:border-[#00D09C]/40 hover:text-white transition"
                 title={
                   storageMode === 'firestore'
                     ? t.auth.cloudSyncedShort
@@ -1271,12 +1271,12 @@ export function App() {
               >
                 {storageMode === 'firestore' ? (
                   <>
-                    <Cloud className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                    <Cloud className="h-3.5 w-3.5 text-[#00D09C] shrink-0" />
                     <span>Firestore</span>
                   </>
                 ) : (
                   <>
-                    <Database className="h-3 w-3 text-emerald-600 shrink-0" />
+                    <Database className="h-3.5 w-3.5 text-[#00D09C] shrink-0" />
                     <span>IndexedDB</span>
                   </>
                 )}
@@ -1307,7 +1307,7 @@ export function App() {
 
             {/* Instant Interface Language Switcher (EU / ES) */}
             <div
-              className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-100/80 p-0.5"
+              className="inline-flex items-center rounded-full border border-white/10 bg-[#18222B] p-0.5"
               role="group"
               aria-label={t.sidebar.language}
             >
@@ -1315,10 +1315,10 @@ export function App() {
               <button
                 type="button"
                 onClick={() => handleLanguageChange('eu')}
-                className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition-all ${
+                className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition-all ${
                   lang === 'eu'
-                    ? 'bg-white text-indigo-700 shadow-2xs ring-1 ring-slate-200/70'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#00D09C] text-[#0B1F1A] shadow-2xs'
+                    : 'text-slate-300 hover:text-white'
                 }`}
               >
                 EU
@@ -1326,10 +1326,10 @@ export function App() {
               <button
                 type="button"
                 onClick={() => handleLanguageChange('es')}
-                className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition-all ${
+                className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition-all ${
                   lang === 'es'
-                    ? 'bg-white text-indigo-700 shadow-2xs ring-1 ring-slate-200/70'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#00D09C] text-[#0B1F1A] shadow-2xs'
+                    : 'text-slate-300 hover:text-white'
                 }`}
               >
                 ES
@@ -1339,18 +1339,19 @@ export function App() {
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition"
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-[#18222B] px-3 py-1.5 text-xs font-semibold text-white hover:border-[#00D09C]/40 hover:bg-[#22303C] transition"
               aria-label={t.sidebar.settings}
               title={t.sidebar.settings}
             >
-              <Settings className="h-3.5 w-3.5 text-slate-500" />
+              <Settings className="h-3.5 w-3.5 text-[#00D09C]" />
               <span className="hidden md:inline">{t.sidebar.settings}</span>
             </button>
           </div>
         </header>
 
-        {/* Main Workspace */}
-        <main className="flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-8 max-w-7xl w-full mx-auto">
+        {/* Rounded-Top Clean Light Workspace Sheet */}
+        <div className="flex-1 rounded-t-[28px] bg-[#F4F6F8] min-h-0">
+          <main className="px-3.5 pt-5 pb-24 sm:px-6 sm:pt-6 md:pb-8 lg:px-10 lg:py-8 max-w-7xl w-full mx-auto">
           {activeDossierStudent ? (
             <StudentDossierView
               student={activeDossierStudent}
@@ -1434,12 +1435,13 @@ export function App() {
                   t={t}
                   onSaveEvaluation={handleSaveEvaluation}
                   onSaveBatchEvaluations={handleSaveBatchEvaluations}
+                  onUpdateEvaluation={handleUpdateEvaluation}
+                  onEditStudent={(st) => setDossierEditStudentModal(st)}
                   onUpdateTestSession={handleUpdateTestSession}
                   onUpdateTestSessionImages={handleUpdateTestSessionImages}
                   onDeleteTestSession={handleDeleteTestSession}
                   onDeleteSingleEvaluation={handleDeleteEvaluation}
                   onMarkEvaluationEmailSent={handleMarkEvaluationEmailSent}
-                  onOpenStudentDossier={(studentId) => setActiveDossierStudentId(studentId)}
                   onGoToEvaluate={() => handleSelectNavTab('evaluate')}
                   onOpenSettings={() => setSettingsOpen(true)}
                   onNotify={pushToast}
@@ -1459,7 +1461,8 @@ export function App() {
               )}
             </>
           )}
-        </main>
+          </main>
+        </div>
       </div>
 
       {/* Edit student modal when triggered from Full-Screen Dossier */}

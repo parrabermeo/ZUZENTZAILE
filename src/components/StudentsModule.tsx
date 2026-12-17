@@ -71,12 +71,10 @@ const GROUP_DOT_CLASSES: Record<GroupColor, string> = {
 
 function getAvatarBg(name: string): string {
   const palette = [
-    'bg-teal-100 text-teal-800',
-    'bg-indigo-100 text-indigo-800',
-    'bg-emerald-100 text-emerald-800',
-    'bg-sky-100 text-sky-800',
-    'bg-amber-100 text-amber-800',
-    'bg-violet-100 text-violet-800',
+    'bg-[#111A21] text-[#00D09C]',
+    'bg-[#00D09C]/20 text-[#0B5A46]',
+    'bg-[#18222B] text-white',
+    'bg-[#00A87E]/15 text-[#008663]',
   ];
   let hash = 0;
   for (let i = 0; i < name.length; i++) {
@@ -265,23 +263,23 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
     const sign = trend.delta > 0 ? `+${trend.delta.toFixed(1)}` : trend.delta.toFixed(1);
     if (trend.direction === 'up') {
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-bold text-emerald-800 whitespace-nowrap">
-          <TrendingUp className="h-3 w-3 text-emerald-600 shrink-0" />
+        <span className="inline-flex items-center gap-1 rounded-full bg-[#00D09C]/15 border border-[#00D09C]/30 px-2.5 py-0.5 text-[11px] font-bold text-[#008663] whitespace-nowrap tabular-nums">
+          <TrendingUp className="h-3 w-3 text-[#00A87E] shrink-0" />
           <span>{compact ? sign : `${t.reports.trendUp} (${sign})`}</span>
         </span>
       );
     }
     if (trend.direction === 'down') {
       return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 border border-rose-200 px-2 py-0.5 text-[11px] font-bold text-rose-800 whitespace-nowrap">
-          <TrendingDown className="h-3 w-3 text-rose-600 shrink-0" />
+        <span className="inline-flex items-center gap-1 rounded-full bg-[#E55353]/12 border border-[#E55353]/25 px-2.5 py-0.5 text-[11px] font-bold text-[#C93B3B] whitespace-nowrap tabular-nums">
+          <TrendingDown className="h-3 w-3 text-[#E55353] shrink-0" />
           <span>{compact ? sign : `${t.reports.trendDown} (${sign})`}</span>
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 border border-slate-200 px-2 py-0.5 text-[11px] font-bold text-slate-700 whitespace-nowrap">
-        <Minus className="h-3 w-3 text-slate-500 shrink-0" />
+      <span className="inline-flex items-center gap-1 rounded-full bg-white border border-[#111A21]/10 px-2.5 py-0.5 text-[11px] font-bold text-slate-600 whitespace-nowrap tabular-nums">
+        <Minus className="h-3 w-3 text-slate-400 shrink-0" />
         <span>{compact ? sign : `${t.reports.trendStable} (${sign})`}</span>
       </span>
     );
@@ -293,7 +291,7 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
     }
     return (
       <span
-        className={`inline-flex items-center justify-center rounded-lg border px-2 py-0.5 text-xs font-extrabold tabular-nums ${getScoreBadgeClasses(
+        className={`inline-flex items-center justify-center rounded-full border px-2.5 py-0.5 text-xs font-extrabold tabular-nums ${getScoreBadgeClasses(
           score
         )}`}
       >
@@ -307,9 +305,9 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
       {/* Clean Page Header (No Top Summary KPI Cards) */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <h2 className="text-2xl font-extrabold tracking-tight text-slate-900 flex items-center gap-2.5">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
-              <Users className="h-5 w-5" />
+          <h2 className="text-2xl font-extrabold tracking-tight text-[#111A21] flex items-center gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-[#111A21] text-[#00D09C]">
+              <Users className="h-4.5 w-4.5" />
             </span>
             <span className="truncate">{t.nav.students}</span>
           </h2>
@@ -322,23 +320,23 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
               setEditingGroup(null);
               setGroupModalOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:border-emerald-300 hover:bg-emerald-50/40 min-h-[38px]"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#111A21]/10 bg-white px-3.5 py-2 text-xs font-bold text-[#111A21] shadow-[0_1px_6px_rgba(17,26,33,0.04)] transition hover:bg-[#F2F4F7] min-h-[38px]"
           >
-            <FolderPlus className="h-4 w-4 text-emerald-600" />
+            <FolderPlus className="h-4 w-4 text-[#00A87E]" />
             <span>{t.students.newGroup}</span>
           </button>
           <button
             type="button"
             onClick={() => openAddStudentForGroup()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-white px-3.5 py-2 text-xs font-semibold text-emerald-800 shadow-2xs transition hover:bg-emerald-50 min-h-[38px]"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#111A21] px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#18222B] min-h-[38px]"
           >
-            <UserPlus className="h-4 w-4 text-emerald-600" />
+            <UserPlus className="h-4 w-4 text-[#00D09C]" />
             <span>{t.students.addStudent}</span>
           </button>
           <button
             type="button"
             onClick={() => setImporterOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm shadow-emerald-600/20 transition hover:bg-emerald-700 min-h-[38px]"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#00D09C] px-4 py-2 text-xs font-extrabold text-[#0B1F1A] shadow-sm shadow-[#00D09C]/25 transition hover:bg-[#00B588] min-h-[38px]"
           >
             <Sparkles className="h-4 w-4" />
             <span>{t.students.smartImport}</span>
@@ -351,17 +349,17 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
         <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
           {hasAnyMultiSubjectGroup ? (
             <div
-              className="inline-flex items-center rounded-xl border border-slate-200 bg-white p-1 shadow-2xs self-start"
+              className="inline-flex items-center rounded-full bg-white p-1 shadow-[0_1px_8px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.06] self-start"
               role="group"
               aria-label={t.subjects.label}
             >
               <button
                 type="button"
                 onClick={() => setActiveSubject('euskera')}
-                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                className={`rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
                   activeSubject === 'euskera'
-                    ? 'bg-emerald-600 text-white shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#00D09C] text-[#0B1F1A] shadow-2xs'
+                    : 'text-slate-600 hover:text-[#111A21]'
                 }`}
               >
                 {t.subjects.euskera}
@@ -369,10 +367,10 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
               <button
                 type="button"
                 onClick={() => setActiveSubject('castellano')}
-                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                className={`rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
                   activeSubject === 'castellano'
-                    ? 'bg-indigo-600 text-white shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#111A21] text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-[#111A21]'
                 }`}
               >
                 {t.subjects.castellano}
@@ -383,13 +381,13 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
           )}
 
           <div className="relative w-full sm:max-w-xs">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t.students.searchPlaceholder}
-              className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs text-slate-800 placeholder:text-slate-400 shadow-2xs focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/15"
+              className="w-full rounded-full border border-[#111A21]/[0.06] bg-white py-2.5 pl-10 pr-4 text-xs font-medium text-[#111A21] placeholder:text-slate-400 shadow-[0_1px_8px_rgba(17,26,33,0.04)] focus:border-[#00D09C] focus:outline-none transition"
             />
           </div>
         </div>
@@ -397,11 +395,11 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
 
       {/* Empty Global State (0 students) */}
       {students.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200/80 bg-white shadow-2xs flex flex-col items-center justify-center px-6 py-14 text-center">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 mb-3">
+        <div className="rounded-3xl bg-white shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05] flex flex-col items-center justify-center px-6 py-14 text-center">
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#111A21] text-[#00D09C] mb-3">
             <Users className="h-7 w-7" />
           </div>
-          <h3 className="text-base font-bold text-slate-900">{t.students.emptyTitle}</h3>
+          <h3 className="text-base font-extrabold text-[#111A21]">{t.students.emptyTitle}</h3>
           <p className="mt-1 max-w-md text-xs leading-relaxed text-slate-500">
             {t.students.emptyDesc}
           </p>
@@ -409,7 +407,7 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
             <button
               type="button"
               onClick={() => setImporterOpen(true)}
-              className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 transition"
+              className="inline-flex items-center gap-2 rounded-full bg-[#00D09C] px-4.5 py-2.5 text-xs font-extrabold text-[#0B1F1A] shadow-sm hover:bg-[#00B588] transition"
             >
               <Sparkles className="h-4 w-4" />
               {t.students.smartImport}
@@ -417,29 +415,29 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
             <button
               type="button"
               onClick={() => openAddStudentForGroup()}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+              className="inline-flex items-center gap-2 rounded-full bg-[#111A21] px-4.5 py-2.5 text-xs font-bold text-white hover:bg-[#18222B] transition"
             >
-              <UserPlus className="h-4 w-4" />
+              <UserPlus className="h-4 w-4 text-[#00D09C]" />
               {t.students.addStudent}
             </button>
             <button
               type="button"
               onClick={onLoadSampleClassroom}
-              className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-2.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100/70 transition"
+              className="inline-flex items-center gap-2 rounded-full border border-[#111A21]/10 bg-[#F2F4F7] px-4.5 py-2.5 text-xs font-bold text-[#111A21] hover:bg-[#E7ECF0] transition"
             >
-              <Wand2 className="h-4 w-4" />
+              <Wand2 className="h-4 w-4 text-[#00A87E]" />
               {t.students.loadSample}
             </button>
           </div>
         </div>
       ) : hasActiveFilter && totalFilteredCount === 0 ? (
-        <div className="rounded-2xl border border-slate-200/80 bg-white shadow-2xs flex flex-col items-center justify-center px-6 py-12 text-center">
-          <p className="text-sm font-bold text-slate-800">{t.students.noResultsTitle}</p>
+        <div className="rounded-3xl bg-white shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05] flex flex-col items-center justify-center px-6 py-12 text-center">
+          <p className="text-sm font-extrabold text-[#111A21]">{t.students.noResultsTitle}</p>
           <p className="mt-1 text-xs text-slate-500">{t.students.noResultsDesc}</p>
           <button
             type="button"
             onClick={() => setSearchQuery('')}
-            className="mt-4 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            className="mt-4 rounded-full bg-[#111A21] px-4 py-2 text-xs font-bold text-white hover:bg-[#18222B]"
           >
             {t.students.clearFilters}
           </button>
@@ -462,11 +460,7 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
             return (
               <section
                 key={group.id}
-                className={`rounded-2xl border bg-white shadow-2xs overflow-hidden transition-all duration-200 ${
-                  isExpanded
-                    ? 'border-emerald-300/90 shadow-xs'
-                    : 'border-slate-200/90 hover:border-emerald-300/70'
-                }`}
+                className="rounded-3xl bg-white shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05] overflow-hidden transition-all duration-200"
               >
                 {/* Class Accordion Header */}
                 <div
@@ -480,24 +474,43 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                       toggleGroupExpanded(group.id);
                     }
                   }}
-                  className={`flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-5 cursor-pointer select-none transition-colors ${
+                  className={`flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6 cursor-pointer select-none transition-colors ${
                     isExpanded
-                      ? 'bg-gradient-to-r from-emerald-50/70 via-white to-white border-b border-slate-100'
-                      : 'bg-white hover:bg-slate-50/80'
+                      ? 'bg-[#111A21] text-white'
+                      : 'bg-white hover:bg-[#F2F4F7]/65 text-[#111A21]'
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <span
-                      className={`h-3 w-3 shrink-0 rounded-full ${GROUP_DOT_CLASSES[group.color]}`}
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                        isExpanded
+                          ? 'bg-[#00D09C] text-[#0B1F1A]'
+                          : 'bg-[#111A21] text-[#00D09C]'
+                      }`}
+                    >
+                      <Users className="h-4 w-4" />
+                    </span>
+                    <span
+                      className={`h-2.5 w-2.5 shrink-0 rounded-full ${GROUP_DOT_CLASSES[group.color]}`}
                     />
                     <div className="flex flex-wrap items-center gap-2 min-w-0">
-                      <h3 className="text-base font-extrabold text-slate-900 truncate">
-                        {group.name}
-                      </h3>
-                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                      <h3 className="text-base font-extrabold truncate">{group.name}</h3>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${
+                          isExpanded
+                            ? 'bg-[#18222B] text-slate-300'
+                            : 'bg-[#F2F4F7] text-slate-600'
+                        }`}
+                      >
                         {group.academicYear}
                       </span>
-                      <span className="rounded-full bg-emerald-50 border border-emerald-200/80 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                          isExpanded
+                            ? 'bg-[#00D09C]/20 text-[#00D09C]'
+                            : 'bg-[#00D09C]/15 text-[#008663]'
+                        }`}
+                      >
                         {t.students.studentCount(
                           hasActiveFilter ? classStudents.length : totalInClass
                         )}
@@ -506,9 +519,13 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                         const grpSubject = subjectByGroupId.get(group.id) || activeSubject;
                         return (
                           <span
-                            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${getSubjectBadgeClasses(
-                              grpSubject
-                            )}`}
+                            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${
+                              isExpanded
+                                ? grpSubject === 'euskera'
+                                  ? 'border-[#00D09C]/40 bg-[#00D09C]/15 text-[#00D09C]'
+                                  : 'border-white/20 bg-white/10 text-white'
+                                : getSubjectBadgeClasses(grpSubject)
+                            }`}
                           >
                             {getSubjectLabel(grpSubject, lang)}
                           </span>
@@ -525,7 +542,11 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                       type="button"
                       onClick={() => openAddStudentForGroup(group.id)}
                       title={t.students.addStudent}
-                      className="rounded-xl border border-slate-200 bg-white p-2 text-slate-500 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700 transition"
+                      className={`rounded-full p-2 transition ${
+                        isExpanded
+                          ? 'bg-[#18222B] text-slate-200 hover:bg-[#00D09C] hover:text-[#0B1F1A]'
+                          : 'bg-[#F2F4F7] text-slate-600 hover:bg-[#111A21] hover:text-[#00D09C]'
+                      }`}
                     >
                       <UserPlus className="h-4 w-4" />
                     </button>
@@ -536,7 +557,11 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                         setGroupModalOpen(true);
                       }}
                       title={t.students.editGroup}
-                      className="rounded-xl border border-slate-200 bg-white p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition"
+                      className={`rounded-full p-2 transition ${
+                        isExpanded
+                          ? 'bg-[#18222B] text-slate-200 hover:bg-white/15 hover:text-white'
+                          : 'bg-[#F2F4F7] text-slate-600 hover:bg-[#E5EAF0] hover:text-[#111A21]'
+                      }`}
                     >
                       <Pencil className="h-4 w-4" />
                     </button>
@@ -545,7 +570,11 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                         type="button"
                         onClick={() => handleConfirmDeleteGroup(group)}
                         title={t.students.deleteGroup}
-                        className="rounded-xl border border-slate-200 bg-white p-2 text-slate-500 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 transition"
+                        className={`rounded-full p-2 transition ${
+                          isExpanded
+                            ? 'bg-[#18222B] text-slate-300 hover:bg-[#E55353]/25 hover:text-[#FF8C8C]'
+                            : 'bg-[#F2F4F7] text-slate-500 hover:bg-[#E55353]/12 hover:text-[#C93B3B]'
+                        }`}
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -554,10 +583,10 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                       type="button"
                       onClick={() => toggleGroupExpanded(group.id)}
                       aria-label={isExpanded ? 'Collapse class' : 'Expand class'}
-                      className={`ml-1 flex h-9 w-9 items-center justify-center rounded-xl border transition ${
+                      className={`ml-1 flex h-9 w-9 items-center justify-center rounded-full transition ${
                         isExpanded
-                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                          : 'border-slate-200 bg-slate-50 text-slate-500'
+                          ? 'bg-[#18222B] text-[#00D09C]'
+                          : 'bg-[#F2F4F7] text-[#111A21]'
                       }`}
                     >
                       {isExpanded ? (
@@ -571,23 +600,23 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
 
                 {/* Expanded Student Roster with the 5 Subject Metrics (Responsive PC Row + Mobile Card) */}
                 {isExpanded && (
-                  <div className="panel-slide-down">
+                  <div className="panel-slide-down bg-white">
                     {classStudents.length === 0 ? (
                       <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-5 py-6 text-xs text-slate-500">
                         <span>{t.students.noStudentsInClass}</span>
                         <button
                           type="button"
                           onClick={() => openAddStudentForGroup(group.id)}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700 transition"
+                          className="inline-flex items-center gap-1.5 rounded-full bg-[#00D09C] px-4 py-2 text-xs font-extrabold text-[#0B1F1A] hover:bg-[#00B588] transition"
                         >
                           <UserPlus className="h-3.5 w-3.5" />
                           {t.students.addStudent}
                         </button>
                       </div>
                     ) : (
-                      <div>
+                      <div className="p-3 sm:p-4 space-y-2">
                         {/* Desktop Column Headers (hidden on mobile; mobile cards self-label each metric) */}
-                        <div className="hidden lg:grid lg:grid-cols-12 items-center gap-3 bg-slate-50/90 border-b border-slate-100 px-5 py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        <div className="hidden lg:grid lg:grid-cols-12 items-center gap-3 px-4 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
                           <div className="col-span-4">{t.students.columns.student}</div>
                           <div className="col-span-1 text-center">{t.reports.colEvals}</div>
                           <div className="col-span-1 text-center">{t.reports.colGlobal}</div>
@@ -597,7 +626,7 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                           <div className="col-span-2 text-right">{t.students.columns.actions}</div>
                         </div>
 
-                        <div className="divide-y divide-slate-100">
+                        <div className="space-y-2">
                           {classStudents.map((student) => {
                             const metrics = metricsByStudentId.get(student.id) || {
                               totalEvals: 0,
@@ -619,13 +648,13 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                                     onOpenStudentDossier(student.id);
                                   }
                                 }}
-                                className="group cursor-pointer px-4 py-3.5 sm:px-5 transition hover:bg-emerald-50/35 lg:grid lg:grid-cols-12 lg:items-center lg:gap-3"
+                                className="group cursor-pointer rounded-2xl bg-[#F2F4F7] border border-transparent px-3.5 py-3.5 sm:px-4 transition hover:bg-white hover:border-[#00D09C]/40 hover:shadow-[0_2px_12px_rgba(17,26,33,0.06)] lg:grid lg:grid-cols-12 lg:items-center lg:gap-3"
                               >
                                 {/* Student Identity + Pending Badges + Tags (+ Mobile Actions) */}
                                 <div className="flex items-start justify-between gap-2 lg:col-span-4 min-w-0">
                                   <div className="flex items-center gap-3 min-w-0 flex-1">
                                     <div
-                                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-bold ${getAvatarBg(
+                                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-xs font-extrabold ${getAvatarBg(
                                         student.fullName
                                       )}`}
                                     >
@@ -633,11 +662,11 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                                     </div>
                                     <div className="min-w-0 space-y-0.5 flex-1">
                                       <div className="flex flex-wrap items-center gap-1.5">
-                                        <p className="text-sm font-bold text-slate-900 truncate group-hover:text-emerald-700 transition-colors">
+                                        <p className="text-sm font-extrabold text-[#111A21] truncate group-hover:text-[#008663] transition-colors">
                                           {student.fullName}
                                         </p>
                                         {student.pendingSubjects?.euskera && (
-                                          <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 shrink-0">
+                                          <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 shrink-0">
                                             <AlertTriangle className="h-2.5 w-2.5 text-amber-600" />
                                             {t.studentForm.pendingBadgeEu(
                                               student.pendingSubjects.euskera
@@ -645,7 +674,7 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                                           </span>
                                         )}
                                         {student.pendingSubjects?.lengua && (
-                                          <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 shrink-0">
+                                          <span className="inline-flex items-center gap-0.5 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 shrink-0">
                                             <AlertTriangle className="h-2.5 w-2.5 text-amber-600" />
                                             {t.studentForm.pendingBadgeEs(
                                               student.pendingSubjects.lengua
@@ -654,10 +683,10 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                                         )}
                                       </div>
 
-                                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-400">
+                                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
                                         {student.email && (
-                                          <span className="inline-flex items-center gap-1 text-slate-500 truncate max-w-[200px]">
-                                            <Mail className="h-3 w-3 text-indigo-400 shrink-0" />
+                                          <span className="inline-flex items-center gap-1 truncate max-w-[200px]">
+                                            <Mail className="h-3 w-3 text-[#00A87E] shrink-0" />
                                             <span className="truncate">{student.email}</span>
                                           </span>
                                         )}
@@ -678,7 +707,7 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
 
                                   {/* Mobile-only compact edit/delete buttons */}
                                   <div
-                                    className="flex lg:hidden items-center gap-0.5 shrink-0"
+                                    className="flex lg:hidden items-center gap-1 shrink-0"
                                     onClick={(e) => e.stopPropagation()}
                                   >
                                     <button
@@ -688,7 +717,7 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                                         setStudentModalOpen(true);
                                       }}
                                       title={t.students.actions.edit}
-                                      className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                                      className="rounded-full p-1.5 text-slate-400 hover:bg-white hover:text-[#111A21]"
                                     >
                                       <Pencil className="h-3.5 w-3.5" />
                                     </button>
@@ -696,7 +725,7 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                                       type="button"
                                       onClick={() => handleConfirmDeleteStudent(student)}
                                       title={t.students.actions.delete}
-                                      className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                      className="rounded-full p-1.5 text-slate-400 hover:bg-[#E55353]/12 hover:text-[#C93B3B]"
                                     >
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </button>
@@ -705,38 +734,38 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
 
                                 {/* MOBILE / TABLET (< lg): Clean 5-indicator responsive grid (no overflow) */}
                                 <div className="mt-3 grid grid-cols-2 sm:grid-cols-5 gap-2 lg:hidden">
-                                  <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5 flex items-center justify-between sm:flex-col sm:items-center sm:justify-center gap-0.5">
-                                    <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                                  <div className="rounded-xl bg-white px-2.5 py-2 flex items-center justify-between sm:flex-col sm:items-center sm:justify-center gap-0.5">
+                                    <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
                                       {t.reports.colEvals}
                                     </span>
-                                    <span className="text-xs font-extrabold text-slate-800 tabular-nums">
+                                    <span className="text-xs font-extrabold text-[#111A21] tabular-nums">
                                       {metrics.totalEvals}
                                     </span>
                                   </div>
 
-                                  <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5 flex items-center justify-between sm:flex-col sm:items-center sm:justify-center gap-0.5">
-                                    <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                                  <div className="rounded-xl bg-white px-2.5 py-2 flex items-center justify-between sm:flex-col sm:items-center sm:justify-center gap-0.5">
+                                    <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
                                       {t.reports.colGlobal}
                                     </span>
                                     {renderScorePill(metrics.globalAvg)}
                                   </div>
 
-                                  <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5 flex items-center justify-between sm:flex-col sm:items-center sm:justify-center gap-0.5">
-                                    <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                                  <div className="rounded-xl bg-white px-2.5 py-2 flex items-center justify-between sm:flex-col sm:items-center sm:justify-center gap-0.5">
+                                    <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
                                       {t.reports.colReading}
                                     </span>
                                     {renderScorePill(metrics.readingAvg)}
                                   </div>
 
-                                  <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5 flex items-center justify-between sm:flex-col sm:items-center sm:justify-center gap-0.5">
-                                    <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                                  <div className="rounded-xl bg-white px-2.5 py-2 flex items-center justify-between sm:flex-col sm:items-center sm:justify-center gap-0.5">
+                                    <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
                                       {t.reports.colWriting}
                                     </span>
                                     {renderScorePill(metrics.writingAvg)}
                                   </div>
 
-                                  <div className="col-span-2 sm:col-span-1 rounded-xl border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5 flex items-center justify-between sm:flex-col sm:items-center sm:justify-center gap-0.5">
-                                    <span className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                                  <div className="col-span-2 sm:col-span-1 rounded-xl bg-white px-2.5 py-2 flex items-center justify-between sm:flex-col sm:items-center sm:justify-center gap-0.5">
+                                    <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
                                       {t.reports.colTrend}
                                     </span>
                                     {renderTrendBadge(metrics.trend)}
@@ -745,10 +774,10 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
 
                                 {/* DESKTOP (lg+): Aligned 5-Indicator Columns + Actions */}
                                 <div className="hidden lg:flex lg:col-span-1 justify-center">
-                                  <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 border border-slate-200/80 px-2.5 py-0.5 text-xs font-extrabold text-slate-700 tabular-nums">
+                                  <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-0.5 text-xs font-extrabold text-[#111A21] tabular-nums shadow-2xs">
                                     <span
                                       className={`h-1.5 w-1.5 rounded-full ${
-                                        metrics.totalEvals > 0 ? 'bg-emerald-500' : 'bg-slate-300'
+                                        metrics.totalEvals > 0 ? 'bg-[#00D09C]' : 'bg-slate-300'
                                       }`}
                                     />
                                     {metrics.totalEvals}
@@ -779,7 +808,7 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                                     type="button"
                                     onClick={() => onOpenStudentDossier(student.id)}
                                     title={t.students.actions.viewDossier}
-                                    className="rounded-lg p-2 text-slate-400 hover:bg-emerald-50 hover:text-emerald-700 transition"
+                                    className="rounded-full p-2 text-slate-400 hover:bg-[#00D09C]/15 hover:text-[#008663] transition"
                                   >
                                     <Eye className="h-4 w-4" />
                                   </button>
@@ -790,7 +819,7 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                                       setStudentModalOpen(true);
                                     }}
                                     title={t.students.actions.edit}
-                                    className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition"
+                                    className="rounded-full p-2 text-slate-400 hover:bg-[#111A21]/10 hover:text-[#111A21] transition"
                                   >
                                     <Pencil className="h-4 w-4" />
                                   </button>
@@ -798,7 +827,7 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                                     type="button"
                                     onClick={() => handleConfirmDeleteStudent(student)}
                                     title={t.students.actions.delete}
-                                    className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition"
+                                    className="rounded-full p-2 text-slate-400 hover:bg-[#E55353]/12 hover:text-[#C93B3B] transition"
                                   >
                                     <Trash2 className="h-4 w-4" />
                                   </button>

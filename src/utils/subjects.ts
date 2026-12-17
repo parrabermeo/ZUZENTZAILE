@@ -90,7 +90,7 @@ export function getSubjectLabel(subject: SubjectId, uiLang: Language): string {
 
 export function getSubjectBadgeClasses(subject: SubjectId): string {
   if (subject === 'euskera') {
-    return 'bg-emerald-50 text-emerald-800 border-emerald-200';
+    return 'bg-[#00D09C]/15 text-[#008663] border-[#00D09C]/30';
   }
-  return 'bg-indigo-50 text-indigo-800 border-indigo-200';
+  return 'bg-[#111A21] text-white border-[#111A21]';
 }
