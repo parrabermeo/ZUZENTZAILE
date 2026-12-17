@@ -354,10 +354,9 @@ export const translations = {
       imageQualityHighTitle: 'Bereizmen handia (1440 px)',
       imageQualityHighDesc:
         'Kaligrafia zail, txiki edo arkatz oso argiko orrietarako (gris-eskala + kontrastea).',
-      apiKeyLabel: 'Gemini API Gakoa (aukerako gainidazketa)',
-      apiKeyPlaceholder: '••••••••••••',
-      showApiKeyTitle: 'Erakutsi API gakoa',
-      hideApiKeyTitle: 'Ezkutatu API gakoa',
+      apiKeyLabel: 'Gemini API Gakoa',
+      apiKeyConfiguredBadge: 'API gakoa konfiguratuta eta aktibo',
+      apiKeyPlaceholder: 'Itsatsi gako berria ordezkatzeko',
       envKeyActive:
         '.env fitxategiko VITE_GEMINI_API_KEY automatikoki aktibo dago. Utzi eremu hau hutsik lehenetsia erabiltzeko edo idatzi beste gako bat probatzeko.',
       cloudKeySyncedHint:
@@ -1181,10 +1180,9 @@ export const translations = {
       imageQualityHighTitle: 'Alta nitidez (1440 px)',
       imageQualityHighDesc:
         'Recomendado para caligrafías difíciles, letra muy pequeña o lápiz suave (grises + contraste).',
-      apiKeyLabel: 'API Key de Gemini (opcional · sobrescribir)',
-      apiKeyPlaceholder: '••••••••••••',
-      showApiKeyTitle: 'Mostrar clave API',
-      hideApiKeyTitle: 'Ocultar clave API',
+      apiKeyLabel: 'API Key de Gemini',
+      apiKeyConfiguredBadge: 'Clave API configurada y activa',
+      apiKeyPlaceholder: 'Pega una clave nueva para reemplazarla',
       envKeyActive:
         'VITE_GEMINI_API_KEY de .env está activa automáticamente por defecto. Deja este campo vacío para usarla o escribe otra clave solo si quieres probar una distinta.',
       cloudKeySyncedHint:

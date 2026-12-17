@@ -3,8 +3,6 @@ import {
   X,
   Sparkles,
   KeyRound,
-  Eye,
-  EyeOff,
   CheckCircle2,
   AlertCircle,
   Loader2,
@@ -111,8 +109,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [imageQualityMode, setImageQualityMode] = useState<ImageQualityMode>(
     settings.imageQualityMode || 'economy'
   );
-  const [apiKey, setApiKey] = useState(settings.geminiApiKey);
-  const [showKey, setShowKey] = useState(false);
+  // Write-only field: NEVER pre-filled with the saved API key
+  const [newApiKey, setNewApiKey] = useState('');
   const [showFirebase, setShowFirebase] = useState(false);
   const [fbConfig, setFbConfig] = useState<FirebaseRuntimeConfig>(
     settings.firebaseConfig || EMPTY_FB
@@ -140,14 +138,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   useEffect(() => {
     if (!open) {
-      setShowKey(false);
+      setNewApiKey('');
       return;
     }
     let cancelled = false;
-    setShowKey(false);
+    setNewApiKey('');
     setModel(settings.geminiModel);
     setImageQualityMode(settings.imageQualityMode || 'economy');
-    setApiKey(settings.geminiApiKey);
     setFbConfig(settings.firebaseConfig || EMPTY_FB);
     setTestResult(null);
     setParsedBackup(null);
@@ -163,7 +160,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   if (!open) return null;
 
   const hasEnvKey = Boolean(getEnvGeminiApiKey());
-  const effectiveKey = resolveGeminiApiKey(apiKey);
+  const hasSavedKey = Boolean(resolveGeminiApiKey(settings.geminiApiKey));
+  const effectiveKey = newApiKey.trim() || resolveGeminiApiKey(settings.geminiApiKey);
   const hasFirebase = Boolean(resolveFirebaseConfig({ ...settings, firebaseConfig: fbConfig }));
 
   const isPcLinked =
@@ -269,13 +267,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           }
         : undefined;
 
+    const replacementKey = newApiKey.trim();
+    const nextGeminiApiKey = replacementKey ? replacementKey : settings.geminiApiKey;
+
     onSave({
       ...settings,
       geminiModel: model,
       imageQualityMode,
-      geminiApiKey: apiKey.trim(),
+      geminiApiKey: nextGeminiApiKey,
       firebaseConfig: cleanedFb,
     });
+    setNewApiKey('');
     onClose();
   };
 
@@ -698,35 +700,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             </div>
 
-            {/* API Key Input */}
-            <div className="space-y-2">
-              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                <KeyRound className="h-3.5 w-3.5 text-slate-400" />
-                {t.settings.apiKeyLabel}
-              </label>
+            {/* API Key Input (Write-only: saved key is never displayed or revealable) */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                  <KeyRound className="h-3.5 w-3.5 text-slate-400" />
+                  <span>{t.settings.apiKeyLabel}</span>
+                </label>
+
+                {hasSavedKey && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                    <span>{t.settings.apiKeyConfiguredBadge}</span>
+                  </span>
+                )}
+              </div>
+
               <div className="flex gap-2">
-                <div className="relative flex-1">
-                  <input
-                    type={showKey ? 'text' : 'password'}
-                    value={apiKey}
-                    onChange={(e) => setApiKey(e.target.value)}
-                    autoComplete="off"
-                    spellCheck={false}
-                    placeholder={
-                      hasEnvKey ? '•••••••••••• (VITE_GEMINI_API_KEY)' : t.settings.apiKeyPlaceholder
-                    }
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 pr-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowKey((v) => !v)}
-                    aria-label={showKey ? t.settings.hideApiKeyTitle : t.settings.showApiKeyTitle}
-                    title={showKey ? t.settings.hideApiKeyTitle : t.settings.showApiKeyTitle}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition"
-                  >
-                    {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
+                <input
+                  type="password"
+                  value={newApiKey}
+                  onChange={(e) => setNewApiKey(e.target.value)}
+                  autoComplete="new-password"
+                  spellCheck={false}
+                  placeholder={t.settings.apiKeyPlaceholder}
+                  className="flex-1 rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                />
                 <button
                   type="button"
                   onClick={handleTest}
