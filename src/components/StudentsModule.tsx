@@ -460,7 +460,7 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
             return (
               <section
                 key={group.id}
-                className="rounded-3xl bg-white shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05] overflow-hidden transition-all duration-200"
+                className="rounded-3xl bg-white shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05] overflow-visible transition-all duration-200"
               >
                 {/* Class Accordion Header */}
                 <div
@@ -476,8 +476,8 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                   }}
                   className={`flex flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6 cursor-pointer select-none transition-colors ${
                     isExpanded
-                      ? 'bg-[#111A21] text-white'
-                      : 'bg-white hover:bg-[#F2F4F7]/65 text-[#111A21]'
+                      ? 'rounded-t-3xl bg-[#111A21] text-white'
+                      : 'rounded-3xl bg-white hover:bg-[#F2F4F7]/65 text-[#111A21]'
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
@@ -600,7 +600,7 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
 
                 {/* Expanded Student Roster with the 5 Subject Metrics (Responsive PC Row + Mobile Card) */}
                 {isExpanded && (
-                  <div className="panel-slide-down bg-white">
+                  <div className="bg-white rounded-b-3xl">
                     {classStudents.length === 0 ? (
                       <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-5 py-6 text-xs text-slate-500">
                         <span>{t.students.noStudentsInClass}</span>
@@ -614,9 +614,9 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                         </button>
                       </div>
                     ) : (
-                      <div className="p-3 sm:p-4 space-y-2">
-                        {/* Desktop Column Headers (hidden on mobile; mobile cards self-label each metric) */}
-                        <div className="hidden lg:grid lg:grid-cols-12 items-center gap-3 px-4 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                      <div>
+                        {/* Sticky Desktop Column Headers (stays pinned right under the 60px top bar while scrolling the class) */}
+                        <div className="hidden lg:grid lg:grid-cols-12 items-center gap-3 sticky top-[60px] z-20 bg-white/95 backdrop-blur-sm border-b border-slate-200 px-8 py-2.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-500 shadow-[0_4px_12px_-6px_rgba(17,26,33,0.12)]">
                           <div className="col-span-4">{t.students.columns.student}</div>
                           <div className="col-span-1 text-center">{t.reports.colEvals}</div>
                           <div className="col-span-1 text-center">{t.reports.colGlobal}</div>
@@ -626,7 +626,7 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                           <div className="col-span-2 text-right">{t.students.columns.actions}</div>
                         </div>
 
-                        <div className="space-y-2">
+                        <div className="p-3 sm:p-4 space-y-2">
                           {classStudents.map((student) => {
                             const metrics = metricsByStudentId.get(student.id) || {
                               totalEvals: 0,

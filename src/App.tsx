@@ -1179,7 +1179,7 @@ export function App() {
 
       <div className="flex-1 flex flex-col min-w-0 bg-[#111A21]">
         {/* Dark Charcoal Persistent Top Bar (Desktop & Mobile) */}
-        <header className="no-print sticky top-0 z-30 flex items-center justify-between gap-2 sm:gap-3 bg-[#111A21]/95 backdrop-blur-md px-3.5 py-3 sm:px-6 lg:px-10 text-white">
+        <header className="no-print sticky top-0 z-30 h-[60px] flex items-center justify-between gap-2 sm:gap-3 bg-[#111A21]/95 backdrop-blur-md px-3.5 sm:px-6 lg:px-10 text-white">
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
             <button
               type="button"
