@@ -83,6 +83,10 @@ import {
   type BatchPhotoItem,
   type BatchPhotoProgressState,
 } from './BatchPhotosReviewPanel';
+import {
+  ContinuousCameraModal,
+  type CapturedCameraPhoto,
+} from './ContinuousCameraModal';
 
 interface EvaluateModuleProps {
   students: Student[];
@@ -302,6 +306,9 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
   const [batchError, setBatchError] = useState<string | null>(null);
   const [failedPhotos, setFailedPhotos] = useState<FailedBatchPhoto[]>([]);
   const [batchItems, setBatchItems] = useState<BatchEvaluationItem[]>([]);
+  const [cameraModalTarget, setCameraModalTarget] = useState<
+    'batch' | 'individual' | 'reference' | null
+  >(null);
 
   // Sync when navigated directly from a student's dossier (and auto-select allowed subject for their class)
   useEffect(() => {
@@ -940,6 +947,94 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
 
     if (items.length > 0) {
       setBatchPhotos((prev) => [...prev, ...items]);
+    }
+  };
+
+  const handleFinishContinuousCamera = (captured: CapturedCameraPhoto[]) => {
+    const target = cameraModalTarget;
+    setCameraModalTarget(null);
+    if (captured.length === 0) return;
+
+    if (target === 'reference') {
+      const additions: ReferencePhotoItem[] = captured.map((photo, idx) => {
+        const id = `ref-cam-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
+        return {
+          id,
+          mimeType: 'image/jpeg',
+          base64Data: photo.optimized.base64Data,
+          fileName: photo.name,
+          previewUrl: photo.optimized.dataUrl,
+          sizeKb: photo.optimized.sizeKb,
+          storageAsset: {
+            id,
+            name: photo.name,
+            dataUrl: photo.optimized.dataUrl,
+            sizeKb: photo.optimized.sizeKb,
+          },
+        };
+      });
+      setReferencePhotos((prev) => [...prev, ...additions]);
+      setContextOpen(true);
+      onNotify(t.evaluate.cameraModal.addedToast(additions.length), 'success');
+      return;
+    }
+
+    if (target === 'individual') {
+      const additions: PreviewImage[] = captured.map((photo, idx) => {
+        const id = `img-cam-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
+        return {
+          id,
+          mimeType: 'image/jpeg',
+          base64Data: photo.optimized.base64Data,
+          fileName: photo.name,
+          previewUrl: photo.optimized.dataUrl,
+          storageAsset: {
+            id,
+            name: photo.name,
+            dataUrl: photo.optimized.dataUrl,
+            sizeKb: photo.optimized.sizeKb,
+          },
+        };
+      });
+      setIndividualDocx(null);
+      setDocxPreviewOpen(false);
+      setTranscribedImageSig('');
+      setImages((prev) => [...prev, ...additions]);
+      setEvalError(null);
+      onNotify(t.evaluate.cameraModal.addedToast(additions.length), 'success');
+      return;
+    }
+
+    const batchAdditions: BatchPhotoItem[] = captured.map((photo, idx) => {
+      const id = `bcam-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
+      optimizedCacheRef.current.set(id, photo.optimized);
+      return {
+        id,
+        file: photo.file,
+        name: photo.name,
+        sizeBytes: photo.file.size,
+        previewUrl: photo.optimized.dataUrl,
+        kind: 'image',
+        optimizedSizeKb: photo.optimized.sizeKb,
+        optimizedResult: photo.optimized,
+      };
+    });
+
+    setInputMode('photo_batch');
+    setBatchError(null);
+    setBatchPhotos((prev) => [...prev, ...batchAdditions]);
+    onNotify(t.evaluate.cameraModal.addedToast(batchAdditions.length), 'success');
+  };
+
+  const handleFallbackCameraFiles = (files: FileList | File[]) => {
+    const target = cameraModalTarget;
+    setCameraModalTarget(null);
+    if (target === 'reference') {
+      void handleReferencePhotoFiles(files);
+    } else if (target === 'individual') {
+      void handleImageFiles(files);
+    } else {
+      void handleAddBatchPhotos(files);
     }
   };
 
@@ -1945,7 +2040,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
             <button
               type="button"
               disabled={optimizingRefPhotos}
-              onClick={() => refCameraInputRef.current?.click()}
+              onClick={() => setCameraModalTarget('reference')}
               className="inline-flex items-center gap-1.5 rounded-full bg-[#00D09C] px-3.5 py-1.5 text-[11px] font-extrabold text-[#0B1F1A] hover:bg-[#00B588] transition disabled:opacity-50 min-h-[34px]"
             >
               <Camera className="h-3.5 w-3.5" />
@@ -2183,6 +2278,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                 onUpdateBatchItem={handleUpdateBatchItem}
                 onSaveAllValidated={handleSaveAllBatchValidated}
                 onOpenSettings={onOpenSettings}
+                onOpenContinuousCamera={() => setCameraModalTarget('batch')}
                 highlightUpload={step3Done && !step5HasWork}
                 highlightEvaluate={
                   step3Done && step5HasWork && !batchProcessing && batchItems.length === 0
@@ -2304,11 +2400,11 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              cameraInputRef.current?.click();
+                              setCameraModalTarget('individual');
                             }}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-2xs hover:bg-emerald-700 transition min-h-[38px]"
+                            className="inline-flex items-center gap-1.5 rounded-full bg-[#111A21] px-4 py-2 text-xs font-bold text-white shadow-2xs hover:bg-[#18222B] transition min-h-[38px]"
                           >
-                            <Camera className="h-3.5 w-3.5" />
+                            <Camera className="h-3.5 w-3.5 text-[#00D09C]" />
                             {t.evaluate.takePhotoBtn}
                           </button>
                           <span className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-slate-200 px-4 py-2 text-xs font-bold text-teal-700 shadow-2xs min-h-[38px]">
@@ -2647,6 +2743,15 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
           </div>
         </div>
       )}
+      {/* Full-Screen Continuous Camera Modal (getUserMedia batch exam scanner) */}
+      <ContinuousCameraModal
+        open={cameraModalTarget !== null}
+        qualityMode={settings.imageQualityMode || 'economy'}
+        t={t}
+        onFinish={handleFinishContinuousCamera}
+        onFallbackFilesSelected={handleFallbackCameraFiles}
+        onClose={() => setCameraModalTarget(null)}
+      />
     </div>
   );
 };

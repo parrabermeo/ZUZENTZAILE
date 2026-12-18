@@ -542,6 +542,32 @@ export const translations = {
         'Itsatsi irakurgaia eta galderak, edo igo probaren argazkia(k) (.jpg, .png). AAk erantzunak egiaztatzeko erabiliko ditu.',
       uploadRefPhotosBtn: 'Igo probaren / irakurgaiaren argazkia(k)',
       takePhotoBtn: 'Argazkia atera',
+      cameraModal: {
+        title: 'Kamera jarraitua',
+        photoCount: (n: number) => (n === 1 ? 'argazki 1' : `${n} argazki`),
+        openingCamera: 'Atzeko kamera irekitzen...',
+        liveHint: 'Enkoadratu azterketa eta sakatu botoia argazkia ateratzeko',
+        reviewBadge: 'Berrikusi argazkia',
+        acceptAndContinueBtn: 'Onartu eta jarraitu',
+        retakeBtn: 'Errepikatu',
+        finishBtn: 'Bukatu / Ez dago gehiagorik',
+        cancelLabel: 'Itxi kamera gorde gabe',
+        shutterLabel: 'Argazkia atera',
+        removeThumbLabel: 'Kendu argazkia',
+        switchToClassicBtn: 'Ireki fitxategi / kamera klasikoa',
+        retryCameraBtn: 'Saiatu berriro',
+        unsupportedError:
+          'Nabigatzaile honek ez du zuzeneko kamera (getUserMedia) onartzen edo ez dago HTTPS konexio seguruan.',
+        permissionDeniedError:
+          'Kamerarako baimena ukatu da. Baimendu kamera nabigatzailean edo erabili beheko hautatzaile klasikoa.',
+        genericCameraError:
+          'Ezin izan da kamera ireki. Egiaztatu beste aplikazio batek ez duela erabiltzen edo erabili hautatzaile klasikoa.',
+        addedToast: (n: number) =>
+          n === 1
+            ? 'Argazki 1 gehitu da ebaluazio-ilarara.'
+            : `${n} argazki gehitu dira ebaluazio-ilarara.`,
+        galleryFallbackBtn: 'Galeria',
+      },
       driveLinkLabel: 'Google Drive esteka',
       driveLinkPlaceholder: 'Google Drive esteka (https://drive.google.com/file/d/...)',
       driveLinkAddBtn: 'Kargatu',
@@ -1372,7 +1398,33 @@ export const translations = {
       contextReadingHint:
         'Pega el texto base y las preguntas, y/o sube foto(s) de la lectura y el examen (.jpg, .png). La IA las usará como fuente de verdad.',
       uploadRefPhotosBtn: 'Subir foto(s) de la prueba / lectura',
-      takePhotoBtn: 'Hacer foto',
+      takePhotoBtn: 'Sacar foto',
+      cameraModal: {
+        title: 'Cámara continua',
+        photoCount: (n: number) => (n === 1 ? '1 foto' : `${n} fotos`),
+        openingCamera: 'Abriendo cámara trasera...',
+        liveHint: 'Encuadra el examen y pulsa el disparador para capturar',
+        reviewBadge: 'Revisar foto',
+        acceptAndContinueBtn: 'Aceptar y seguir',
+        retakeBtn: 'Repetir',
+        finishBtn: 'Finalizar / No hay más trabajos',
+        cancelLabel: 'Cerrar cámara sin guardar',
+        shutterLabel: 'Sacar foto',
+        removeThumbLabel: 'Eliminar foto',
+        switchToClassicBtn: 'Abrir selector de cámara / archivos clásico',
+        retryCameraBtn: 'Reintentar cámara',
+        unsupportedError:
+          'Este navegador no soporta la cámara integrada (getUserMedia) o no está en una conexión HTTPS segura.',
+        permissionDeniedError:
+          'Permiso de cámara denegado. Permite el acceso en el navegador o usa el selector clásico de abajo.',
+        genericCameraError:
+          'No se pudo abrir la cámara. Comprueba que no esté en uso por otra app o usa el selector clásico.',
+        addedToast: (n: number) =>
+          n === 1
+            ? 'Se ha añadido 1 foto a la cola de evaluación.'
+            : `Se han añadido ${n} fotos a la cola de evaluación.`,
+        galleryFallbackBtn: 'Galería',
+      },
       driveLinkLabel: 'Enlace de Google Drive',
       driveLinkPlaceholder: 'Enlace de Google Drive (https://drive.google.com/file/d/...)',
       driveLinkAddBtn: 'Cargar',

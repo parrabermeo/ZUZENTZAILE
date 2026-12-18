@@ -88,6 +88,7 @@ interface BatchPhotosReviewPanelProps {
   ) => void;
   onSaveAllValidated: () => void;
   onOpenSettings: () => void;
+  onOpenContinuousCamera?: () => void;
   highlightUpload?: boolean;
   highlightEvaluate?: boolean;
   testTitle?: string;
@@ -123,6 +124,7 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
   onUpdateBatchItem,
   onSaveAllValidated,
   onOpenSettings,
+  onOpenContinuousCamera,
   highlightUpload = false,
   highlightEvaluate = false,
   testTitle,
@@ -284,7 +286,11 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    cameraInputRef.current?.click();
+                    if (onOpenContinuousCamera) {
+                      onOpenContinuousCamera();
+                    } else {
+                      cameraInputRef.current?.click();
+                    }
                   }}
                   className="inline-flex items-center gap-1.5 rounded-full bg-[#111A21] px-4 py-2 text-xs font-bold text-white shadow-2xs hover:bg-[#18222B] transition min-h-[38px]"
                 >
@@ -342,7 +348,13 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
                 <button
                   type="button"
                   disabled={processing}
-                  onClick={() => cameraInputRef.current?.click()}
+                  onClick={() => {
+                    if (onOpenContinuousCamera) {
+                      onOpenContinuousCamera();
+                    } else {
+                      cameraInputRef.current?.click();
+                    }
+                  }}
                   className="inline-flex items-center gap-1.5 rounded-full bg-[#111A21] px-3.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#18222B] disabled:opacity-50 transition min-h-[34px]"
                 >
                   <Camera className="h-3.5 w-3.5 text-[#00D09C]" />
