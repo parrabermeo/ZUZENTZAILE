@@ -102,8 +102,10 @@ export const PendingEmailsBellPopover: React.FC<PendingEmailsBellPopoverProps> =
 
     const results: PendingSessionItem[] = [];
     for (const session of visibleSessions) {
+      if (session.source === 'official_term_grade') continue;
       const pendingEntries: Array<{ entry: GroupedTestEntry; email: string }> = [];
       for (const entry of session.entries) {
+        if (entry.evaluation.source === 'official_term_grade') continue;
         if (entry.evaluation.emailSentAt) continue;
         const email = resolveValidStudentEmail(entry.student);
         if (email) {

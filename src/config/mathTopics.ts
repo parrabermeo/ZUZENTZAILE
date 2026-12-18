@@ -11,12 +11,12 @@ export const MATH_AXES: MathAxisMeta[] = [
   {
     id: 'zenbakikuntza',
     title: {
-      eu: 'Zenbakikuntza eta eragiketak',
-      es: 'Numeración y operaciones',
+      eu: 'Zenbakikuntza eta eragiketak (ZE)',
+      es: 'Numeración y operaciones (ZE)',
     },
     shortTitle: {
-      eu: 'Zenbakikuntza',
-      es: 'Numeración',
+      eu: 'ZE',
+      es: 'ZE',
     },
     description: {
       eu: 'Kalkulu zehatza, algoritmoak, propietateak, eragiketen hierarkia eta buruzko kalkulua.',
@@ -41,12 +41,12 @@ export const MATH_AXES: MathAxisMeta[] = [
   {
     id: 'problemak',
     title: {
-      eu: 'Problemen ebazpena',
-      es: 'Resolución de problemas',
+      eu: 'Problemen ebazpena (PE)',
+      es: 'Resolución de problemas (PE)',
     },
     shortTitle: {
-      eu: 'Problemak',
-      es: 'Problemas',
+      eu: 'PE',
+      es: 'PE',
     },
     description: {
       eu: 'Enuntziatuaren ulermena, estrategia egokia, prozedura zuzena eta erantzuna unitateekin.',

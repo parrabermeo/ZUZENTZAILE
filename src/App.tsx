@@ -80,6 +80,7 @@ import {
 } from './services/fileSyncService';
 import { LoginScreen } from './components/LoginScreen';
 import { createStudentRecord, generateNextStudentCode } from './utils/studentImporter';
+import { applyOfficialTermGradesSeed } from './utils/seedInitialTermGrades';
 import {
   normalizeEvaluationRecord,
   normalizeSavedTestDefinition,
@@ -322,11 +323,20 @@ export function App() {
 
       if (cancelled) return;
 
-      skipNextPersistRef.current = true;
-      setGroups(localResult.state.groups);
-      setStudents(localResult.state.students);
-      setRubrics(localResult.state.rubrics);
-      setSavedTests(localResult.state.savedTests || []);
+      const seededLocal = applyOfficialTermGradesSeed(
+        localResult.state.groups,
+        localResult.state.students
+      );
+      const localWorkspaceToUse =
+        seededLocal.addedCount > 0
+          ? { ...localResult.state, students: seededLocal.students }
+          : localResult.state;
+
+      skipNextPersistRef.current = seededLocal.addedCount === 0;
+      setGroups(localWorkspaceToUse.groups);
+      setStudents(localWorkspaceToUse.students);
+      setRubrics(localWorkspaceToUse.rubrics);
+      setSavedTests(localWorkspaceToUse.savedTests || []);
       setStorageMode(localResult.mode);
       setPcAutoSave((prev) => ({
         ...linkedState,
@@ -340,7 +350,7 @@ export function App() {
 
       // First-login automatic migration: if Firestore is empty and local data exists, upload everything
       try {
-        const seedRes = await seedFirestoreIfEmpty(localResult.state);
+        const seedRes = await seedFirestoreIfEmpty(localWorkspaceToUse);
         if (!cancelled && seedRes.uploaded) {
           pushToast(translations[settingsRef.current.language].toasts.firestoreMigrated, 'success');
         }
@@ -363,16 +373,27 @@ export function App() {
         (remoteState) => {
           void rehydrateWorkspaceImagesFromIdb(remoteState).then((hydratedRemote) => {
             if (cancelled) return;
-            skipNextPersistRef.current = true;
-            setGroups(hydratedRemote.groups);
-            setStudents(hydratedRemote.students);
-            setRubrics(hydratedRemote.rubrics);
-            setSavedTests(hydratedRemote.savedTests || []);
+            const seededRemote = applyOfficialTermGradesSeed(
+              hydratedRemote.groups,
+              hydratedRemote.students
+            );
+            const finalRemote =
+              seededRemote.addedCount > 0
+                ? { ...hydratedRemote, students: seededRemote.students }
+                : hydratedRemote;
+
+            // When idempotent seed adds missing 1. Ebaluazioa official grades, allow persist effect
+            // to write them once to Cloud Firestore + IndexedDB. On subsequent snapshots, addedCount === 0.
+            skipNextPersistRef.current = seededRemote.addedCount === 0;
+            setGroups(finalRemote.groups);
+            setStudents(finalRemote.students);
+            setRubrics(finalRemote.rubrics);
+            setSavedTests(finalRemote.savedTests || []);
             setStorageMode('firestore');
             hydratedRef.current = true;
 
             // Keep local IndexedDB mirror completely up-to-date while preserving local Base64 images
-            void saveWorkspaceToIdb(hydratedRemote).catch((idbErr) => {
+            void saveWorkspaceToIdb(finalRemote).catch((idbErr) => {
               console.error('[IndexedDB mirror save]', idbErr);
             });
           });

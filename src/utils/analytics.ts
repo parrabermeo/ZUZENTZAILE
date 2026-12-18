@@ -99,8 +99,8 @@ export function computeStudentTimelineData(
   modalityFilter: 'all' | 'reading' | 'writing' = 'all',
   typologyFilter: 'all' | TextTypologyId = 'all'
 ): TimelinePoint[] {
-  // Strictly chronological left-to-right (oldest -> newest)
-  const sorted = sortEvaluationsChronologically(evaluations);
+  // Strictly chronological left-to-right (oldest -> newest), excluding ungraded records
+  const sorted = sortEvaluationsChronologically(evaluations).filter((ev) => !ev.isUngraded);
   const filtered = sorted.filter((ev) => {
     if (modalityFilter === 'reading' && ev.type !== 'reading') return false;
     if (modalityFilter === 'writing' && ev.type !== 'writing') return false;
@@ -268,11 +268,12 @@ export function computeStudentRadarData(
 }
 
 export function computeStudentTrend(evaluations: EvaluationRecord[]): StudentTrendResult {
-  if (evaluations.length < 2) {
+  const graded = evaluations.filter((ev) => !ev.isUngraded);
+  if (graded.length < 2) {
     return { direction: 'none', delta: null };
   }
 
-  const sorted = sortEvaluationsChronologically(evaluations);
+  const sorted = sortEvaluationsChronologically(graded);
   const latest = sorted[sorted.length - 1].overallScore;
   const previousScores = sorted.slice(0, -1).map((e) => e.overallScore);
   const prevAvg = previousScores.reduce((a, b) => a + b, 0) / previousScores.length;

@@ -47,6 +47,15 @@ import { getScoreBadgeClasses, RUBRIC_LEVEL_BADGE_CLASSES } from '../utils/score
 import { getSubjectLabel, resolveEvaluationSubject } from '../utils/subjects';
 import { computeStudentTrend } from '../utils/analytics';
 import { getAllowedSubjectsForClass } from '../config/teacherPermissions';
+import {
+  EVALUATION_TERMS,
+  getEvaluationTermByDate,
+  getQualitativeBadgeClasses,
+  getQualitativeTooltip,
+  getTermBadgeClasses,
+  getTermLabel,
+  type TermFilterValue,
+} from '../utils/evaluationTerms';
 import { EvaluationEditorPanel } from './EvaluationEditorPanel';
 import { EmailReportButtons } from './EmailReportButtons';
 import { StudentEvolutionCharts } from './StudentEvolutionCharts';
@@ -77,9 +86,12 @@ function getInitials(name: string): string {
 }
 
 function computeAvg(evals: EvaluationRecord[]): number | null {
-  if (evals.length === 0) return null;
-  const sum = evals.reduce((acc, ev) => acc + (Number(ev.overallScore) || 0), 0);
-  return Number((sum / evals.length).toFixed(1));
+  const numeric = evals.filter(
+    (ev) => ev.source !== 'official_term_grade' && !ev.isUngraded
+  );
+  if (numeric.length === 0) return null;
+  const sum = numeric.reduce((acc, ev) => acc + (Number(ev.overallScore) || 0), 0);
+  return Number((sum / numeric.length).toFixed(1));
 }
 
 function formatDisplayDate(isoDate: string): string {
@@ -107,13 +119,14 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
   onNotify,
 }) => {
   const [printOnlyBoletin, setPrintOnlyBoletin] = useState(false);
+  const [termFilter, setTermFilter] = useState<TermFilterValue>('all');
 
   const allowedSubjects = useMemo(
     () => getAllowedSubjectsForClass(teacherEmail, group?.name),
     [teacherEmail, group?.name]
   );
 
-  // Evaluations strictly scoped per allowed subject
+  // Evaluations strictly scoped per allowed subject and active term filter
   const evalsBySubject = useMemo(() => {
     const map: Record<SubjectId, EvaluationRecord[]> = {
       euskera: [],
@@ -123,15 +136,15 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
     };
     for (const ev of student.evaluations) {
       const subj = resolveEvaluationSubject(ev);
-      if (allowedSubjects.includes(subj)) {
-        map[subj].push(ev);
-      }
+      if (!allowedSubjects.includes(subj)) continue;
+      if (termFilter !== 'all' && getEvaluationTermByDate(ev.date) !== termFilter) continue;
+      map[subj].push(ev);
     }
     for (const key of Object.keys(map) as SubjectId[]) {
       map[key].sort((a, b) => b.date.localeCompare(a.date));
     }
     return map;
-  }, [student.evaluations, allowedSubjects]);
+  }, [student.evaluations, allowedSubjects, termFilter]);
 
   const [activeSubject, setActiveSubject] = useState<SubjectId>(() => {
     if (activeSubjectFilter !== 'all' && allowedSubjects.includes(activeSubjectFilter)) {
@@ -458,6 +471,56 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
 
     const evaluationBreakdownContent = (
       <div className="space-y-6">
+        {/* 0. Official Term Indicators (ZE / ENE / PE or OJ / OJE — excluding JP) */}
+        {ev.source === 'official_term_grade' && ev.officialIndicators && (
+          <section className="space-y-3">
+            <h4 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-500">
+              <ClipboardCheck className="h-4 w-4 text-[#00A87E]" />
+              {t.subjects.sourceBadges.officialTermGrade} ·{' '}
+              {getTermLabel(getEvaluationTermByDate(ev.date), lang, false)}
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {(['ZE', 'ENE', 'PE', 'OJ', 'OJE'] as const).map((indKey) => {
+                const code = ev.officialIndicators?.[indKey];
+                if (code === undefined) return null;
+                const fullName =
+                  indKey === 'ZE'
+                    ? t.subjects.terms.zeFull
+                    : indKey === 'ENE'
+                      ? t.subjects.terms.eneFull
+                      : indKey === 'PE'
+                        ? t.subjects.terms.peFull
+                        : indKey === 'OJ'
+                          ? t.subjects.terms.ojFull
+                          : t.subjects.terms.ojeFull;
+                return (
+                  <div
+                    key={indKey}
+                    className="rounded-2xl bg-[#F2F4F7] p-3.5 flex items-center justify-between gap-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                        {indKey}
+                      </p>
+                      <p className="text-xs font-bold text-[#111A21] truncate" title={fullName}>
+                        {fullName}
+                      </p>
+                    </div>
+                    <span
+                      title={getQualitativeTooltip(code)}
+                      className={`shrink-0 rounded-full border px-3 py-1 text-xs font-extrabold ${getQualitativeBadgeClasses(
+                        code
+                      )}`}
+                    >
+                      {code ?? '—'}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         {/* 1. Rubric Criteria Breakdown */}
         {ev.criteriaResults && ev.criteriaResults.length > 0 && (
           <section className="space-y-3">
@@ -761,12 +824,30 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
                   <Calendar className="h-3 w-3 text-[#00A87E]" />
                   {formatDisplayDate(ev.date)}
                 </span>
+                {(() => {
+                  const evTerm = getEvaluationTermByDate(ev.date);
+                  return (
+                    <span
+                      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-extrabold shrink-0 ${getTermBadgeClasses(
+                        evTerm
+                      )}`}
+                    >
+                      {getTermLabel(evTerm, lang, true)}
+                    </span>
+                  );
+                })()}
                 <h3 className="text-sm sm:text-base font-extrabold text-[#111A21] leading-snug truncate max-w-full sm:max-w-md">
                   {ev.title}
                 </h3>
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#F2F4F7] px-2.5 py-0.5 text-[11px] font-bold text-slate-600 shrink-0">
-                  {modalityPillText}
-                </span>
+                {ev.source === 'official_term_grade' ? (
+                  <span className="inline-flex items-center rounded-full bg-[#111A21] px-2.5 py-0.5 text-[10px] font-extrabold text-[#00D09C] shrink-0">
+                    {t.subjects.sourceBadges.officialTermGrade}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#F2F4F7] px-2.5 py-0.5 text-[11px] font-bold text-slate-600 shrink-0">
+                    {modalityPillText}
+                  </span>
+                )}
                 {ev.emailSentAt && (
                   <span
                     className="inline-flex items-center gap-1 rounded-full border border-[#00D09C]/30 bg-[#00D09C]/15 px-2.5 py-0.5 text-[10px] font-bold text-[#008663] shrink-0"
@@ -785,16 +866,44 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
 
           {/* Right side: Semantic Score Badge + Subtle Expand/Collapse Indicator */}
           <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
-            <div
-              className={`flex items-baseline gap-1 rounded-full border px-3.5 py-1 ${getScoreBadgeClasses(
-                ev.overallScore
-              )}`}
-            >
-              <span className="text-base sm:text-lg font-extrabold tabular-nums">
-                {ev.overallScore.toFixed(1)}
-              </span>
-              <span className="text-[11px] font-bold opacity-75">/ 10</span>
-            </div>
+            {ev.source === 'official_term_grade' ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {ev.officialIndicators &&
+                  (['ZE', 'ENE', 'PE', 'OJ', 'OJE'] as const).map((indKey) => {
+                    const val = ev.officialIndicators?.[indKey];
+                    if (val === undefined) return null;
+                    return (
+                      <span
+                        key={indKey}
+                        title={getQualitativeTooltip(val)}
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${getQualitativeBadgeClasses(
+                          val
+                        )}`}
+                      >
+                        {indKey}: {val ?? '—'}
+                      </span>
+                    );
+                  })}
+                <span
+                  className={`rounded-full border px-3 py-1 text-xs font-extrabold ${getQualitativeBadgeClasses(
+                    ev.qualitativeFinal
+                  )}`}
+                >
+                  {ev.qualitativeFinal || t.subjects.terms.ungraded}
+                </span>
+              </div>
+            ) : (
+              <div
+                className={`flex items-baseline gap-1 rounded-full border px-3.5 py-1 ${getScoreBadgeClasses(
+                  ev.overallScore
+                )}`}
+              >
+                <span className="text-base sm:text-lg font-extrabold tabular-nums">
+                  {ev.overallScore.toFixed(1)}
+                </span>
+                <span className="text-[11px] font-bold opacity-75">/ 10</span>
+              </div>
+            )}
 
             {!forceExpandedForPrint && (
               <span
@@ -1202,6 +1311,10 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
                   ? computeAvg(list.filter((e) => e.mathAxis === 'problemak'))
                   : null;
 
+              const officialEv = list.find((e) => e.source === 'official_term_grade') || null;
+              const officialFinalLabel = officialEv?.qualitativeFinal ?? null;
+              const officialInds = officialEv?.officialIndicators ?? null;
+
               return (
                 <button
                   key={subj}
@@ -1223,21 +1336,39 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
                   </div>
 
                   {subj === 'ingurune' ? (
-                    <div className="grid grid-cols-2 gap-2 text-center">
-                      <div className="rounded-xl bg-[#111A21] px-2.5 py-1.5">
-                        <p className="text-[9px] font-bold text-slate-400 truncate">
+                    <div className="grid grid-cols-3 gap-1.5 text-center">
+                      <div className="rounded-xl bg-[#111A21] px-2 py-1.5">
+                        <p className="text-[8px] font-bold text-slate-400 truncate">
                           {t.reports.colGlobal}
                         </p>
-                        <p className="text-base font-extrabold text-[#00D09C] tabular-nums">
-                          {globalScore !== null ? globalScore.toFixed(1) : '—'}
+                        <p className="text-xs font-extrabold text-[#00D09C] truncate tabular-nums">
+                          {termFilter === '1eb' && officialFinalLabel
+                            ? officialFinalLabel === 'Kalifikatu gabe'
+                              ? 'KG'
+                              : officialFinalLabel
+                            : globalScore !== null
+                              ? globalScore.toFixed(1)
+                              : officialFinalLabel
+                                ? officialFinalLabel === 'Kalifikatu gabe'
+                                  ? 'KG'
+                                  : officialFinalLabel
+                                : '—'}
                         </p>
                       </div>
-                      <div className="rounded-xl bg-[#111A21] px-2.5 py-1.5">
-                        <p className="text-[9px] font-bold text-slate-400 truncate">
-                          {t.reports.colEvals}
+                      <div className="rounded-xl bg-[#111A21] px-2 py-1.5">
+                        <p className="text-[8px] font-bold text-slate-400 truncate">
+                          {t.subjects.studentColumns.oj}
                         </p>
-                        <p className="text-base font-extrabold text-white tabular-nums">
-                          {list.length}
+                        <p className="text-xs font-extrabold text-white tabular-nums">
+                          {officialInds?.OJ ?? '—'}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-[#111A21] px-2 py-1.5">
+                        <p className="text-[8px] font-bold text-slate-400 truncate">
+                          {t.subjects.studentColumns.oje}
+                        </p>
+                        <p className="text-xs font-extrabold text-white tabular-nums">
+                          {officialInds?.OJE ?? '—'}
                         </p>
                       </div>
                     </div>
@@ -1247,26 +1378,48 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
                         <p className="text-[8px] font-bold text-slate-400 truncate">
                           {t.reports.colGlobal}
                         </p>
-                        <p className="text-sm font-extrabold text-[#00D09C] tabular-nums">
-                          {globalScore !== null ? globalScore.toFixed(1) : '—'}
+                        <p className="text-xs font-extrabold text-[#00D09C] truncate tabular-nums">
+                          {termFilter === '1eb' && officialFinalLabel
+                            ? officialFinalLabel === 'Kalifikatu gabe'
+                              ? 'KG'
+                              : officialFinalLabel
+                            : globalScore !== null
+                              ? globalScore.toFixed(1)
+                              : officialFinalLabel
+                                ? officialFinalLabel === 'Kalifikatu gabe'
+                                  ? 'KG'
+                                  : officialFinalLabel
+                                : '—'}
                         </p>
                       </div>
                       <div className="rounded-xl bg-[#111A21] px-2 py-1.5">
-                        <p className="text-[8px] font-bold text-slate-400 truncate">ZENB</p>
-                        <p className="text-sm font-extrabold text-white tabular-nums">
-                          {col2Val !== null ? col2Val.toFixed(1) : '—'}
+                        <p className="text-[8px] font-bold text-slate-400 truncate">ZE</p>
+                        <p className="text-xs font-extrabold text-white tabular-nums">
+                          {termFilter === '1eb' && officialInds?.ZE
+                            ? officialInds.ZE
+                            : col2Val !== null
+                              ? col2Val.toFixed(1)
+                              : officialInds?.ZE ?? '—'}
                         </p>
                       </div>
                       <div className="rounded-xl bg-[#111A21] px-2 py-1.5">
                         <p className="text-[8px] font-bold text-slate-400 truncate">ENE</p>
-                        <p className="text-sm font-extrabold text-white tabular-nums">
-                          {col3Val !== null ? col3Val.toFixed(1) : '—'}
+                        <p className="text-xs font-extrabold text-white tabular-nums">
+                          {termFilter === '1eb' && officialInds?.ENE
+                            ? officialInds.ENE
+                            : col3Val !== null
+                              ? col3Val.toFixed(1)
+                              : officialInds?.ENE ?? '—'}
                         </p>
                       </div>
                       <div className="rounded-xl bg-[#111A21] px-2 py-1.5">
-                        <p className="text-[8px] font-bold text-slate-400 truncate">PROB</p>
-                        <p className="text-sm font-extrabold text-white tabular-nums">
-                          {mathProbVal !== null ? mathProbVal.toFixed(1) : '—'}
+                        <p className="text-[8px] font-bold text-slate-400 truncate">PE</p>
+                        <p className="text-xs font-extrabold text-white tabular-nums">
+                          {termFilter === '1eb' && officialInds?.PE
+                            ? officialInds.PE
+                            : mathProbVal !== null
+                              ? mathProbVal.toFixed(1)
+                              : officialInds?.PE ?? '—'}
                         </p>
                       </div>
                     </div>
@@ -1351,6 +1504,32 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
           })}
         </div>
       )}
+
+      {/* Term Filter Bar (Guztiak / 1. Ebaluazioa / 2. Ebaluazioa / 3. Ebaluazioa) */}
+      <div className="no-print dossier-non-boletin flex flex-wrap items-center gap-1.5 rounded-2xl bg-white px-4 py-2.5 shadow-[0_1px_8px_rgba(17,26,33,0.04)] border border-[#111A21]/[0.05]">
+        <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mr-1.5">
+          {t.subjects.terms.filterLabel}:
+        </span>
+        {(['all', ...EVALUATION_TERMS] as TermFilterValue[]).map((termVal) => {
+          const active = termFilter === termVal;
+          const label =
+            termVal === 'all' ? t.subjects.terms.all : getTermLabel(termVal, lang, false);
+          return (
+            <button
+              key={termVal}
+              type="button"
+              onClick={() => setTermFilter(termVal)}
+              className={`rounded-full px-3 py-1.5 text-xs font-extrabold transition ${
+                active
+                  ? 'bg-[#111A21] text-[#00D09C] shadow-xs'
+                  : 'bg-[#F2F4F7] text-slate-600 hover:bg-[#E6EAF0] hover:text-[#111A21]'
+              }`}
+            >
+              {label}
+            </button>
+          );
+        })}
+      </div>
 
       {/* MODULE 4: Chronological Evolution Line Chart + Competency Radar Chart (scoped to active subject) */}
       <div className="dossier-non-boletin">

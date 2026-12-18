@@ -10,7 +10,31 @@ export type InguruneTopicId =
 
 export type MathAxisId = 'zenbakikuntza' | 'ene' | 'problemak';
 
-export type EvaluationSource = 'ai_rubric' | 'manual' | 'teacher_graded_scan';
+export type EvaluationSource =
+  | 'ai_rubric'
+  | 'manual'
+  | 'teacher_graded_scan'
+  | 'official_term_grade';
+
+export type EvaluationTermId = '1eb' | '2eb' | '3eb';
+
+export type QualitativeGradeCode = 'BI' | 'OO' | 'O' | 'NA' | 'GU';
+
+export type QualitativeFinalLabel =
+  | 'Bikain'
+  | 'Oso ongi'
+  | 'Ongi'
+  | 'Nahikoa'
+  | 'Gutxiegi'
+  | 'Kalifikatu gabe';
+
+export interface OfficialTermIndicators {
+  ZE?: QualitativeGradeCode | null;
+  ENE?: QualitativeGradeCode | null;
+  PE?: QualitativeGradeCode | null;
+  OJ?: QualitativeGradeCode | null;
+  OJE?: QualitativeGradeCode | null;
+}
 
 export type ModalityEs = 'comprension' | 'expresion';
 
@@ -194,7 +218,10 @@ export interface EvaluationRecord {
   mathAxis?: MathAxisId;
   mathTopicId?: string;
   mathTopicTitle?: string;
-  source?: EvaluationSource; // 'ai_rubric' | 'manual' | 'teacher_graded_scan'
+  source?: EvaluationSource; // 'ai_rubric' | 'manual' | 'teacher_graded_scan' | 'official_term_grade'
+  officialIndicators?: OfficialTermIndicators;
+  qualitativeFinal?: QualitativeFinalLabel;
+  isUngraded?: boolean;
   teacherNote?: string;
   rubricId?: string;
   rubricTitle?: string;
@@ -215,7 +242,8 @@ export interface EvaluationRecord {
     | 'docx_batch'
     | 'pdf_batch'
     | 'manual'
-    | 'teacher_graded_scan';
+    | 'teacher_graded_scan'
+    | 'official_term_grade';
   photoNumbers?: string;
   transcription?: string;
   extractedText?: string; // Plain text extracted from a digital Word (.docx) submission (synced to Firestore & IndexedDB)

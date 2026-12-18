@@ -73,6 +73,15 @@ import {
   getAllowedSubjectsForTeacher,
 } from '../config/teacherPermissions';
 import { compareStudentsBySurname } from '../utils/studentSort';
+import {
+  EVALUATION_TERMS,
+  getEvaluationTermByDate,
+  getQualitativeBadgeClasses,
+  getQualitativeTooltip,
+  getTermBadgeClasses,
+  getTermLabel,
+  type TermFilterValue,
+} from '../utils/evaluationTerms';
 import { AddLateSubmissionModal } from './AddLateSubmissionModal';
 import {
   EditTestSessionModal,
@@ -179,11 +188,13 @@ export function buildTestSessions(
       const effectiveSubject = resolveEvaluationSubject(ev);
       const normalizedTitle = ev.title.trim().toLowerCase();
       const subKey =
-        effectiveSubject === 'ingurune'
-          ? ev.inguruneTopicId || ''
-          : effectiveSubject === 'matematika'
-            ? `${ev.mathAxis || ''}::${ev.mathTopicId || ''}`
-            : `${ev.type}::${ev.typology || ''}`;
+        ev.source === 'official_term_grade'
+          ? 'official_term_grade'
+          : effectiveSubject === 'ingurune'
+            ? ev.inguruneTopicId || ''
+            : effectiveSubject === 'matematika'
+              ? `${ev.mathAxis || ''}::${ev.mathTopicId || ''}`
+              : `${ev.type}::${ev.typology || ''}`;
       const key = `${effectiveGroupId}::${effectiveSubject}::${ev.date}::${subKey}::${normalizedTitle}`;
       const evImages = extractReferenceImagesFromRecord(ev, `ev-${ev.id}`);
 
@@ -246,12 +257,13 @@ export function buildTestSessions(
   }
 
   const sessions = Array.from(sessionMap.values()).map((session) => {
-    const sum = session.entries.reduce(
+    const gradedEntries = session.entries.filter((entry) => !entry.evaluation.isUngraded);
+    const sum = gradedEntries.reduce(
       (acc, entry) => acc + (Number(entry.evaluation.overallScore) || 0),
       0
     );
     const avg =
-      session.entries.length > 0 ? Number((sum / session.entries.length).toFixed(1)) : 0;
+      gradedEntries.length > 0 ? Number((sum / gradedEntries.length).toFixed(1)) : 0;
 
     session.entries.sort((a, b) => compareStudentsBySurname(a.student, b.student));
     return {
@@ -352,6 +364,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
   const [groupFilter, setGroupFilter] = useState<string>('all');
   const [subjectFilter, setSubjectFilter] = useState<'all' | SubjectId>(activeSubjectFilter);
   const [modalityFilter, setModalityFilter] = useState<'all' | SkillMode>('all');
+  const [termFilter, setTermFilter] = useState<TermFilterValue>('all');
 
   useEffect(() => {
     setSubjectFilter(activeSubjectFilter);
@@ -542,29 +555,31 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
       if (groupFilter !== 'all' && session.groupId !== groupFilter) return false;
       if (subjectFilter !== 'all' && session.asignatura !== subjectFilter) return false;
       if (modalityFilter !== 'all' && session.type !== modalityFilter) return false;
+      if (termFilter !== 'all' && getEvaluationTermByDate(session.date) !== termFilter) return false;
       if (q && !session.title.toLowerCase().includes(q) && !session.groupName.toLowerCase().includes(q)) {
         return false;
       }
       return true;
     });
-  }, [allSessions, groupFilter, subjectFilter, modalityFilter, searchQuery]);
+  }, [allSessions, groupFilter, subjectFilter, modalityFilter, termFilter, searchQuery]);
 
   const totalSubmissions = useMemo(
-    () => allSessions.reduce((acc, s) => acc + s.entries.length, 0),
-    [allSessions]
+    () => filteredSessions.reduce((acc, s) => acc + s.entries.length, 0),
+    [filteredSessions]
   );
 
   const globalAvg = useMemo(() => {
     let sum = 0;
     let count = 0;
-    for (const s of allSessions) {
+    for (const s of filteredSessions) {
       for (const e of s.entries) {
+        if (e.evaluation.isUngraded) continue;
         sum += Number(e.evaluation.overallScore) || 0;
         count += 1;
       }
     }
     return count > 0 ? Number((sum / count).toFixed(1)) : null;
-  }, [allSessions]);
+  }, [filteredSessions]);
 
   const toggleClassExpanded = (groupId: string) => {
     setExpandedClassIds((prev) => ({
@@ -592,7 +607,8 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
     searchQuery.trim().length > 0 ||
     groupFilter !== 'all' ||
     subjectFilter !== 'all' ||
-    modalityFilter !== 'all';
+    modalityFilter !== 'all' ||
+    termFilter !== 'all';
 
   // Organize filtered test sessions by Class -> Level 2 groups (Irakurmena/Idazmena, Ingurune Topics, or Matematika Axes)
   const classBuckets = useMemo(() => {
@@ -963,7 +979,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
             </span>
           </div>
           <p className="mt-2.5 text-3xl font-extrabold text-white tabular-nums">
-            {allSessions.length}
+            {filteredSessions.length}
           </p>
         </div>
 
@@ -1001,54 +1017,84 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
 
       {/* Filters Toolbar */}
       {allSessions.length > 0 && (
-        <div className="flex flex-col gap-3 rounded-3xl bg-white p-4 shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05] md:flex-row md:items-center md:justify-between">
-          <div className="relative flex-1 max-w-md">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={t.history.searchPlaceholder}
-              className="w-full rounded-full border border-transparent bg-[#F2F4F7] py-2.5 pl-10 pr-4 text-xs font-medium text-[#111A21] placeholder:text-slate-400 focus:border-[#00D09C] focus:bg-white focus:outline-none transition"
-            />
+        <div className="space-y-3 rounded-3xl bg-white p-4 shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05]">
+          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            <div className="relative flex-1 max-w-md">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={t.history.searchPlaceholder}
+                className="w-full rounded-full border border-transparent bg-[#F2F4F7] py-2.5 pl-10 pr-4 text-xs font-medium text-[#111A21] placeholder:text-slate-400 focus:border-[#00D09C] focus:bg-white focus:outline-none transition"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={subjectFilter}
+                onChange={(e) => setSubjectFilter(e.target.value as 'all' | SubjectId)}
+                className="rounded-full border border-transparent bg-[#F2F4F7] px-3.5 py-2 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none"
+              >
+                <option value="all">{t.history.allSubjects}</option>
+                {allowedSubjects.map((subj) => (
+                  <option key={subj} value={subj}>
+                    {getSubjectLabel(subj, lang)}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={groupFilter}
+                onChange={(e) => setGroupFilter(e.target.value)}
+                className="rounded-full border border-transparent bg-[#F2F4F7] px-3.5 py-2 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none"
+              >
+                <option value="all">{t.history.allGroups}</option>
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={modalityFilter}
+                onChange={(e) => setModalityFilter(e.target.value as 'all' | SkillMode)}
+                className="rounded-full border border-transparent bg-[#F2F4F7] px-3.5 py-2 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none"
+              >
+                <option value="all">{t.history.allModalities}</option>
+                <option value="reading">{t.rubrics.readingCardTitle}</option>
+                <option value="writing">{t.rubrics.writingCardTitle}</option>
+              </select>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              value={subjectFilter}
-              onChange={(e) => setSubjectFilter(e.target.value as 'all' | SubjectId)}
-              className="rounded-full border border-transparent bg-[#F2F4F7] px-3.5 py-2 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none"
-            >
-              <option value="all">{t.history.allSubjects}</option>
-              {allowedSubjects.map((subj) => (
-                <option key={subj} value={subj}>
-                  {getSubjectLabel(subj, lang)}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={groupFilter}
-              onChange={(e) => setGroupFilter(e.target.value)}
-              className="rounded-full border border-transparent bg-[#F2F4F7] px-3.5 py-2 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none"
-            >
-              <option value="all">{t.history.allGroups}</option>
-              {groups.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.name}
-                </option>
-              ))}
-            </select>
-
-            <select
-              value={modalityFilter}
-              onChange={(e) => setModalityFilter(e.target.value as 'all' | SkillMode)}
-              className="rounded-full border border-transparent bg-[#F2F4F7] px-3.5 py-2 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none"
-            >
-              <option value="all">{t.history.allModalities}</option>
-              <option value="reading">{t.rubrics.readingCardTitle}</option>
-              <option value="writing">{t.rubrics.writingCardTitle}</option>
-            </select>
+          {/* Term Filter Bar (Guztiak / 1. Ebaluazioa / 2. Ebaluazioa / 3. Ebaluazioa) */}
+          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
+            <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mr-1.5">
+              {t.subjects.terms.filterLabel}:
+            </span>
+            {(['all', ...EVALUATION_TERMS] as TermFilterValue[]).map((termVal) => {
+              const active = termFilter === termVal;
+              const label =
+                termVal === 'all'
+                  ? t.subjects.terms.all
+                  : getTermLabel(termVal, lang, false);
+              return (
+                <button
+                  key={termVal}
+                  type="button"
+                  onClick={() => setTermFilter(termVal)}
+                  className={`rounded-full px-3 py-1.5 text-xs font-extrabold transition ${
+                    active
+                      ? 'bg-[#111A21] text-[#00D09C] shadow-xs'
+                      : 'bg-[#F2F4F7] text-slate-600 hover:bg-[#E6EAF0] hover:text-[#111A21]'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
@@ -1081,6 +1127,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
               setGroupFilter('all');
               setSubjectFilter('all');
               setModalityFilter('all');
+              setTermFilter('all');
               setSearchQuery('');
             }}
             className="rounded-full bg-[#111A21] px-4 py-2 text-xs font-bold text-white hover:bg-[#18222B] transition"
@@ -1114,24 +1161,52 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
             }> = [];
 
             if (subjectFilter === 'ingurune') {
+              const officialIng = inguruneSessions.filter(
+                (s) => s.source === 'official_term_grade'
+              );
+              if (officialIng.length > 0) {
+                modalities.push({
+                  key: 'ing:official',
+                  title: t.subjects.sourceBadges.officialTermGrade,
+                  sessions: officialIng,
+                  icon: Award,
+                  iconClasses: 'bg-[#111A21] text-[#00D09C]',
+                });
+              }
               for (const topic of INGURUNE_TOPICS) {
                 modalities.push({
                   key: `ing:${topic.id}`,
                   title: topic.title,
                   sessions: inguruneSessions.filter(
-                    (s) => (s.inguruneTopicId || 'europa_migrazioak') === topic.id
+                    (s) =>
+                      s.source !== 'official_term_grade' &&
+                      (s.inguruneTopicId || 'europa_migrazioak') === topic.id
                   ),
                   icon: Leaf,
                   iconClasses: 'bg-[#00D09C] text-[#0B1F1A]',
                 });
               }
             } else if (subjectFilter === 'matematika') {
+              const officialMath = mathSessions.filter(
+                (s) => s.source === 'official_term_grade'
+              );
+              if (officialMath.length > 0) {
+                modalities.push({
+                  key: 'mat:official',
+                  title: t.subjects.sourceBadges.officialTermGrade,
+                  sessions: officialMath,
+                  icon: Award,
+                  iconClasses: 'bg-[#00D09C] text-[#0B1F1A]',
+                });
+              }
               for (const axis of MATH_AXES) {
                 modalities.push({
                   key: `mat:${axis.id}`,
                   title: axis.title[lang],
                   sessions: mathSessions.filter(
-                    (s) => (s.mathAxis || 'zenbakikuntza') === axis.id
+                    (s) =>
+                      s.source !== 'official_term_grade' &&
+                      (s.mathAxis || 'zenbakikuntza') === axis.id
                   ),
                   icon: Calculator,
                   iconClasses: 'bg-[#111A21] text-[#00D09C]',
@@ -1158,9 +1233,23 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
               );
 
               if (subjectFilter === 'all' && inguruneSessions.length > 0) {
+                const officialIng = inguruneSessions.filter(
+                  (s) => s.source === 'official_term_grade'
+                );
+                if (officialIng.length > 0) {
+                  modalities.push({
+                    key: 'ing:official',
+                    title: `${t.subjects.inguruneShort} · ${t.subjects.sourceBadges.officialTermGrade}`,
+                    sessions: officialIng,
+                    icon: Award,
+                    iconClasses: 'bg-[#111A21] text-[#00D09C]',
+                  });
+                }
                 for (const topic of INGURUNE_TOPICS) {
                   const topicList = inguruneSessions.filter(
-                    (s) => (s.inguruneTopicId || 'europa_migrazioak') === topic.id
+                    (s) =>
+                      s.source !== 'official_term_grade' &&
+                      (s.inguruneTopicId || 'europa_migrazioak') === topic.id
                   );
                   if (topicList.length > 0) {
                     modalities.push({
@@ -1175,9 +1264,23 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
               }
 
               if (subjectFilter === 'all' && mathSessions.length > 0) {
+                const officialMath = mathSessions.filter(
+                  (s) => s.source === 'official_term_grade'
+                );
+                if (officialMath.length > 0) {
+                  modalities.push({
+                    key: 'mat:official',
+                    title: `${t.subjects.matematikaShort} · ${t.subjects.sourceBadges.officialTermGrade}`,
+                    sessions: officialMath,
+                    icon: Award,
+                    iconClasses: 'bg-[#00D09C]/20 text-[#007D5E]',
+                  });
+                }
                 for (const axis of MATH_AXES) {
                   const axisList = mathSessions.filter(
-                    (s) => (s.mathAxis || 'zenbakikuntza') === axis.id
+                    (s) =>
+                      s.source !== 'official_term_grade' &&
+                      (s.mathAxis || 'zenbakikuntza') === axis.id
                   );
                   if (axisList.length > 0) {
                     modalities.push({
@@ -1311,25 +1414,44 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                             <Calendar className="h-3 w-3 text-[#00A87E]" />
                             {session.date}
                           </span>
-                          {session.asignatura === 'ingurune' && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
-                              <Leaf className="h-3 w-3 shrink-0" />
-                              {session.inguruneTopicTitle ||
-                                getInguruneTopicTitle(session.inguruneTopicId)}
-                            </span>
-                          )}
-                          {session.asignatura === 'matematika' && (
-                            <>
-                              <span className="inline-flex items-center gap-1 rounded-full bg-[#111A21] px-2.5 py-0.5 text-[11px] font-bold text-[#00D09C]">
-                                <Calculator className="h-3 w-3 shrink-0" />
-                                {getMathAxisLabel(session.mathAxis, lang, true)}
+                          {(() => {
+                            const sessionTerm = getEvaluationTermByDate(session.date);
+                            return (
+                              <span
+                                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${getTermBadgeClasses(
+                                  sessionTerm
+                                )}`}
+                              >
+                                {getTermLabel(sessionTerm, lang, true)}
                               </span>
-                              {session.mathTopicTitle && (
-                                <span className="inline-flex items-center rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[10px] font-bold text-amber-900 max-w-[260px] truncate">
-                                  {session.mathTopicTitle}
+                            );
+                          })()}
+                          {session.asignatura === 'ingurune' &&
+                            session.source !== 'official_term_grade' && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                                <Leaf className="h-3 w-3 shrink-0" />
+                                {session.inguruneTopicTitle ||
+                                  getInguruneTopicTitle(session.inguruneTopicId)}
+                              </span>
+                            )}
+                          {session.asignatura === 'matematika' &&
+                            session.source !== 'official_term_grade' && (
+                              <>
+                                <span className="inline-flex items-center gap-1 rounded-full bg-[#111A21] px-2.5 py-0.5 text-[11px] font-bold text-[#00D09C]">
+                                  <Calculator className="h-3 w-3 shrink-0" />
+                                  {getMathAxisLabel(session.mathAxis, lang, true)}
                                 </span>
-                              )}
-                            </>
+                                {session.mathTopicTitle && (
+                                  <span className="inline-flex items-center rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[10px] font-bold text-amber-900 max-w-[260px] truncate">
+                                    {session.mathTopicTitle}
+                                  </span>
+                                )}
+                              </>
+                            )}
+                          {session.source === 'official_term_grade' && (
+                            <span className="inline-flex items-center rounded-full bg-[#111A21] px-2.5 py-0.5 text-[10px] font-extrabold text-[#00D09C]">
+                              {t.subjects.sourceBadges.officialTermGrade}
+                            </span>
                           )}
                           {isLanguageSubject(session.asignatura) &&
                             session.type === 'writing' &&
@@ -1557,13 +1679,41 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                                   </span>
                                 </span>
                               )}
-                              <span
-                                className={`rounded-full border px-3 py-1 text-xs font-extrabold tabular-nums ${getScoreBadgeClasses(
-                                  entry.evaluation.overallScore
-                                )}`}
-                              >
-                                {entry.evaluation.overallScore.toFixed(1)} / 10
-                              </span>
+                              {entry.evaluation.source === 'official_term_grade' ? (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {entry.evaluation.officialIndicators &&
+                                    (['ZE', 'ENE', 'PE', 'OJ', 'OJE'] as const).map((indKey) => {
+                                      const val = entry.evaluation.officialIndicators?.[indKey];
+                                      if (val === undefined) return null;
+                                      return (
+                                        <span
+                                          key={indKey}
+                                          title={getQualitativeTooltip(val)}
+                                          className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${getQualitativeBadgeClasses(
+                                            val
+                                          )}`}
+                                        >
+                                          {indKey}: {val ?? '—'}
+                                        </span>
+                                      );
+                                    })}
+                                  <span
+                                    className={`rounded-full border px-3 py-1 text-xs font-extrabold ${getQualitativeBadgeClasses(
+                                      entry.evaluation.qualitativeFinal
+                                    )}`}
+                                  >
+                                    {entry.evaluation.qualitativeFinal || t.subjects.terms.ungraded}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span
+                                  className={`rounded-full border px-3 py-1 text-xs font-extrabold tabular-nums ${getScoreBadgeClasses(
+                                    entry.evaluation.overallScore
+                                  )}`}
+                                >
+                                  {entry.evaluation.overallScore.toFixed(1)} / 10
+                                </span>
+                              )}
 
                               <button
                                 type="button"

@@ -26,6 +26,9 @@ import type {
   GroupColor,
   InguruneTopicId,
   Language,
+  OfficialTermIndicators,
+  QualitativeFinalLabel,
+  QualitativeGradeCode,
   Student,
   SubjectId,
 } from '../types';
@@ -39,6 +42,14 @@ import {
 } from '../utils/subjects';
 import { INGURUNE_TOPICS } from '../config/subjects';
 import { compareStudentsBySurname } from '../utils/studentSort';
+import {
+  EVALUATION_TERMS,
+  getEvaluationTermByDate,
+  getQualitativeBadgeClasses,
+  getQualitativeTooltip,
+  getTermLabel,
+  type TermFilterValue,
+} from '../utils/evaluationTerms';
 import {
   getAllowedGroupsForSubject,
   getAllowedSubjectsForClass,
@@ -77,6 +88,8 @@ interface StudentMetricsSummary {
   mathZenbAvg: number | null;
   mathEneAvg: number | null;
   mathProbAvg: number | null;
+  officialFinal: QualitativeFinalLabel | null;
+  officialIndicators: OfficialTermIndicators | null;
   inguruneTopicAvgs: Array<{
     topicId: InguruneTopicId;
     shortTitle: string;
@@ -121,32 +134,48 @@ function avgScores(nums: number[]): number | null {
   return Number((sum / nums.length).toFixed(1));
 }
 
-function computeMetricsForSubject(student: Student, subject: SubjectId): StudentMetricsSummary {
-  const evals = (student.evaluations || []).filter(
-    (ev) => resolveEvaluationSubject(ev) === subject
+function computeMetricsForSubject(
+  student: Student,
+  subject: SubjectId,
+  termFilter: TermFilterValue
+): StudentMetricsSummary {
+  const evals = (student.evaluations || []).filter((ev) => {
+    if (resolveEvaluationSubject(ev) !== subject) return false;
+    if (termFilter !== 'all' && getEvaluationTermByDate(ev.date) !== termFilter) return false;
+    return true;
+  });
+
+  const officialEval =
+    evals
+      .filter((ev) => ev.source === 'official_term_grade')
+      .sort((a, b) => b.date.localeCompare(a.date))[0] || null;
+
+  const numericEvals = evals.filter(
+    (ev) => ev.source !== 'official_term_grade' && !ev.isUngraded
   );
-  const allScores = evals.map((ev) => Number(ev.overallScore) || 0);
-  const readingScores = evals
+
+  const allScores = numericEvals.map((ev) => Number(ev.overallScore) || 0);
+  const readingScores = numericEvals
     .filter((ev) => ev.type === 'reading')
     .map((ev) => Number(ev.overallScore) || 0);
-  const writingScores = evals
+  const writingScores = numericEvals
     .filter((ev) => ev.type === 'writing')
     .map((ev) => Number(ev.overallScore) || 0);
 
-  const mathZenbScores = evals
+  const mathZenbScores = numericEvals
     .filter((ev) => (ev.mathAxis || 'zenbakikuntza') === 'zenbakikuntza')
     .map((ev) => Number(ev.overallScore) || 0);
-  const mathEneScores = evals
+  const mathEneScores = numericEvals
     .filter((ev) => ev.mathAxis === 'ene')
     .map((ev) => Number(ev.overallScore) || 0);
-  const mathProbScores = evals
+  const mathProbScores = numericEvals
     .filter((ev) => ev.mathAxis === 'problemak')
     .map((ev) => Number(ev.overallScore) || 0);
 
   const inguruneTopicAvgs: StudentMetricsSummary['inguruneTopicAvgs'] = [];
   if (subject === 'ingurune') {
     for (const topic of INGURUNE_TOPICS) {
-      const scores = evals
+      const scores = numericEvals
         .filter((ev) => (ev.inguruneTopicId || 'europa_migrazioak') === topic.id)
         .map((ev) => Number(ev.overallScore) || 0);
       const topicAvg = avgScores(scores);
@@ -168,8 +197,10 @@ function computeMetricsForSubject(student: Student, subject: SubjectId): Student
     mathZenbAvg: subject === 'matematika' ? avgScores(mathZenbScores) : null,
     mathEneAvg: subject === 'matematika' ? avgScores(mathEneScores) : null,
     mathProbAvg: subject === 'matematika' ? avgScores(mathProbScores) : null,
+    officialFinal: officialEval?.qualitativeFinal ?? null,
+    officialIndicators: officialEval?.officialIndicators ?? null,
     inguruneTopicAvgs,
-    trend: computeStudentTrend(evals),
+    trend: computeStudentTrend(numericEvals),
   };
 }
 
@@ -219,6 +250,7 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
   // Independent per-class accordion state — ALL collapsed initially by default
   const [expandedGroupIds, setExpandedGroupIds] = useState<Record<string, boolean>>({});
   const [searchQuery, setSearchQuery] = useState('');
+  const [termFilter, setTermFilter] = useState<TermFilterValue>('all');
 
   const [importerOpen, setImporterOpen] = useState(false);
   const [studentModalOpen, setStudentModalOpen] = useState(false);
@@ -293,10 +325,10 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
     const map = new Map<string, StudentMetricsSummary>();
     for (const st of students) {
       const effectiveSubject = subjectByGroupId.get(st.groupId) || activeSubject;
-      map.set(st.id, computeMetricsForSubject(st, effectiveSubject));
+      map.set(st.id, computeMetricsForSubject(st, effectiveSubject, termFilter));
     }
     return map;
-  }, [students, subjectByGroupId, activeSubject]);
+  }, [students, subjectByGroupId, activeSubject, termFilter]);
 
   const totalCountByGroup = useMemo(() => {
     const counts = new Map<string, number>();
@@ -384,6 +416,50 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
     );
   };
 
+  const renderQualitativePill = (
+    code: QualitativeGradeCode | null | undefined,
+    fallbackNumeric: number | null = null
+  ) => {
+    if (termFilter !== '1eb' && fallbackNumeric !== null) {
+      return renderScorePill(fallbackNumeric);
+    }
+    if (code) {
+      return (
+        <span
+          title={getQualitativeTooltip(code)}
+          className={`inline-flex items-center justify-center rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${getQualitativeBadgeClasses(
+            code
+          )}`}
+        >
+          {code}
+        </span>
+      );
+    }
+    if (fallbackNumeric !== null) {
+      return renderScorePill(fallbackNumeric);
+    }
+    return <span className="text-xs font-semibold text-slate-300">—</span>;
+  };
+
+  const renderGlobalCell = (metrics: StudentMetricsSummary) => {
+    const preferOfficial =
+      metrics.officialFinal !== null && (termFilter === '1eb' || metrics.globalAvg === null);
+    if (preferOfficial && metrics.officialFinal) {
+      const isUngraded = metrics.officialFinal === 'Kalifikatu gabe';
+      return (
+        <span
+          title={metrics.officialFinal}
+          className={`inline-flex items-center justify-center rounded-full border px-2 py-0.5 text-[10px] font-extrabold leading-tight text-center ${getQualitativeBadgeClasses(
+            metrics.officialFinal
+          )}`}
+        >
+          {isUngraded ? 'KG' : metrics.officialFinal}
+        </span>
+      );
+    }
+    return renderScorePill(metrics.globalAvg);
+  };
+
   return (
     <div className="space-y-4">
       {/* Clean Page Header (No Top Summary KPI Cards) */}
@@ -428,57 +504,85 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
         </div>
       </div>
 
-      {/* Slim Subject Selector (only if any class allows >1 subject) + Quick Search Bar */}
+      {/* Slim Subject Selector + Term Filter + Quick Search Bar */}
       {students.length > 0 && (
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-          {hasAnyMultiSubjectGroup ? (
-            <div
-              className="inline-flex flex-wrap items-center gap-1 rounded-2xl sm:rounded-full bg-white p-1 shadow-[0_1px_8px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.06] self-start"
-              role="group"
-              aria-label={t.subjects.label}
-            >
-              {multiSubjectOptions.map((subj) => {
-                const selected = activeSubject === subj;
-                const Icon =
-                  subj === 'ingurune'
-                    ? Leaf
-                    : subj === 'matematika'
-                      ? Calculator
-                      : subj === 'castellano'
-                        ? BookOpen
-                        : Languages;
-                return (
-                  <button
-                    key={subj}
-                    type="button"
-                    onClick={() => setActiveSubject(subj)}
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
-                      selected
-                        ? subj === 'castellano'
-                          ? 'bg-[#111A21] text-white shadow-2xs'
-                          : 'bg-[#00D09C] text-[#0B1F1A] shadow-2xs'
-                        : 'text-slate-600 hover:text-[#111A21]'
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5 shrink-0" />
-                    <span>{getSubjectLabel(subj, lang)}</span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <div />
-          )}
+        <div className="space-y-2.5">
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+            {hasAnyMultiSubjectGroup ? (
+              <div
+                className="inline-flex flex-wrap items-center gap-1 rounded-2xl sm:rounded-full bg-white p-1 shadow-[0_1px_8px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.06] self-start"
+                role="group"
+                aria-label={t.subjects.label}
+              >
+                {multiSubjectOptions.map((subj) => {
+                  const selected = activeSubject === subj;
+                  const Icon =
+                    subj === 'ingurune'
+                      ? Leaf
+                      : subj === 'matematika'
+                        ? Calculator
+                        : subj === 'castellano'
+                          ? BookOpen
+                          : Languages;
+                  return (
+                    <button
+                      key={subj}
+                      type="button"
+                      onClick={() => setActiveSubject(subj)}
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
+                        selected
+                          ? subj === 'castellano'
+                            ? 'bg-[#111A21] text-white shadow-2xs'
+                            : 'bg-[#00D09C] text-[#0B1F1A] shadow-2xs'
+                          : 'text-slate-600 hover:text-[#111A21]'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                      <span>{getSubjectLabel(subj, lang)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div />
+            )}
 
-          <div className="relative w-full sm:max-w-xs">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={t.students.searchPlaceholder}
-              className="w-full rounded-full border border-[#111A21]/[0.06] bg-white py-2.5 pl-10 pr-4 text-xs font-medium text-[#111A21] placeholder:text-slate-400 shadow-[0_1px_8px_rgba(17,26,33,0.04)] focus:border-[#00D09C] focus:outline-none transition"
-            />
+            <div className="relative w-full sm:max-w-xs">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={t.students.searchPlaceholder}
+                className="w-full rounded-full border border-[#111A21]/[0.06] bg-white py-2.5 pl-10 pr-4 text-xs font-medium text-[#111A21] placeholder:text-slate-400 shadow-[0_1px_8px_rgba(17,26,33,0.04)] focus:border-[#00D09C] focus:outline-none transition"
+              />
+            </div>
+          </div>
+
+          {/* Term Selector (Guztiak / 1. Ebaluazioa / 2. Ebaluazioa / 3. Ebaluazioa) */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mr-1">
+              {t.subjects.terms.filterLabel}:
+            </span>
+            {(['all', ...EVALUATION_TERMS] as TermFilterValue[]).map((termVal) => {
+              const active = termFilter === termVal;
+              const label =
+                termVal === 'all' ? t.subjects.terms.all : getTermLabel(termVal, lang, false);
+              return (
+                <button
+                  key={termVal}
+                  type="button"
+                  onClick={() => setTermFilter(termVal)}
+                  className={`rounded-full px-3 py-1.5 text-xs font-extrabold transition ${
+                    active
+                      ? 'bg-[#111A21] text-[#00D09C] shadow-xs'
+                      : 'bg-white border border-[#111A21]/[0.06] text-slate-600 hover:bg-[#F2F4F7] hover:text-[#111A21]'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
@@ -722,10 +826,15 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                           </div>
                         ) : isInguruneClass ? (
                           <div className="hidden lg:grid lg:grid-cols-12 items-center gap-3 sticky top-[60px] z-20 bg-white/95 backdrop-blur-sm border-b border-slate-200 px-8 py-2.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-500 shadow-[0_4px_12px_-6px_rgba(17,26,33,0.12)]">
-                            <div className="col-span-3">{t.students.columns.student}</div>
+                            <div className="col-span-4">{t.students.columns.student}</div>
                             <div className="col-span-1 text-center">{t.reports.colEvals}</div>
                             <div className="col-span-1 text-center">{t.reports.colGlobal}</div>
-                            <div className="col-span-3">{t.subjects.studentColumns.inguruneTopics}</div>
+                            <div className="col-span-1 text-center" title={t.subjects.terms.ojFull}>
+                              {t.subjects.studentColumns.oj}
+                            </div>
+                            <div className="col-span-1 text-center" title={t.subjects.terms.ojeFull}>
+                              {t.subjects.studentColumns.oje}
+                            </div>
                             <div className="col-span-2 text-center">{t.reports.colTrend}</div>
                             <div className="col-span-2 text-right">{t.students.columns.actions}</div>
                           </div>
@@ -751,6 +860,8 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                               mathZenbAvg: null,
                               mathEneAvg: null,
                               mathProbAvg: null,
+                              officialFinal: null,
+                              officialIndicators: null,
                               inguruneTopicAvgs: [],
                               trend: { direction: 'none', delta: null } as StudentTrendResult,
                             };
@@ -772,7 +883,7 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                                 {/* Student Identity + Pending Badges + Tags (+ Mobile Actions) */}
                                 <div
                                   className={`flex items-start justify-between gap-2 min-w-0 ${
-                                    isMathClass || isInguruneClass ? 'lg:col-span-3' : 'lg:col-span-4'
+                                    isMathClass ? 'lg:col-span-3' : 'lg:col-span-4'
                                   }`}
                                 >
                                   <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -870,25 +981,34 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                                       <span className="text-[10px] font-bold uppercase text-slate-400">
                                         {t.reports.colGlobal}
                                       </span>
-                                      {renderScorePill(metrics.globalAvg)}
+                                      {renderGlobalCell(metrics)}
                                     </div>
                                     <div className="rounded-xl bg-white px-2.5 py-2 flex items-center justify-between gap-1">
                                       <span className="text-[10px] font-bold uppercase text-slate-400">
                                         {t.subjects.studentColumns.zenbakikuntza}
                                       </span>
-                                      {renderScorePill(metrics.mathZenbAvg)}
+                                      {renderQualitativePill(
+                                        metrics.officialIndicators?.ZE,
+                                        metrics.mathZenbAvg
+                                      )}
                                     </div>
                                     <div className="rounded-xl bg-white px-2.5 py-2 flex items-center justify-between gap-1">
                                       <span className="text-[10px] font-bold uppercase text-slate-400">
                                         {t.subjects.studentColumns.ene}
                                       </span>
-                                      {renderScorePill(metrics.mathEneAvg)}
+                                      {renderQualitativePill(
+                                        metrics.officialIndicators?.ENE,
+                                        metrics.mathEneAvg
+                                      )}
                                     </div>
                                     <div className="rounded-xl bg-white px-2.5 py-2 flex items-center justify-between gap-1">
                                       <span className="text-[10px] font-bold uppercase text-slate-400">
                                         {t.subjects.studentColumns.problemak}
                                       </span>
-                                      {renderScorePill(metrics.mathProbAvg)}
+                                      {renderQualitativePill(
+                                        metrics.officialIndicators?.PE,
+                                        metrics.mathProbAvg
+                                      )}
                                     </div>
                                     <div className="rounded-xl bg-white px-2.5 py-2 flex items-center justify-between gap-1">
                                       <span className="text-[10px] font-bold uppercase text-slate-400">
@@ -899,8 +1019,8 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                                   </div>
                                 ) : isInguruneClass ? (
                                   <div className="mt-3 space-y-2 lg:hidden">
-                                    <div className="grid grid-cols-3 gap-2">
-                                      <div className="rounded-xl bg-white px-2.5 py-2 flex flex-col items-center gap-0.5">
+                                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                                      <div className="rounded-xl bg-white px-2.5 py-2 flex items-center justify-between sm:flex-col sm:items-center gap-0.5">
                                         <span className="text-[10px] font-bold uppercase text-slate-400">
                                           {t.reports.colEvals}
                                         </span>
@@ -908,13 +1028,25 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                                           {metrics.totalEvals}
                                         </span>
                                       </div>
-                                      <div className="rounded-xl bg-white px-2.5 py-2 flex flex-col items-center gap-0.5">
+                                      <div className="rounded-xl bg-white px-2.5 py-2 flex items-center justify-between sm:flex-col sm:items-center gap-0.5">
                                         <span className="text-[10px] font-bold uppercase text-slate-400">
                                           {t.reports.colGlobal}
                                         </span>
-                                        {renderScorePill(metrics.globalAvg)}
+                                        {renderGlobalCell(metrics)}
                                       </div>
-                                      <div className="rounded-xl bg-white px-2.5 py-2 flex flex-col items-center gap-0.5">
+                                      <div className="rounded-xl bg-white px-2.5 py-2 flex items-center justify-between sm:flex-col sm:items-center gap-0.5">
+                                        <span className="text-[10px] font-bold uppercase text-slate-400">
+                                          {t.subjects.studentColumns.oj}
+                                        </span>
+                                        {renderQualitativePill(metrics.officialIndicators?.OJ)}
+                                      </div>
+                                      <div className="rounded-xl bg-white px-2.5 py-2 flex items-center justify-between sm:flex-col sm:items-center gap-0.5">
+                                        <span className="text-[10px] font-bold uppercase text-slate-400">
+                                          {t.subjects.studentColumns.oje}
+                                        </span>
+                                        {renderQualitativePill(metrics.officialIndicators?.OJE)}
+                                      </div>
+                                      <div className="col-span-2 sm:col-span-1 rounded-xl bg-white px-2.5 py-2 flex items-center justify-between sm:flex-col sm:items-center gap-0.5">
                                         <span className="text-[10px] font-bold uppercase text-slate-400">
                                           {t.reports.colTrend}
                                         </span>
@@ -991,41 +1123,39 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                                 </div>
 
                                 <div className="hidden lg:flex lg:col-span-1 justify-center">
-                                  {renderScorePill(metrics.globalAvg)}
+                                  {renderGlobalCell(metrics)}
                                 </div>
 
                                 {isMathClass ? (
                                   <>
                                     <div className="hidden lg:flex lg:col-span-1 justify-center">
-                                      {renderScorePill(metrics.mathZenbAvg)}
+                                      {renderQualitativePill(
+                                        metrics.officialIndicators?.ZE,
+                                        metrics.mathZenbAvg
+                                      )}
                                     </div>
                                     <div className="hidden lg:flex lg:col-span-1 justify-center">
-                                      {renderScorePill(metrics.mathEneAvg)}
+                                      {renderQualitativePill(
+                                        metrics.officialIndicators?.ENE,
+                                        metrics.mathEneAvg
+                                      )}
                                     </div>
                                     <div className="hidden lg:flex lg:col-span-1 justify-center">
-                                      {renderScorePill(metrics.mathProbAvg)}
+                                      {renderQualitativePill(
+                                        metrics.officialIndicators?.PE,
+                                        metrics.mathProbAvg
+                                      )}
                                     </div>
                                   </>
                                 ) : isInguruneClass ? (
-                                  <div className="hidden lg:flex lg:col-span-3 flex-wrap items-center gap-1">
-                                    {metrics.inguruneTopicAvgs.length > 0 ? (
-                                      metrics.inguruneTopicAvgs.map((tp) => (
-                                        <span
-                                          key={tp.topicId}
-                                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${getScoreBadgeClasses(
-                                            tp.avg
-                                          )}`}
-                                        >
-                                          <span>{tp.shortTitle}</span>
-                                          <span>{tp.avg.toFixed(1)}</span>
-                                        </span>
-                                      ))
-                                    ) : (
-                                      <span className="text-[11px] font-medium text-slate-400">
-                                        {t.subjects.studentColumns.noTopicsYet}
-                                      </span>
-                                    )}
-                                  </div>
+                                  <>
+                                    <div className="hidden lg:flex lg:col-span-1 justify-center">
+                                      {renderQualitativePill(metrics.officialIndicators?.OJ)}
+                                    </div>
+                                    <div className="hidden lg:flex lg:col-span-1 justify-center">
+                                      {renderQualitativePill(metrics.officialIndicators?.OJE)}
+                                    </div>
+                                  </>
                                 ) : (
                                   <>
                                     <div className="hidden lg:flex lg:col-span-1 justify-center">

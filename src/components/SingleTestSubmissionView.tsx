@@ -48,6 +48,12 @@ import {
 } from '../utils/subjects';
 import { EmailReportButtons } from './EmailReportButtons';
 import { EvaluationEditorPanel } from './EvaluationEditorPanel';
+import {
+  getEvaluationTermByDate,
+  getQualitativeBadgeClasses,
+  getQualitativeTooltip,
+  getTermLabel,
+} from '../utils/evaluationTerms';
 
 interface SingleTestSubmissionViewProps {
   student: Student;
@@ -284,6 +290,56 @@ export const SingleTestSubmissionView: React.FC<SingleTestSubmissionViewProps> =
 
   const breakdownContent = (
     <div className="space-y-6">
+      {/* 0. Official Term Indicators (ZE / ENE / PE or OJ / OJE — excluding JP) */}
+      {evaluation.source === 'official_term_grade' && evaluation.officialIndicators && (
+        <section className="space-y-3">
+          <h4 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-500">
+            <ClipboardCheck className="h-4 w-4 text-[#00A87E]" />
+            {t.subjects.sourceBadges.officialTermGrade} ·{' '}
+            {getTermLabel(getEvaluationTermByDate(evaluation.date), lang, false)}
+          </h4>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {(['ZE', 'ENE', 'PE', 'OJ', 'OJE'] as const).map((indKey) => {
+              const code = evaluation.officialIndicators?.[indKey];
+              if (code === undefined) return null;
+              const fullName =
+                indKey === 'ZE'
+                  ? t.subjects.terms.zeFull
+                  : indKey === 'ENE'
+                    ? t.subjects.terms.eneFull
+                    : indKey === 'PE'
+                      ? t.subjects.terms.peFull
+                      : indKey === 'OJ'
+                        ? t.subjects.terms.ojFull
+                        : t.subjects.terms.ojeFull;
+              return (
+                <div
+                  key={indKey}
+                  className="rounded-2xl bg-[#F2F4F7] p-4 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                      {indKey}
+                    </p>
+                    <p className="text-xs font-bold text-[#111A21] truncate" title={fullName}>
+                      {fullName}
+                    </p>
+                  </div>
+                  <span
+                    title={getQualitativeTooltip(code)}
+                    className={`shrink-0 rounded-full border px-3 py-1 text-xs font-extrabold ${getQualitativeBadgeClasses(
+                      code
+                    )}`}
+                  >
+                    {code ?? '—'}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* 1. Rubric Criteria Breakdown */}
       {evaluation.criteriaResults && evaluation.criteriaResults.length > 0 && (
         <section className="space-y-3">
@@ -562,6 +618,9 @@ export const SingleTestSubmissionView: React.FC<SingleTestSubmissionViewProps> =
                   <Calendar className="h-3 w-3 text-[#00D09C]" />
                   {formatDisplayDate(evaluation.date)}
                 </span>
+                <span className="rounded-full bg-[#00D09C]/15 border border-[#00D09C]/35 px-2.5 py-0.5 font-extrabold text-[#00D09C]">
+                  {getTermLabel(getEvaluationTermByDate(evaluation.date), lang, true)}
+                </span>
               </div>
 
               <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white break-words">
@@ -606,23 +665,38 @@ export const SingleTestSubmissionView: React.FC<SingleTestSubmissionViewProps> =
 
           {/* Single-Test Score Tile */}
           <div className="flex items-center sm:flex-col sm:items-end justify-between gap-2 shrink-0">
-            <div
-              className={`rounded-2xl border px-4 py-2.5 text-center ${
-                evaluation.overallScore >= 8
-                  ? 'bg-[#00D09C] border-[#00D09C] text-[#0B1F1A]'
-                  : evaluation.overallScore >= 5
-                    ? 'bg-amber-400 border-amber-300 text-[#111A21]'
-                    : 'bg-[#E55353] border-[#E55353] text-white'
-              }`}
-            >
-              <p className="text-[10px] font-extrabold uppercase tracking-wider opacity-75">
-                {t.evaluate.results.finalScoreLabel}
-              </p>
-              <p className="text-2xl sm:text-3xl font-extrabold tabular-nums leading-tight">
-                {evaluation.overallScore.toFixed(1)}
-                <span className="text-xs font-bold opacity-80 ml-1">/ 10</span>
-              </p>
-            </div>
+            {evaluation.source === 'official_term_grade' ? (
+              <div
+                className={`rounded-2xl border px-4 py-2.5 text-center ${getQualitativeBadgeClasses(
+                  evaluation.qualitativeFinal
+                )}`}
+              >
+                <p className="text-[10px] font-extrabold uppercase tracking-wider opacity-75">
+                  {t.evaluate.results.finalScoreLabel}
+                </p>
+                <p className="text-lg sm:text-xl font-extrabold leading-tight">
+                  {evaluation.qualitativeFinal || t.subjects.terms.ungraded}
+                </p>
+              </div>
+            ) : (
+              <div
+                className={`rounded-2xl border px-4 py-2.5 text-center ${
+                  evaluation.overallScore >= 8
+                    ? 'bg-[#00D09C] border-[#00D09C] text-[#0B1F1A]'
+                    : evaluation.overallScore >= 5
+                      ? 'bg-amber-400 border-amber-300 text-[#111A21]'
+                      : 'bg-[#E55353] border-[#E55353] text-white'
+                }`}
+              >
+                <p className="text-[10px] font-extrabold uppercase tracking-wider opacity-75">
+                  {t.evaluate.results.finalScoreLabel}
+                </p>
+                <p className="text-2xl sm:text-3xl font-extrabold tabular-nums leading-tight">
+                  {evaluation.overallScore.toFixed(1)}
+                  <span className="text-xs font-bold opacity-80 ml-1">/ 10</span>
+                </p>
+              </div>
+            )}
             {evaluation.rubricTitle && (
               <p className="text-[11px] text-slate-400 max-w-[220px] sm:text-right truncate">
                 {evaluation.rubricTitle}
