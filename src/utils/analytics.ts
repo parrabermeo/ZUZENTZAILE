@@ -7,6 +7,7 @@ import type {
   TextTypologyId,
 } from '../types';
 import { TEXT_TYPOLOGIES } from '../data/defaultRubrics';
+import { getEvaluationTermByDate, type TermFilterValue } from './evaluationTerms';
 import { resolveEvaluationSubject } from './subjects';
 
 export type TrendDirection = 'up' | 'stable' | 'down' | 'none';
@@ -51,6 +52,7 @@ export interface ClassMatrixRow {
 export interface ClassTimelinePoint {
   date: string;
   dateLabel: string;
+  overallAvg: number | null;
   readingAvg: number | null;
   writingAvg: number | null;
   readingCount: number;
@@ -290,7 +292,8 @@ export function buildClassMatrix(
   students: Student[],
   groups: ClassGroup[],
   groupFilter: string,
-  subjectFilter: SubjectId = 'euskera'
+  subjectFilter: SubjectId = 'euskera',
+  termFilter: TermFilterValue = 'all'
 ): ClassMatrixSummary {
   const groupMap = new Map(groups.map((g) => [g.id, g]));
   const filteredStudents =
@@ -301,13 +304,18 @@ export function buildClassMatrix(
   const allReadingScores: number[] = [];
   const allWritingScores: number[] = [];
   const typologyBucket: Partial<Record<TextTypologyId, number[]>> = {};
-  const dateBuckets = new Map<string, { reading: number[]; writing: number[] }>();
+  const dateBuckets = new Map<string, { all: number[]; reading: number[]; writing: number[] }>();
 
   let totalEvaluations = 0;
 
   const rows: ClassMatrixRow[] = filteredStudents.map((student) => {
-    const evals = (student.evaluations || []).filter(
-      (ev) => resolveEvaluationSubject(ev) === subjectFilter
+    const evals = (student.evaluations || []).filter((ev) => {
+      if (resolveEvaluationSubject(ev) !== subjectFilter) return false;
+      if (termFilter !== 'all' && getEvaluationTermByDate(ev.date) !== termFilter) return false;
+      return true;
+    });
+    const regularGraded = evals.filter(
+      (ev) => ev.source !== 'official_term_grade' && !ev.isUngraded
     );
     totalEvaluations += evals.length;
 
@@ -315,14 +323,15 @@ export function buildClassMatrix(
     const writingScores: number[] = [];
     const perTypology: Partial<Record<TextTypologyId, number[]>> = {};
 
-    for (const ev of evals) {
+    for (const ev of regularGraded) {
       allGlobalScores.push(ev.overallScore);
 
       let dateEntry = dateBuckets.get(ev.date);
       if (!dateEntry) {
-        dateEntry = { reading: [], writing: [] };
+        dateEntry = { all: [], reading: [], writing: [] };
         dateBuckets.set(ev.date, dateEntry);
       }
+      dateEntry.all.push(ev.overallScore);
 
       if (ev.type === 'reading') {
         readingScores.push(ev.overallScore);
@@ -352,11 +361,11 @@ export function buildClassMatrix(
       student,
       groupName: groupMap.get(student.groupId)?.name || '—',
       totalEvals: evals.length,
-      globalAvg: avg(evals.map((e) => e.overallScore)),
+      globalAvg: avg(regularGraded.map((e) => e.overallScore)),
       readingAvg: avg(readingScores),
       writingAvg: avg(writingScores),
       typologyAvgs,
-      trend: computeStudentTrend(evals),
+      trend: computeStudentTrend(regularGraded),
     };
   });
 
@@ -375,6 +384,7 @@ export function buildClassMatrix(
     .map(([date, bucket]) => ({
       date,
       dateLabel: formatShortDate(date),
+      overallAvg: avg(bucket.all),
       readingAvg: avg(bucket.reading),
       writingAvg: avg(bucket.writing),
       readingCount: bucket.reading.length,

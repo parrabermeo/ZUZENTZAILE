@@ -26,9 +26,6 @@ import type {
   GroupColor,
   InguruneTopicId,
   Language,
-  OfficialTermIndicators,
-  QualitativeFinalLabel,
-  QualitativeGradeCode,
   Student,
   SubjectId,
 } from '../types';
@@ -44,11 +41,14 @@ import { INGURUNE_TOPICS } from '../config/subjects';
 import { compareStudentsBySurname } from '../utils/studentSort';
 import {
   EVALUATION_TERMS,
+  computeTermIndicatorSummary,
   getEvaluationTermByDate,
   getQualitativeBadgeClasses,
   getQualitativeTooltip,
   getTermLabel,
+  type IndicatorCellValue,
   type TermFilterValue,
+  type TermIndicatorSummary,
 } from '../utils/evaluationTerms';
 import {
   getAllowedGroupsForSubject,
@@ -85,11 +85,7 @@ interface StudentMetricsSummary {
   globalAvg: number | null;
   readingAvg: number | null;
   writingAvg: number | null;
-  mathZenbAvg: number | null;
-  mathEneAvg: number | null;
-  mathProbAvg: number | null;
-  officialFinal: QualitativeFinalLabel | null;
-  officialIndicators: OfficialTermIndicators | null;
+  termIndicators: TermIndicatorSummary;
   inguruneTopicAvgs: Array<{
     topicId: InguruneTopicId;
     shortTitle: string;
@@ -145,11 +141,6 @@ function computeMetricsForSubject(
     return true;
   });
 
-  const officialEval =
-    evals
-      .filter((ev) => ev.source === 'official_term_grade')
-      .sort((a, b) => b.date.localeCompare(a.date))[0] || null;
-
   const numericEvals = evals.filter(
     (ev) => ev.source !== 'official_term_grade' && !ev.isUngraded
   );
@@ -160,16 +151,6 @@ function computeMetricsForSubject(
     .map((ev) => Number(ev.overallScore) || 0);
   const writingScores = numericEvals
     .filter((ev) => ev.type === 'writing')
-    .map((ev) => Number(ev.overallScore) || 0);
-
-  const mathZenbScores = numericEvals
-    .filter((ev) => (ev.mathAxis || 'zenbakikuntza') === 'zenbakikuntza')
-    .map((ev) => Number(ev.overallScore) || 0);
-  const mathEneScores = numericEvals
-    .filter((ev) => ev.mathAxis === 'ene')
-    .map((ev) => Number(ev.overallScore) || 0);
-  const mathProbScores = numericEvals
-    .filter((ev) => ev.mathAxis === 'problemak')
     .map((ev) => Number(ev.overallScore) || 0);
 
   const inguruneTopicAvgs: StudentMetricsSummary['inguruneTopicAvgs'] = [];
@@ -194,11 +175,7 @@ function computeMetricsForSubject(
     globalAvg: avgScores(allScores),
     readingAvg: avgScores(readingScores),
     writingAvg: avgScores(writingScores),
-    mathZenbAvg: subject === 'matematika' ? avgScores(mathZenbScores) : null,
-    mathEneAvg: subject === 'matematika' ? avgScores(mathEneScores) : null,
-    mathProbAvg: subject === 'matematika' ? avgScores(mathProbScores) : null,
-    officialFinal: officialEval?.qualitativeFinal ?? null,
-    officialIndicators: officialEval?.officialIndicators ?? null,
+    termIndicators: computeTermIndicatorSummary(student.evaluations || [], subject, termFilter),
     inguruneTopicAvgs,
     trend: computeStudentTrend(numericEvals),
   };
@@ -416,48 +393,72 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
     );
   };
 
-  const renderQualitativePill = (
-    code: QualitativeGradeCode | null | undefined,
-    fallbackNumeric: number | null = null
-  ) => {
-    if (termFilter !== '1eb' && fallbackNumeric !== null) {
-      return renderScorePill(fallbackNumeric);
+  const renderIndicatorPill = (cell?: IndicatorCellValue) => {
+    if (!cell || !cell.code) {
+      return <span className="text-xs font-semibold text-slate-300">—</span>;
     }
-    if (code) {
-      return (
+    const proposalLabel = lang === 'eu' ? 'Proposamena' : 'Propuesta';
+    const baseTip = getQualitativeTooltip(cell.code);
+    const tip = cell.isProposal
+      ? `${proposalLabel}: ${baseTip}${
+          cell.numericAvg !== null ? ` (${cell.numericAvg.toFixed(1)} / 10)` : ''
+        }`
+      : baseTip;
+
+    return (
+      <div className="inline-flex flex-col items-center gap-0.5" title={tip}>
         <span
-          title={getQualitativeTooltip(code)}
-          className={`inline-flex items-center justify-center rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${getQualitativeBadgeClasses(
-            code
-          )}`}
+          className={`inline-flex items-center justify-center gap-0.5 rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${
+            cell.isProposal ? 'border-dashed' : ''
+          } ${getQualitativeBadgeClasses(cell.code)}`}
         >
-          {code}
+          <span>{cell.code}</span>
+          {cell.isProposal && <Sparkles className="h-2.5 w-2.5 shrink-0 opacity-75" />}
         </span>
-      );
-    }
-    if (fallbackNumeric !== null) {
-      return renderScorePill(fallbackNumeric);
-    }
-    return <span className="text-xs font-semibold text-slate-300">—</span>;
+        {cell.isProposal && (
+          <span className="text-[8px] font-bold uppercase tracking-tight text-slate-400 leading-none">
+            {proposalLabel}
+          </span>
+        )}
+      </div>
+    );
   };
 
   const renderGlobalCell = (metrics: StudentMetricsSummary) => {
+    const finalLabel = metrics.termIndicators.finalLabel;
     const preferOfficial =
-      metrics.officialFinal !== null && (termFilter === '1eb' || metrics.globalAvg === null);
-    if (preferOfficial && metrics.officialFinal) {
-      const isUngraded = metrics.officialFinal === 'Kalifikatu gabe';
+      metrics.termIndicators.hasOfficialRecord &&
+      finalLabel !== null &&
+      (termFilter === '1eb' || metrics.globalAvg === null);
+    if (preferOfficial && finalLabel) {
+      const isUngraded = finalLabel === 'Kalifikatu gabe';
       return (
         <span
-          title={metrics.officialFinal}
+          title={finalLabel}
           className={`inline-flex items-center justify-center rounded-full border px-2 py-0.5 text-[10px] font-extrabold leading-tight text-center ${getQualitativeBadgeClasses(
-            metrics.officialFinal
+            finalLabel
           )}`}
         >
-          {isUngraded ? 'KG' : metrics.officialFinal}
+          {isUngraded ? 'KG' : finalLabel}
         </span>
       );
     }
-    return renderScorePill(metrics.globalAvg);
+    if (metrics.globalAvg !== null) {
+      return renderScorePill(metrics.globalAvg);
+    }
+    if (finalLabel) {
+      return (
+        <span
+          title={finalLabel}
+          className={`inline-flex items-center justify-center rounded-full border border-dashed px-2 py-0.5 text-[10px] font-extrabold leading-tight text-center ${getQualitativeBadgeClasses(
+            finalLabel
+          )}`}
+        >
+          {finalLabel === 'Kalifikatu gabe' ? 'KG' : finalLabel}
+        </span>
+      );
+    }
+    return renderScorePill(null);
   };
 
   return (
@@ -857,11 +858,11 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                               globalAvg: null,
                               readingAvg: null,
                               writingAvg: null,
-                              mathZenbAvg: null,
-                              mathEneAvg: null,
-                              mathProbAvg: null,
-                              officialFinal: null,
-                              officialIndicators: null,
+                              termIndicators: computeTermIndicatorSummary(
+                                [],
+                                grpSubject,
+                                termFilter
+                              ),
                               inguruneTopicAvgs: [],
                               trend: { direction: 'none', delta: null } as StudentTrendResult,
                             };
@@ -987,28 +988,19 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                                       <span className="text-[10px] font-bold uppercase text-slate-400">
                                         {t.subjects.studentColumns.zenbakikuntza}
                                       </span>
-                                      {renderQualitativePill(
-                                        metrics.officialIndicators?.ZE,
-                                        metrics.mathZenbAvg
-                                      )}
+                                      {renderIndicatorPill(metrics.termIndicators.ZE)}
                                     </div>
                                     <div className="rounded-xl bg-white px-2.5 py-2 flex items-center justify-between gap-1">
                                       <span className="text-[10px] font-bold uppercase text-slate-400">
                                         {t.subjects.studentColumns.ene}
                                       </span>
-                                      {renderQualitativePill(
-                                        metrics.officialIndicators?.ENE,
-                                        metrics.mathEneAvg
-                                      )}
+                                      {renderIndicatorPill(metrics.termIndicators.ENE)}
                                     </div>
                                     <div className="rounded-xl bg-white px-2.5 py-2 flex items-center justify-between gap-1">
                                       <span className="text-[10px] font-bold uppercase text-slate-400">
                                         {t.subjects.studentColumns.problemak}
                                       </span>
-                                      {renderQualitativePill(
-                                        metrics.officialIndicators?.PE,
-                                        metrics.mathProbAvg
-                                      )}
+                                      {renderIndicatorPill(metrics.termIndicators.PE)}
                                     </div>
                                     <div className="rounded-xl bg-white px-2.5 py-2 flex items-center justify-between gap-1">
                                       <span className="text-[10px] font-bold uppercase text-slate-400">
@@ -1038,13 +1030,13 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                                         <span className="text-[10px] font-bold uppercase text-slate-400">
                                           {t.subjects.studentColumns.oj}
                                         </span>
-                                        {renderQualitativePill(metrics.officialIndicators?.OJ)}
+                                        {renderIndicatorPill(metrics.termIndicators.OJ)}
                                       </div>
                                       <div className="rounded-xl bg-white px-2.5 py-2 flex items-center justify-between sm:flex-col sm:items-center gap-0.5">
                                         <span className="text-[10px] font-bold uppercase text-slate-400">
                                           {t.subjects.studentColumns.oje}
                                         </span>
-                                        {renderQualitativePill(metrics.officialIndicators?.OJE)}
+                                        {renderIndicatorPill(metrics.termIndicators.OJE)}
                                       </div>
                                       <div className="col-span-2 sm:col-span-1 rounded-xl bg-white px-2.5 py-2 flex items-center justify-between sm:flex-col sm:items-center gap-0.5">
                                         <span className="text-[10px] font-bold uppercase text-slate-400">
@@ -1129,31 +1121,22 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                                 {isMathClass ? (
                                   <>
                                     <div className="hidden lg:flex lg:col-span-1 justify-center">
-                                      {renderQualitativePill(
-                                        metrics.officialIndicators?.ZE,
-                                        metrics.mathZenbAvg
-                                      )}
+                                      {renderIndicatorPill(metrics.termIndicators.ZE)}
                                     </div>
                                     <div className="hidden lg:flex lg:col-span-1 justify-center">
-                                      {renderQualitativePill(
-                                        metrics.officialIndicators?.ENE,
-                                        metrics.mathEneAvg
-                                      )}
+                                      {renderIndicatorPill(metrics.termIndicators.ENE)}
                                     </div>
                                     <div className="hidden lg:flex lg:col-span-1 justify-center">
-                                      {renderQualitativePill(
-                                        metrics.officialIndicators?.PE,
-                                        metrics.mathProbAvg
-                                      )}
+                                      {renderIndicatorPill(metrics.termIndicators.PE)}
                                     </div>
                                   </>
                                 ) : isInguruneClass ? (
                                   <>
                                     <div className="hidden lg:flex lg:col-span-1 justify-center">
-                                      {renderQualitativePill(metrics.officialIndicators?.OJ)}
+                                      {renderIndicatorPill(metrics.termIndicators.OJ)}
                                     </div>
                                     <div className="hidden lg:flex lg:col-span-1 justify-center">
-                                      {renderQualitativePill(metrics.officialIndicators?.OJE)}
+                                      {renderIndicatorPill(metrics.termIndicators.OJE)}
                                     </div>
                                   </>
                                 ) : (

@@ -1,15 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
-  Users,
-  ClipboardCheck,
-  Award,
-  TrendingUp,
   Download,
   Printer,
   Search,
   ArrowUpDown,
   ExternalLink,
+  Sparkles,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -21,7 +18,13 @@ import {
   Tooltip,
   Legend,
 } from 'recharts';
-import type { ClassGroup, Language, Student, SubjectId } from '../types';
+import type {
+  ClassGroup,
+  EvaluationRecord,
+  Language,
+  Student,
+  SubjectId,
+} from '../types';
 import type { Translations } from '../i18n/translations';
 import { TEXT_TYPOLOGIES } from '../data/defaultRubrics';
 import {
@@ -30,7 +33,28 @@ import {
   type TrendDirection,
 } from '../utils/analytics';
 import { getScoreBadgeClasses } from '../utils/scoreStyles';
-import { getSubjectLabel } from '../utils/subjects';
+import {
+  getSubjectLabel,
+  isLanguageSubject,
+  resolveEvaluationSubject,
+} from '../utils/subjects';
+import { getInguruneTopicTitle } from '../config/subjects';
+import {
+  getMathAxisLabel,
+  getMathBlockShortLabel,
+  getMathTopicById,
+  resolveMathBlockNumber,
+} from '../config/mathTopics';
+import {
+  EVALUATION_TERMS,
+  computeTermIndicatorSummary,
+  getEvaluationTermByDate,
+  getQualitativeBadgeClasses,
+  getQualitativeTooltip,
+  getTermLabel,
+  type IndicatorCellValue,
+  type TermFilterValue,
+} from '../utils/evaluationTerms';
 import { compareStudentsBySurname } from '../utils/studentSort';
 import {
   getAllowedGroupsForSubject,
@@ -50,9 +74,28 @@ interface ReportsModuleProps {
 
 type SortField = 'name' | 'global' | 'reading' | 'writing' | 'evals';
 
+interface SubjectTestColumn {
+  key: string;
+  title: string;
+  date: string;
+  topicSubtitle: string;
+  blockLabel?: string;
+  axisShort?: string;
+  scoresByStudentId: Map<string, number>;
+  classAvg: number | null;
+}
+
 function formatScoreCell(score: number | null | undefined): string {
   if (score === null || score === undefined) return '—';
   return score.toFixed(1);
+}
+
+function escapeCsvCell(val: string | number | null | undefined): string {
+  const s = val === null || val === undefined ? '' : String(val);
+  if (s.includes(';') || s.includes('"') || s.includes('\n')) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
 }
 
 export const ReportsModule: React.FC<ReportsModuleProps> = ({
@@ -72,12 +115,17 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
   const [selectedSubject, setSelectedSubject] = useState<SubjectId>(() =>
     activeSubjectFilter !== 'all' ? activeSubjectFilter : 'euskera'
   );
+  const [termFilter, setTermFilter] = useState<TermFilterValue>('all');
 
   useEffect(() => {
     if (activeSubjectFilter !== 'all') {
       setSelectedSubject(activeSubjectFilter);
     }
   }, [activeSubjectFilter]);
+
+  const isLangSubj = isLanguageSubject(selectedSubject);
+  const isIngurune = selectedSubject === 'ingurune';
+  const isMatematika = selectedSubject === 'matematika';
 
   const allowedGroupsForSubject = useMemo(
     () => getAllowedGroupsForSubject(teacherEmail, groups, selectedSubject),
@@ -90,6 +138,14 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [sortField, setSortField] = useState<SortField>('name');
   const [sortAsc, setSortAsc] = useState<boolean>(true);
+
+  // Reset sort to surname when switching into Ingurune / Matematika
+  useEffect(() => {
+    if (!isLangSubj) {
+      setSortField('name');
+      setSortAsc(true);
+    }
+  }, [isLangSubj]);
 
   const effectiveGroupId = useMemo(() => {
     if (
@@ -114,8 +170,15 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
   const activeSubjectLabel = getSubjectLabel(selectedSubject, lang);
 
   const matrix = useMemo(
-    () => buildClassMatrix(scopedStudents, allowedGroupsForSubject, effectiveGroupId, selectedSubject),
-    [scopedStudents, allowedGroupsForSubject, effectiveGroupId, selectedSubject]
+    () =>
+      buildClassMatrix(
+        scopedStudents,
+        allowedGroupsForSubject,
+        effectiveGroupId,
+        selectedSubject,
+        termFilter
+      ),
+    [scopedStudents, allowedGroupsForSubject, effectiveGroupId, selectedSubject, termFilter]
   );
 
   const improvingCount = useMemo(
@@ -135,7 +198,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
 
     return [...filtered].sort((a, b) => {
       let cmp = 0;
-      if (sortField === 'name') {
+      if (!isLangSubj || sortField === 'name') {
         cmp = compareStudentsBySurname(a.student, b.student, lang);
       } else if (sortField === 'evals') {
         cmp = a.totalEvals - b.totalEvals;
@@ -148,12 +211,121 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
       }
       return sortAsc ? cmp : -cmp;
     });
-  }, [matrix.rows, searchQuery, sortField, sortAsc, lang]);
+  }, [matrix.rows, searchQuery, sortField, sortAsc, lang, isLangSubj]);
+
+  // Official or proposed term indicator summaries per student for Ingurune (OJ, OJE) & Matematika (ENE, PE, ZE)
+  const indicatorByStudentId = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof computeTermIndicatorSummary>>();
+    if (isLangSubj) return map;
+    for (const row of matrix.rows) {
+      map.set(
+        row.student.id,
+        computeTermIndicatorSummary(row.student.evaluations, selectedSubject, termFilter)
+      );
+    }
+    return map;
+  }, [matrix.rows, isLangSubj, selectedSubject, termFilter]);
+
+  // Dynamic test columns for Ingurune & Matematika in the selected term (excluding official_term_grade)
+  const subjectTestColumns = useMemo<SubjectTestColumn[]>(() => {
+    if (isLangSubj) return [];
+
+    const colMap = new Map<
+      string,
+      {
+        key: string;
+        title: string;
+        date: string;
+        topicSubtitle: string;
+        blockLabel?: string;
+        axisShort?: string;
+        scoresByStudentId: Map<string, number>;
+      }
+    >();
+
+    for (const row of matrix.rows) {
+      for (const ev of row.student.evaluations || []) {
+        if (resolveEvaluationSubject(ev) !== selectedSubject) continue;
+        if (ev.source === 'official_term_grade' || ev.isUngraded) continue;
+        if (termFilter !== 'all' && getEvaluationTermByDate(ev.date) !== termFilter) continue;
+
+        const normTitle = ev.title.trim().toLowerCase();
+        const key = `${ev.date}::${normTitle}`;
+        let col = colMap.get(key);
+        if (!col) {
+          let topicSubtitle = '';
+          let blockLabel: string | undefined;
+          let axisShort: string | undefined;
+
+          if (selectedSubject === 'ingurune') {
+            topicSubtitle =
+              ev.inguruneTopicTitle || getInguruneTopicTitle(ev.inguruneTopicId);
+          } else if (selectedSubject === 'matematika') {
+            const blockNum = resolveMathBlockNumber(ev);
+            blockLabel = getMathBlockShortLabel(blockNum);
+            axisShort = getMathAxisLabel(ev.mathAxis, lang, true);
+            const topicMeta = getMathTopicById(ev.mathTopicId);
+            topicSubtitle =
+              topicMeta?.title || ev.mathTopicTitle || blockLabel;
+          }
+
+          col = {
+            key,
+            title: ev.title.trim(),
+            date: ev.date,
+            topicSubtitle,
+            blockLabel,
+            axisShort,
+            scoresByStudentId: new Map<string, number>(),
+          };
+          colMap.set(key, col);
+        }
+
+        col.scoresByStudentId.set(row.student.id, Number(ev.overallScore) || 0);
+      }
+    }
+
+    return Array.from(colMap.values())
+      .sort((a, b) => {
+        const dateDiff = a.date.localeCompare(b.date);
+        return dateDiff !== 0 ? dateDiff : a.title.localeCompare(b.title);
+      })
+      .map((col) => {
+        const vals = Array.from(col.scoresByStudentId.values());
+        const classAvg =
+          vals.length > 0
+            ? Number((vals.reduce((acc, v) => acc + v, 0) / vals.length).toFixed(1))
+            : null;
+        return {
+          ...col,
+          classAvg,
+        };
+      });
+  }, [matrix.rows, isLangSubj, selectedSubject, termFilter, lang]);
+
+  const hasAnyProposalInTable = useMemo(() => {
+    if (isLangSubj) return false;
+    for (const summary of indicatorByStudentId.values()) {
+      if (
+        summary.OJ.isProposal ||
+        summary.OJE.isProposal ||
+        summary.ENE.isProposal ||
+        summary.PE.isProposal ||
+        summary.ZE.isProposal
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }, [isLangSubj, indicatorByStudentId]);
 
   const activeGroupLabel =
     effectiveGroupId === 'all'
       ? t.reports.allGroups
       : groups.find((g) => g.id === effectiveGroupId)?.name || t.reports.allGroups;
+
+  const activeTermLabel =
+    termFilter === 'all' ? t.subjects.terms.all : getTermLabel(termFilter, lang, false);
 
   const handleSort = (field: SortField) => {
     if (sortField === field) {
@@ -165,7 +337,51 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
   };
 
   const handleExportCsv = () => {
-    exportClassMatrixToCsv(matrix, lang, activeGroupLabel, activeSubjectLabel);
+    if (isLangSubj) {
+      exportClassMatrixToCsv(matrix, lang, activeGroupLabel, activeSubjectLabel);
+      onNotify(t.toasts.csvExported, 'success');
+      return;
+    }
+
+    // Subject-specific CSV export for Ingurune (OJ, OJE + tests) and Matematika (ENE, PE, ZE + tests) — NO Irakurmena / Globala / JP
+    const paramHeaders = isIngurune ? ['OJ', 'OJE'] : ['ENE', 'PE', 'ZE'];
+    const testHeaders = subjectTestColumns.map((col) =>
+      col.blockLabel
+        ? `${col.title} (${col.blockLabel} - ${col.topicSubtitle})`
+        : `${col.title} (${col.topicSubtitle})`
+    );
+    const headers = [
+      lang === 'eu' ? 'ID Kodea' : 'Código ID',
+      lang === 'eu' ? 'Ikaslea' : 'Alumno/a',
+      ...paramHeaders,
+      ...testHeaders,
+    ];
+
+    const dataRows = sortedRows.map((row) => {
+      const ind = indicatorByStudentId.get(row.student.id);
+      const paramCells = isIngurune
+        ? [ind?.OJ.code ?? '—', ind?.OJE.code ?? '—']
+        : [ind?.ENE.code ?? '—', ind?.PE.code ?? '—', ind?.ZE.code ?? '—'];
+      const testCells = subjectTestColumns.map((col) => {
+        const s = col.scoresByStudentId.get(row.student.id);
+        return s !== undefined ? s.toFixed(1).replace('.', ',') : '';
+      });
+      return [row.student.code, row.student.fullName, ...paramCells, ...testCells];
+    });
+
+    const csv = [headers, ...dataRows]
+      .map((line) => line.map((cell) => escapeCsvCell(cell)).join(';'))
+      .join('\r\n');
+
+    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const safeSubj = selectedSubject;
+    const safeGroup = activeGroupLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    a.href = url;
+    a.download = `txostena-${safeSubj}-${safeGroup}-${termFilter}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
     onNotify(t.toasts.csvExported, 'success');
   };
 
@@ -195,17 +411,56 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
     );
   };
 
+  const renderIndicatorCell = (cell?: IndicatorCellValue) => {
+    if (!cell || !cell.code) {
+      return <span className="text-xs font-semibold text-slate-300">—</span>;
+    }
+
+    const baseTooltip = getQualitativeTooltip(cell.code);
+    const proposalLabel = lang === 'eu' ? 'Proposamena' : 'Propuesta';
+    const fullTooltip = cell.isProposal
+      ? `${proposalLabel}: ${baseTooltip}${
+          cell.numericAvg !== null ? ` (${cell.numericAvg.toFixed(1)} / 10)` : ''
+        }`
+      : baseTooltip;
+
+    return (
+      <div className="inline-flex flex-col items-center gap-0.5" title={fullTooltip}>
+        <span
+          className={`inline-flex items-center justify-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${
+            cell.isProposal ? 'border-dashed' : ''
+          } ${getQualitativeBadgeClasses(cell.code)}`}
+        >
+          <span>{cell.code}</span>
+          {cell.isProposal && (
+            <Sparkles className="h-2.5 w-2.5 shrink-0 opacity-80" aria-hidden="true" />
+          )}
+        </span>
+        {cell.isProposal && (
+          <span className="text-[9px] font-bold uppercase tracking-tight text-slate-400 leading-none">
+            {proposalLabel}
+          </span>
+        )}
+      </div>
+    );
+  };
+
+  // Unused EvaluationRecord type guard to keep clean imports
+  const _checkEvalType: EvaluationRecord | null = null;
+  void _checkEvalType;
+
   return (
     <div className="space-y-6">
       {/* Dedicated Formal A4 Print Header for Class Matrix */}
-      <div className="hidden print:block border-b-2 border-indigo-600 pb-4 mb-2">
+      <div className="hidden print:block border-b-2 border-[#111A21] pb-4 mb-2">
         <div className="flex items-end justify-between gap-4">
           <div className="space-y-1">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-700">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#008663]">
               {t.curriculumBadge}
             </p>
-            <h1 className="text-xl font-extrabold text-slate-900">
-              {t.reports.printMatrixTitle} · {activeSubjectLabel} · {activeGroupLabel}
+            <h1 className="text-xl font-extrabold text-[#111A21]">
+              {t.reports.printMatrixTitle} · {activeSubjectLabel} · {activeGroupLabel} ·{' '}
+              {activeTermLabel}
             </h1>
             <p className="text-xs text-slate-600">
               {t.dossier.printIssueDateLabel}:{' '}
@@ -215,20 +470,6 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                 day: 'numeric',
               })}
             </p>
-          </div>
-          <div className="flex items-center gap-3 text-center shrink-0">
-            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5">
-              <p className="text-[9px] font-bold uppercase text-slate-500">{t.reports.enrolledLabel}</p>
-              <p className="text-sm font-extrabold text-slate-900">{matrix.rows.length}</p>
-            </div>
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-1.5">
-              <p className="text-[9px] font-bold uppercase text-emerald-700">
-                {t.reports.classGlobalAvgLabel}
-              </p>
-              <p className="text-sm font-extrabold text-emerald-950">
-                {matrix.classGlobalAvg !== null ? `${matrix.classGlobalAvg.toFixed(1)}/10` : '—'}
-              </p>
-            </div>
           </div>
         </div>
       </div>
@@ -269,100 +510,91 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
         </div>
       </div>
 
-      {/* Subject Filter + Group Filter Bar */}
-      <div className="no-print flex flex-wrap items-center justify-between gap-3">
-        {/* Prominent Subject Switcher (Euskera | Castellano | Ingurune | Matematika) */}
-        <div className="inline-flex flex-wrap gap-1 rounded-2xl sm:rounded-full border border-[#111A21]/[0.06] bg-white p-1 shadow-[0_1px_8px_rgba(17,26,33,0.04)]">
-          {allowedSubjects.map((subj) => {
-            const active = selectedSubject === subj;
-            return (
+      {/* Subject Filter + Group Filter + Term Filter Bar (NO top 4 KPI cards) */}
+      <div className="no-print space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {/* Prominent Subject Switcher (Euskera | Castellano | Ingurune | Matematika) */}
+          <div className="inline-flex flex-wrap gap-1 rounded-2xl sm:rounded-full border border-[#111A21]/[0.06] bg-white p-1 shadow-[0_1px_8px_rgba(17,26,33,0.04)]">
+            {allowedSubjects.map((subj) => {
+              const active = selectedSubject === subj;
+              return (
+                <button
+                  key={subj}
+                  type="button"
+                  onClick={() => setSelectedSubject(subj)}
+                  className={`rounded-full px-4 py-1.5 text-xs font-extrabold transition ${
+                    active
+                      ? subj === 'castellano'
+                        ? 'bg-[#111A21] text-white shadow-2xs'
+                        : 'bg-[#00D09C] text-[#0B1F1A] shadow-2xs'
+                      : 'text-slate-600 hover:text-[#111A21]'
+                  }`}
+                >
+                  {getSubjectLabel(subj, lang)}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {allowedGroupsForSubject.length > 1 && (
               <button
-                key={subj}
                 type="button"
-                onClick={() => setSelectedSubject(subj)}
-                className={`rounded-full px-4 py-1.5 text-xs font-extrabold transition ${
-                  active
-                    ? subj === 'castellano'
-                      ? 'bg-[#111A21] text-white shadow-2xs'
-                      : 'bg-[#00D09C] text-[#0B1F1A] shadow-2xs'
-                    : 'text-slate-600 hover:text-[#111A21]'
+                onClick={() => setSelectedGroupId('all')}
+                className={`rounded-full px-4 py-2 text-xs font-bold transition tabular-nums ${
+                  effectiveGroupId === 'all'
+                    ? 'bg-[#111A21] text-white shadow-xs'
+                    : 'bg-white border border-[#111A21]/10 text-slate-600 hover:bg-[#F2F4F7]'
                 }`}
               >
-                {getSubjectLabel(subj, lang)}
+                {t.reports.allGroups} ({scopedStudents.length})
               </button>
-            );
-          })}
+            )}
+            {allowedGroupsForSubject.map((grp) => {
+              const count = scopedStudents.filter((s) => s.groupId === grp.id).length;
+              const active = effectiveGroupId === grp.id;
+              return (
+                <button
+                  key={grp.id}
+                  type="button"
+                  onClick={() => setSelectedGroupId(grp.id)}
+                  className={`rounded-full px-4 py-2 text-xs font-bold transition tabular-nums ${
+                    active
+                      ? 'bg-[#111A21] text-[#00D09C] shadow-xs'
+                      : 'bg-white border border-[#111A21]/10 text-[#111A21] hover:bg-[#F2F4F7]'
+                  }`}
+                >
+                  {grp.name} ({count})
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {allowedGroupsForSubject.length > 1 && (
-            <button
-              type="button"
-              onClick={() => setSelectedGroupId('all')}
-              className={`rounded-full px-4 py-2 text-xs font-bold transition tabular-nums ${
-                effectiveGroupId === 'all'
-                  ? 'bg-[#111A21] text-white shadow-xs'
-                  : 'bg-white border border-[#111A21]/10 text-slate-600 hover:bg-[#F2F4F7]'
-              }`}
-            >
-              {t.reports.allGroups} ({scopedStudents.length})
-            </button>
-          )}
-          {allowedGroupsForSubject.map((grp) => {
-            const count = scopedStudents.filter((s) => s.groupId === grp.id).length;
-            const active = effectiveGroupId === grp.id;
+        {/* Term Filter Selector (Guztiak / 1. Ebaluazioa / 2. Ebaluazioa / 3. Ebaluazioa) */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mr-1">
+            {t.subjects.terms.filterLabel}:
+          </span>
+          {(['all', ...EVALUATION_TERMS] as TermFilterValue[]).map((termVal) => {
+            const active = termFilter === termVal;
+            const label =
+              termVal === 'all' ? t.subjects.terms.all : getTermLabel(termVal, lang, false);
             return (
               <button
-                key={grp.id}
+                key={termVal}
                 type="button"
-                onClick={() => setSelectedGroupId(grp.id)}
-                className={`rounded-full px-4 py-2 text-xs font-bold transition tabular-nums ${
+                onClick={() => setTermFilter(termVal)}
+                className={`rounded-full px-3 py-1.5 text-xs font-extrabold transition ${
                   active
                     ? 'bg-[#111A21] text-[#00D09C] shadow-xs'
-                    : 'bg-white border border-[#111A21]/10 text-[#111A21] hover:bg-[#F2F4F7]'
+                    : 'bg-white border border-[#111A21]/[0.06] text-slate-600 hover:bg-[#F2F4F7] hover:text-[#111A21]'
                 }`}
               >
-                {grp.name} ({count})
+                {label}
               </button>
             );
           })}
-        </div>
-      </div>
-
-      {/* 4 Live KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="rounded-3xl bg-[#111A21] p-5 text-white shadow-md shadow-[#111A21]/10">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-            <span>{t.reports.enrolledLabel}</span>
-            <Users className="h-4 w-4 text-[#00D09C]" />
-          </div>
-          <p className="mt-2.5 text-3xl font-extrabold text-white tabular-nums">{matrix.rows.length}</p>
-        </div>
-
-        <div className="rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05]">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-            <span>{t.reports.completedEvalsLabel}</span>
-            <ClipboardCheck className="h-4 w-4 text-[#111A21]" />
-          </div>
-          <p className="mt-2.5 text-3xl font-extrabold text-[#111A21] tabular-nums">{matrix.totalEvaluations}</p>
-        </div>
-
-        <div className="rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05]">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-            <span>{t.reports.classGlobalAvgLabel}</span>
-            <Award className="h-4 w-4 text-[#00A87E]" />
-          </div>
-          <p className="mt-2.5 text-3xl font-extrabold text-[#111A21] tabular-nums">
-            {matrix.classGlobalAvg !== null ? `${matrix.classGlobalAvg.toFixed(1)} / 10` : '—'}
-          </p>
-        </div>
-
-        <div className="rounded-3xl bg-[#00D09C] p-5 text-[#0B1F1A] shadow-sm shadow-[#00D09C]/20">
-          <div className="flex items-center justify-between text-xs font-extrabold text-[#0B1F1A]/80">
-            <span>{t.reports.improvingStudentsLabel}</span>
-            <TrendingUp className="h-4 w-4 text-[#0B1F1A]" />
-          </div>
-          <p className="mt-2.5 text-3xl font-extrabold text-[#0B1F1A] tabular-nums">{improvingCount}</p>
         </div>
       </div>
 
@@ -394,7 +626,12 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E7ECF0" vertical={false} />
-                <XAxis dataKey="dateLabel" tick={{ fontSize: 12, fill: '#64748b' }} axisLine={{ stroke: '#E7ECF0' }} tickLine={false} />
+                <XAxis
+                  dataKey="dateLabel"
+                  tick={{ fontSize: 12, fill: '#64748b' }}
+                  axisLine={{ stroke: '#E7ECF0' }}
+                  tickLine={false}
+                />
                 <YAxis
                   domain={[0, 10]}
                   ticks={[0, 2, 4, 6, 8, 10]}
@@ -413,28 +650,44 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                   }}
                 />
                 <Legend wrapperStyle={{ fontSize: '12px' }} />
-                <Area
-                  type="monotone"
-                  dataKey="readingAvg"
-                  name={t.reports.readingSeries}
-                  stroke="#111A21"
-                  strokeWidth={2.5}
-                  fill="url(#reportCharcoalFill)"
-                  connectNulls
-                  isAnimationActive={false}
-                  dot={{ r: 4.5, fill: '#111A21', stroke: '#ffffff', strokeWidth: 2 }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="writingAvg"
-                  name={t.reports.writingSeries}
-                  stroke="#00D09C"
-                  strokeWidth={3}
-                  fill="url(#reportMintFill)"
-                  connectNulls
-                  isAnimationActive={false}
-                  dot={{ r: 4.5, fill: '#00D09C', stroke: '#ffffff', strokeWidth: 2 }}
-                />
+                {isLangSubj ? (
+                  <>
+                    <Area
+                      type="monotone"
+                      dataKey="readingAvg"
+                      name={t.reports.readingSeries}
+                      stroke="#111A21"
+                      strokeWidth={2.5}
+                      fill="url(#reportCharcoalFill)"
+                      connectNulls
+                      isAnimationActive={false}
+                      dot={{ r: 4.5, fill: '#111A21', stroke: '#ffffff', strokeWidth: 2 }}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="writingAvg"
+                      name={t.reports.writingSeries}
+                      stroke="#00D09C"
+                      strokeWidth={3}
+                      fill="url(#reportMintFill)"
+                      connectNulls
+                      isAnimationActive={false}
+                      dot={{ r: 4.5, fill: '#00D09C', stroke: '#ffffff', strokeWidth: 2 }}
+                    />
+                  </>
+                ) : (
+                  <Area
+                    type="monotone"
+                    dataKey="overallAvg"
+                    name={activeSubjectLabel}
+                    stroke="#00D09C"
+                    strokeWidth={3}
+                    fill="url(#reportMintFill)"
+                    connectNulls
+                    isAnimationActive={false}
+                    dot={{ r: 4.5, fill: '#111A21', stroke: '#00D09C', strokeWidth: 2 }}
+                  />
+                )}
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -444,11 +697,24 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
       {/* CLASS PANORAMA MATRIX TABLE */}
       <div className="rounded-3xl bg-white shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05] overflow-hidden">
         <div className="flex flex-col gap-3 border-b border-slate-100 p-5 sm:px-6 md:flex-row md:items-center md:justify-between">
-          <div>
-            <h3 className="text-base font-extrabold text-[#111A21]">
-              {t.reports.matrixTitle} · {activeSubjectLabel} · {activeGroupLabel}
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">{t.reports.matrixSubtitle}</p>
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-base font-extrabold text-[#111A21]">
+                {t.reports.matrixTitle} · {activeSubjectLabel} · {activeGroupLabel}
+              </h3>
+              <span className="rounded-full bg-[#111A21] px-2.5 py-0.5 text-[10px] font-extrabold text-[#00D09C]">
+                {activeTermLabel}
+              </span>
+              {hasAnyProposalInTable && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-dashed border-[#00D09C]/60 bg-[#00D09C]/10 px-2.5 py-0.5 text-[10px] font-extrabold text-[#007D5E]">
+                  <Sparkles className="h-3 w-3" />
+                  {lang === 'eu'
+                    ? 'Proposamen automatikoa (2. / 3. Eb.)'
+                    : 'Propuesta automática (2ª / 3ª Ev.)'}
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-500">{t.reports.matrixSubtitle}</p>
           </div>
 
           <div className="no-print relative w-full md:w-64">
@@ -465,12 +731,13 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
 
         {sortedRows.length === 0 ? (
           <div className="p-12 text-center text-xs text-slate-500">{t.reports.noStudents}</div>
-        ) : (
+        ) : isLangSubj ? (
+          /* EUSKARA & CASTELLANO TABLE (Unchanged columns) */
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead className="bg-[#F2F4F7] text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
                 <tr>
-                  <th className="py-3.5 pl-5 pr-3">
+                  <th className="sticky left-0 z-10 bg-[#F2F4F7] py-3.5 pl-5 pr-3">
                     <button
                       type="button"
                       onClick={() => handleSort('name')}
@@ -545,7 +812,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                     onClick={() => onOpenStudentDossier(row.student.id)}
                     className="group cursor-pointer hover:bg-[#F2F4F7]/80 transition"
                   >
-                    <td className="py-3.5 pl-5 pr-3">
+                    <td className="sticky left-0 z-10 bg-white group-hover:bg-[#F2F4F7] py-3.5 pl-5 pr-3 transition">
                       <div className="flex items-center gap-2.5 min-w-[180px]">
                         <code className="rounded-lg bg-[#111A21] px-2 py-0.5 font-mono text-[10px] font-bold text-[#00D09C]">
                           {row.student.code}
@@ -605,8 +872,12 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
               {/* Summary Footer Row: Class Averages */}
               <tfoot className="bg-[#111A21] font-extrabold text-xs text-white">
                 <tr>
-                  <td className="py-3.5 pl-5 pr-3">{t.reports.groupAvgRow}</td>
-                  <td className="py-3.5 px-2.5 text-center tabular-nums">{matrix.totalEvaluations}</td>
+                  <td className="sticky left-0 z-10 bg-[#111A21] py-3.5 pl-5 pr-3">
+                    {t.reports.groupAvgRow}
+                  </td>
+                  <td className="py-3.5 px-2.5 text-center tabular-nums">
+                    {matrix.totalEvaluations}
+                  </td>
                   <td className="py-3.5 px-2.5 text-center text-[#00D09C] tabular-nums">
                     {formatScoreCell(matrix.classGlobalAvg)}
                   </td>
@@ -626,6 +897,217 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                   </td>
                 </tr>
               </tfoot>
+            </table>
+          </div>
+        ) : (
+          /* INGURUNE (OJ, OJE + Tests) & MATEMATIKA (ENE, PE, ZE + Tests) — ZERO Irakurmena, ZERO Globala, ZERO JP */
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead className="bg-[#F2F4F7] text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="sticky left-0 z-10 bg-[#F2F4F7] py-3.5 pl-5 pr-4 border-r border-slate-200/70 shadow-[2px_0_6px_-4px_rgba(17,26,33,0.12)]">
+                    <button
+                      type="button"
+                      onClick={() => handleSort('name')}
+                      className="inline-flex items-center gap-1 hover:text-[#111A21]"
+                    >
+                      {t.reports.colStudent}
+                      <ArrowUpDown className="h-3 w-3" />
+                    </button>
+                  </th>
+
+                  {isIngurune && (
+                    <>
+                      <th
+                        className="py-3.5 px-3 text-center text-[#111A21] whitespace-nowrap"
+                        title={t.subjects.terms.ojFull}
+                      >
+                        <div>{t.subjects.studentColumns.oj}</div>
+                        <div className="text-[9px] font-semibold normal-case text-slate-400">
+                          Oinarrizko Jakintzak
+                        </div>
+                      </th>
+                      <th
+                        className="py-3.5 px-3 text-center text-[#008663] whitespace-nowrap border-r border-slate-200/70"
+                        title={t.subjects.terms.ojeFull}
+                      >
+                        <div>{t.subjects.studentColumns.oje}</div>
+                        <div className="text-[9px] font-semibold normal-case text-slate-400">
+                          Jakintzen erabilera
+                        </div>
+                      </th>
+                    </>
+                  )}
+
+                  {isMatematika && (
+                    <>
+                      <th
+                        className="py-3.5 px-3 text-center text-[#111A21] whitespace-nowrap"
+                        title={t.subjects.terms.eneFull}
+                      >
+                        <div>{t.subjects.studentColumns.ene}</div>
+                        <div className="text-[9px] font-semibold normal-case text-slate-400">
+                          Espazioa / Neurria
+                        </div>
+                      </th>
+                      <th
+                        className="py-3.5 px-3 text-center text-[#008663] whitespace-nowrap"
+                        title={t.subjects.terms.peFull}
+                      >
+                        <div>{t.subjects.studentColumns.problemak}</div>
+                        <div className="text-[9px] font-semibold normal-case text-slate-400">
+                          Problemak
+                        </div>
+                      </th>
+                      <th
+                        className="py-3.5 px-3 text-center text-[#111A21] whitespace-nowrap border-r border-slate-200/70"
+                        title={t.subjects.terms.zeFull}
+                      >
+                        <div>{t.subjects.studentColumns.zenbakikuntza}</div>
+                        <div className="text-[9px] font-semibold normal-case text-slate-400">
+                          Zenbakikuntza
+                        </div>
+                      </th>
+                    </>
+                  )}
+
+                  {/* Dynamic Columns: 1 per test performed in this subject & term */}
+                  {subjectTestColumns.map((col) => (
+                    <th
+                      key={col.key}
+                      className="py-3 px-3 text-center align-bottom min-w-[140px] max-w-[200px]"
+                    >
+                      <div className="flex flex-col items-center gap-1">
+                        <span
+                          className="text-[11px] font-extrabold normal-case text-[#111A21] leading-tight line-clamp-2"
+                          title={col.title}
+                        >
+                          {col.title}
+                        </span>
+                        <span
+                          className="inline-flex items-center gap-1 rounded-full bg-white border border-[#111A21]/10 px-2 py-0.5 text-[9px] font-bold normal-case text-slate-600 max-w-[180px] truncate"
+                          title={
+                            col.blockLabel
+                              ? `${col.blockLabel} · ${col.topicSubtitle}`
+                              : col.topicSubtitle
+                          }
+                        >
+                          {col.blockLabel && (
+                            <span className="text-[#008663] font-extrabold shrink-0">
+                              {col.blockLabel}
+                            </span>
+                          )}
+                          <span className="truncate">{col.topicSubtitle}</span>
+                        </span>
+                      </div>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+
+              <tbody className="divide-y divide-slate-100 text-xs">
+                {sortedRows.map((row) => {
+                  const ind = indicatorByStudentId.get(row.student.id);
+                  return (
+                    <tr
+                      key={row.student.id}
+                      onClick={() => onOpenStudentDossier(row.student.id)}
+                      className="group cursor-pointer hover:bg-[#F2F4F7]/80 transition"
+                    >
+                      <td className="sticky left-0 z-10 bg-white group-hover:bg-[#F2F4F7] py-3 pl-5 pr-4 border-r border-slate-100 shadow-[2px_0_6px_-4px_rgba(17,26,33,0.1)] transition">
+                        <div className="flex items-center gap-2.5 min-w-[190px]">
+                          <code className="rounded-lg bg-[#111A21] px-2 py-0.5 font-mono text-[10px] font-bold text-[#00D09C]">
+                            {row.student.code}
+                          </code>
+                          <span className="font-extrabold text-[#111A21] group-hover:text-[#008663] truncate">
+                            {row.student.fullName}
+                          </span>
+                          <ExternalLink className="h-3 w-3 shrink-0 text-slate-300 group-hover:text-[#00A87E] transition" />
+                        </div>
+                      </td>
+
+                      {isIngurune && (
+                        <>
+                          <td className="py-3 px-3 text-center">
+                            {renderIndicatorCell(ind?.OJ)}
+                          </td>
+                          <td className="py-3 px-3 text-center border-r border-slate-100">
+                            {renderIndicatorCell(ind?.OJE)}
+                          </td>
+                        </>
+                      )}
+
+                      {isMatematika && (
+                        <>
+                          <td className="py-3 px-3 text-center">
+                            {renderIndicatorCell(ind?.ENE)}
+                          </td>
+                          <td className="py-3 px-3 text-center">
+                            {renderIndicatorCell(ind?.PE)}
+                          </td>
+                          <td className="py-3 px-3 text-center border-r border-slate-100">
+                            {renderIndicatorCell(ind?.ZE)}
+                          </td>
+                        </>
+                      )}
+
+                      {subjectTestColumns.map((col) => {
+                        const score = col.scoresByStudentId.get(row.student.id);
+                        return (
+                          <td key={col.key} className="py-3 px-3 text-center tabular-nums">
+                            {score !== undefined ? (
+                              <span
+                                className={`inline-flex items-center justify-center rounded-full border px-2.5 py-0.5 text-xs font-extrabold ${getScoreBadgeClasses(
+                                  score
+                                )}`}
+                              >
+                                {score.toFixed(1)}
+                              </span>
+                            ) : (
+                              <span className="text-slate-300">—</span>
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+              </tbody>
+
+              {subjectTestColumns.length > 0 && (
+                <tfoot className="bg-[#111A21] font-extrabold text-xs text-white">
+                  <tr>
+                    <td className="sticky left-0 z-10 bg-[#111A21] py-3.5 pl-5 pr-4 border-r border-white/10">
+                      {t.reports.groupAvgRow}
+                    </td>
+                    {isIngurune && (
+                      <>
+                        <td className="py-3.5 px-3 text-center text-slate-400">—</td>
+                        <td className="py-3.5 px-3 text-center text-slate-400 border-r border-white/10">
+                          —
+                        </td>
+                      </>
+                    )}
+                    {isMatematika && (
+                      <>
+                        <td className="py-3.5 px-3 text-center text-slate-400">—</td>
+                        <td className="py-3.5 px-3 text-center text-slate-400">—</td>
+                        <td className="py-3.5 px-3 text-center text-slate-400 border-r border-white/10">
+                          —
+                        </td>
+                      </>
+                    )}
+                    {subjectTestColumns.map((col) => (
+                      <td
+                        key={col.key}
+                        className="py-3.5 px-3 text-center text-[#00D09C] tabular-nums"
+                      >
+                        {formatScoreCell(col.classAvg)}
+                      </td>
+                    ))}
+                  </tr>
+                </tfoot>
+              )}
             </table>
           </div>
         )}
