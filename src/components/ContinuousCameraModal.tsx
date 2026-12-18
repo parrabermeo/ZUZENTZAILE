@@ -27,23 +27,25 @@ export interface CapturedCameraPhoto {
 }
 
 interface ContinuousCameraModalProps {
-  open: boolean;
-  qualityMode: ImageQualityMode;
-  t: Translations;
-  onFinish: (photos: CapturedCameraPhoto[]) => void;
-  onFallbackFilesSelected: (files: FileList | File[]) => void;
+  isOpen: boolean;
   onClose: () => void;
+  onFinish: (files: File[], capturedPhotos?: CapturedCameraPhoto[]) => void;
+  title?: string;
+  qualityMode?: ImageQualityMode;
+  t: Translations;
+  onFallbackFilesSelected?: (files: FileList | File[]) => void;
 }
 
 type CameraViewState = 'loading' | 'live' | 'error';
 
 export const ContinuousCameraModal: React.FC<ContinuousCameraModalProps> = ({
-  open,
-  qualityMode,
-  t,
-  onFinish,
-  onFallbackFilesSelected,
+  isOpen,
   onClose,
+  onFinish,
+  title,
+  qualityMode = 'economy',
+  t,
+  onFallbackFilesSelected,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const captureCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -178,7 +180,7 @@ export const ContinuousCameraModal: React.FC<ContinuousCameraModalProps> = ({
 
   // Manage camera lifecycle & body scroll lock when modal opens/closes
   useEffect(() => {
-    if (!open) {
+    if (!isOpen) {
       stopCameraStream();
       clearPendingCanvas();
       setCapturedPhotos([]);
@@ -196,7 +198,7 @@ export const ContinuousCameraModal: React.FC<ContinuousCameraModalProps> = ({
       stopCameraStream();
       clearPendingCanvas();
     };
-  }, [open, startCameraStream, stopCameraStream, clearPendingCanvas]);
+  }, [isOpen, startCameraStream, stopCameraStream, clearPendingCanvas]);
 
   // Auto-scroll thumbnail strip to newest accepted photo
   useEffect(() => {
@@ -305,7 +307,10 @@ export const ContinuousCameraModal: React.FC<ContinuousCameraModalProps> = ({
     clearPendingCanvas();
     setCapturedPhotos([]);
     if (photosToDeliver.length > 0) {
-      onFinish(photosToDeliver);
+      onFinish(
+        photosToDeliver.map((p) => p.file),
+        photosToDeliver
+      );
     } else {
       onClose();
     }
@@ -323,18 +328,26 @@ export const ContinuousCameraModal: React.FC<ContinuousCameraModalProps> = ({
     clearPendingCanvas();
     setCapturedPhotos([]);
 
-    if (existingCaptured.length > 0) {
-      onFinish(existingCaptured);
-    }
-    onFallbackFilesSelected(pickedFiles);
-    if (existingCaptured.length === 0) {
-      onClose();
+    if (onFallbackFilesSelected) {
+      if (existingCaptured.length > 0) {
+        onFinish(
+          existingCaptured.map((p) => p.file),
+          existingCaptured
+        );
+      }
+      onFallbackFilesSelected(pickedFiles);
+      if (existingCaptured.length === 0) {
+        onClose();
+      }
+    } else {
+      const mergedFiles = [...existingCaptured.map((p) => p.file), ...pickedFiles];
+      onFinish(mergedFiles);
     }
   };
 
   // Keyboard shortcuts for desktop convenience
   useEffect(() => {
-    if (!open) return;
+    if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -350,7 +363,7 @@ export const ContinuousCameraModal: React.FC<ContinuousCameraModalProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
-    open,
+    isOpen,
     cameraState,
     pendingPreviewUrl,
     handleCancelAndClose,
@@ -358,14 +371,16 @@ export const ContinuousCameraModal: React.FC<ContinuousCameraModalProps> = ({
     handleAcceptFrame,
   ]);
 
-  if (!open) return null;
+  if (!isOpen) return null;
+
+  const modalTitle = title || t.evaluate.cameraModal.title;
 
   return (
     <div
       className="fixed inset-0 z-[80] flex h-[100dvh] w-screen flex-col bg-[#111A21] text-white select-none overflow-hidden"
       role="dialog"
       aria-modal="true"
-      aria-label={t.evaluate.cameraModal.title}
+      aria-label={modalTitle}
     >
       {/* Hidden Classic Multi-Image Fallback Input */}
       <input
@@ -377,10 +392,10 @@ export const ContinuousCameraModal: React.FC<ContinuousCameraModalProps> = ({
         className="hidden"
       />
 
-      {/* Top Overlay Header: Live Photo Counter + Quality Badge + Cancel (×) */}
+      {/* Top Overlay Header: Title + Live Photo Counter + Quality Badge + Cancel (×) */}
       <div className="relative z-20 flex items-center justify-between gap-2 bg-[#111A21]/95 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 border-b border-white/10 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="inline-flex items-center gap-2 rounded-full bg-[#18222B] border border-white/10 px-3.5 py-1.5 shadow-xs">
+          <div className="inline-flex items-center gap-2 rounded-full bg-[#18222B] border border-white/10 px-3 py-1.5 shadow-xs shrink-0">
             <span
               className={`h-2.5 w-2.5 rounded-full shrink-0 ${
                 capturedPhotos.length > 0 ? 'bg-[#00D09C]' : 'bg-slate-400'
@@ -391,7 +406,11 @@ export const ContinuousCameraModal: React.FC<ContinuousCameraModalProps> = ({
             </span>
           </div>
 
-          <span className="hidden sm:inline-flex items-center rounded-full bg-white/8 px-2.5 py-1 text-[10px] font-bold text-slate-300 tabular-nums">
+          <span className="truncate text-xs sm:text-sm font-extrabold text-white/95">
+            {modalTitle}
+          </span>
+
+          <span className="hidden md:inline-flex items-center rounded-full bg-white/8 px-2.5 py-1 text-[10px] font-bold text-slate-300 tabular-nums shrink-0">
             {qualityPreset.maxSidePx}px · JPEG
           </span>
         </div>

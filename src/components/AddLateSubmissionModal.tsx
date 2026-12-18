@@ -65,6 +65,10 @@ import {
   type BatchPhotoItem,
   type BatchPhotoProgressState,
 } from './BatchPhotosReviewPanel';
+import {
+  ContinuousCameraModal,
+  type CapturedCameraPhoto,
+} from './ContinuousCameraModal';
 
 interface AddLateSubmissionModalProps {
   session: GroupedTestSession | null;
@@ -209,11 +213,11 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
   onNotify,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const cameraInputRef = useRef<HTMLInputElement>(null);
   const batchAbortRef = useRef<AbortController | null>(null);
   const optimizedCacheRef = useRef<Map<string, OptimizedJpegResult>>(new Map());
 
   const [evalMode, setEvalMode] = useState<'batch' | 'individual'>('batch');
+  const [cameraModalTarget, setCameraModalTarget] = useState<'batch' | 'individual' | null>(null);
 
   // Batch Multi-JPG State
   const [batchPhotos, setBatchPhotos] = useState<BatchPhotoItem[]>([]);
@@ -308,6 +312,81 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
 
     if (items.length > 0) {
       setBatchPhotos((prev) => [...prev, ...items]);
+    }
+  };
+
+  const handleFinishContinuousCamera = (
+    files: File[],
+    captured?: CapturedCameraPhoto[]
+  ) => {
+    const target = cameraModalTarget;
+    setCameraModalTarget(null);
+    if (files.length === 0) return;
+
+    if (!captured || captured.length === 0) {
+      if (target === 'individual') {
+        void handlePhotoFiles(files);
+      } else {
+        setEvalMode('batch');
+        void handleAddBatchPhotos(files);
+      }
+      return;
+    }
+
+    if (target === 'individual') {
+      const additions: LatePhotoPreview[] = captured.map((photo, idx) => {
+        const id = `late-cam-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
+        return {
+          id,
+          mimeType: 'image/jpeg',
+          base64Data: photo.optimized.base64Data,
+          fileName: photo.name,
+          previewUrl: photo.optimized.dataUrl,
+          storageAsset: {
+            id,
+            name: photo.name,
+            dataUrl: photo.optimized.dataUrl,
+            sizeKb: photo.optimized.sizeKb,
+          },
+        };
+      });
+      setIndividualDocx(null);
+      setDocxPreviewOpen(false);
+      setTranscribedPhotosSig('');
+      setPhotos((prev) => [...prev, ...additions]);
+      setError(null);
+      onNotify(t.evaluate.cameraModal.addedToast(additions.length), 'success');
+      return;
+    }
+
+    const batchAdditions: BatchPhotoItem[] = captured.map((photo, idx) => {
+      const id = `hist-cam-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`;
+      optimizedCacheRef.current.set(id, photo.optimized);
+      return {
+        id,
+        file: photo.file,
+        name: photo.name,
+        sizeBytes: photo.file.size,
+        previewUrl: photo.optimized.dataUrl,
+        kind: 'image',
+        optimizedSizeKb: photo.optimized.sizeKb,
+        optimizedResult: photo.optimized,
+      };
+    });
+
+    setEvalMode('batch');
+    setBatchError(null);
+    setBatchPhotos((prev) => [...prev, ...batchAdditions]);
+    onNotify(t.evaluate.cameraModal.addedToast(batchAdditions.length), 'success');
+  };
+
+  const handleFallbackCameraFiles = (files: FileList | File[]) => {
+    const target = cameraModalTarget;
+    setCameraModalTarget(null);
+    if (target === 'individual') {
+      void handlePhotoFiles(files);
+    } else {
+      void handleAddBatchPhotos(files);
     }
   };
 
@@ -1079,6 +1158,7 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
               onUpdateBatchItem={handleUpdateBatchItem}
               onSaveAllValidated={handleSaveAllBatchValidated}
               onOpenSettings={onOpenSettings}
+              onOpenContinuousCamera={() => setCameraModalTarget('batch')}
               highlightUpload={batchPhotos.length === 0}
               highlightEvaluate={batchPhotos.length > 0 && !batchProcessing && batchItems.length === 0}
               testTitle={session.title}
@@ -1168,17 +1248,6 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
                       }}
                       className="hidden"
                     />
-                    <input
-                      ref={cameraInputRef}
-                      type="file"
-                      accept="image/*"
-                      capture="environment"
-                      onChange={(e) => {
-                        void handlePhotoFiles(e.target.files);
-                        e.target.value = '';
-                      }}
-                      className="hidden"
-                    />
                     <div
                       onDragOver={(e) => e.preventDefault()}
                       onDrop={(e) => {
@@ -1207,7 +1276,7 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          cameraInputRef.current?.click();
+                          setCameraModalTarget('individual');
                         }}
                         className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#00D09C] px-4 py-2 text-xs font-extrabold text-[#0B1F1A] shadow-2xs hover:bg-[#00B588] transition min-h-[38px] shrink-0"
                       >
@@ -1400,6 +1469,17 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
           )}
         </div>
       </div>
+
+      {/* Continuous Camera Modal for Student Exam Batch / Individual Submissions */}
+      <ContinuousCameraModal
+        isOpen={cameraModalTarget !== null}
+        title={t.evaluate.cameraModal.studentExamsTitle}
+        qualityMode={settings.imageQualityMode || 'economy'}
+        t={t}
+        onFinish={handleFinishContinuousCamera}
+        onFallbackFilesSelected={handleFallbackCameraFiles}
+        onClose={() => setCameraModalTarget(null)}
+      />
     </div>
   );
 };

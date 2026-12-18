@@ -39,6 +39,7 @@ import { STUDENT_UPLOAD_ACCEPT } from '../services/docxParserService';
 import type { OptimizedJpegResult } from '../utils/imageOptimizer';
 import { EvaluationEditorPanel } from './EvaluationEditorPanel';
 import { GoogleDriveLinkInput } from './GoogleDriveLinkInput';
+import { ContinuousCameraModal } from './ContinuousCameraModal';
 
 export interface BatchPhotoItem {
   id: string;
@@ -132,7 +133,7 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
   t,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const [internalCameraOpen, setInternalCameraOpen] = useState<boolean>(false);
   const [expandedItems, setExpandedItems] = useState<Record<string, boolean>>({});
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [previewDocxId, setPreviewDocxId] = useState<string | null>(null);
@@ -236,19 +237,6 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
           }}
           className="hidden"
         />
-        <input
-          ref={cameraInputRef}
-          type="file"
-          accept="image/*"
-          capture="environment"
-          onChange={(e) => {
-            if (e.target.files && e.target.files.length > 0) {
-              onAddPhotos(e.target.files);
-            }
-            e.target.value = '';
-          }}
-          className="hidden"
-        />
 
         {safePhotos.length === 0 ? (
           <div className="space-y-2.5">
@@ -289,7 +277,7 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
                     if (onOpenContinuousCamera) {
                       onOpenContinuousCamera();
                     } else {
-                      cameraInputRef.current?.click();
+                      setInternalCameraOpen(true);
                     }
                   }}
                   className="inline-flex items-center gap-1.5 rounded-full bg-[#111A21] px-4 py-2 text-xs font-bold text-white shadow-2xs hover:bg-[#18222B] transition min-h-[38px]"
@@ -352,7 +340,7 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
                     if (onOpenContinuousCamera) {
                       onOpenContinuousCamera();
                     } else {
-                      cameraInputRef.current?.click();
+                      setInternalCameraOpen(true);
                     }
                   }}
                   className="inline-flex items-center gap-1.5 rounded-full bg-[#111A21] px-3.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#18222B] disabled:opacity-50 transition min-h-[34px]"
@@ -1015,6 +1003,22 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
             </button>
           </div>
         </div>
+      )}
+      {/* Built-in Continuous Camera fallback if parent did not supply onOpenContinuousCamera */}
+      {!onOpenContinuousCamera && (
+        <ContinuousCameraModal
+          isOpen={internalCameraOpen}
+          title={t.evaluate.cameraModal.studentExamsTitle}
+          t={t}
+          onFinish={(files) => {
+            setInternalCameraOpen(false);
+            if (files.length > 0) {
+              onAddPhotos(files);
+              onNotify?.(t.evaluate.cameraModal.addedToast(files.length), 'success');
+            }
+          }}
+          onClose={() => setInternalCameraOpen(false)}
+        />
       )}
     </div>
   );

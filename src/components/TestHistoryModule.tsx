@@ -67,6 +67,10 @@ import {
   type TestSessionUpdatePayload,
 } from './EditTestSessionModal';
 import { SingleTestSubmissionView } from './SingleTestSubmissionView';
+import {
+  ContinuousCameraModal,
+  type CapturedCameraPhoto,
+} from './ContinuousCameraModal';
 
 export interface GroupedTestEntry {
   student: Student;
@@ -286,8 +290,8 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
   onNotify,
 }) => {
   const promptPhotoInputRef = useRef<HTMLInputElement>(null);
-  const promptCameraInputRef = useRef<HTMLInputElement>(null);
   const uploadTargetSessionRef = useRef<GroupedTestSession | null>(null);
+  const [promptCameraSession, setPromptCameraSession] = useState<GroupedTestSession | null>(null);
 
   const [groupFilter, setGroupFilter] = useState<string>('all');
   const [subjectFilter, setSubjectFilter] = useState<'all' | SubjectId>('all');
@@ -370,12 +374,14 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
   };
 
   const handleTriggerPromptCamera = (session: GroupedTestSession) => {
-    uploadTargetSessionRef.current = session;
-    promptCameraInputRef.current?.click();
+    setPromptCameraSession(session);
   };
 
-  const handlePromptFilesSelected = async (fileList: FileList | null) => {
-    const targetSession = uploadTargetSessionRef.current;
+  const handlePromptFilesSelected = async (
+    fileList: FileList | File[] | null,
+    explicitSession?: GroupedTestSession | null
+  ) => {
+    const targetSession = explicitSession || uploadTargetSessionRef.current;
     if (!targetSession || !fileList || fileList.length === 0) return;
 
     const validFiles = Array.from(fileList).filter((f) => {
@@ -414,6 +420,29 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
       setUploadingSessionKey(null);
       uploadTargetSessionRef.current = null;
     }
+  };
+
+  const handleFinishPromptCamera = (
+    files: File[],
+    captured?: CapturedCameraPhoto[]
+  ) => {
+    const targetSession = promptCameraSession;
+    setPromptCameraSession(null);
+    if (!targetSession || files.length === 0) return;
+
+    if (captured && captured.length > 0) {
+      const additions: StoredImageAsset[] = captured.map((photo, idx) => ({
+        id: `ref-cam-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        name: photo.name,
+        dataUrl: photo.optimized.dataUrl,
+        sizeKb: photo.optimized.sizeKb,
+      }));
+      const nextImages = mergeUniqueReferenceImages(targetSession.pruebaImagenes, additions);
+      onUpdateTestSessionImages(targetSession, nextImages);
+      return;
+    }
+
+    void handlePromptFilesSelected(files, targetSession);
   };
 
   const allSessions = useMemo(
@@ -784,23 +813,12 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Hidden multi-file & direct rear-camera inputs for attaching/updating reference prompt photos */}
+      {/* Hidden multi-file input for attaching/updating reference prompt photos from gallery */}
       <input
         ref={promptPhotoInputRef}
         type="file"
         accept="image/*"
         multiple
-        onChange={(e) => {
-          void handlePromptFilesSelected(e.target.files);
-          e.target.value = '';
-        }}
-        className="hidden"
-      />
-      <input
-        ref={promptCameraInputRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
         onChange={(e) => {
           void handlePromptFilesSelected(e.target.files);
           e.target.value = '';
@@ -1919,6 +1937,20 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
           )}
         </div>
       )}
+      {/* Full-Screen Continuous Camera Modal for Test Prompt / Reference Photos */}
+      <ContinuousCameraModal
+        isOpen={promptCameraSession !== null}
+        title={t.evaluate.cameraModal.referencePromptTitle}
+        qualityMode={settings.imageQualityMode || 'economy'}
+        t={t}
+        onFinish={handleFinishPromptCamera}
+        onFallbackFilesSelected={(files) => {
+          const targetSession = promptCameraSession;
+          setPromptCameraSession(null);
+          void handlePromptFilesSelected(files, targetSession);
+        }}
+        onClose={() => setPromptCameraSession(null)}
+      />
     </div>
   );
 };

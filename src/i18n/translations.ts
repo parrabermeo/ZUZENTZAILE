@@ -544,6 +544,8 @@ export const translations = {
       takePhotoBtn: 'Argazkia atera',
       cameraModal: {
         title: 'Kamera jarraitua',
+        studentExamsTitle: 'Ikasleen probak',
+        referencePromptTitle: 'Probaren enuntziatua / oinarrizko testua',
         photoCount: (n: number) => (n === 1 ? 'argazki 1' : `${n} argazki`),
         openingCamera: 'Atzeko kamera irekitzen...',
         liveHint: 'Enkoadratu azterketa eta sakatu botoia argazkia ateratzeko',
@@ -1401,6 +1403,8 @@ export const translations = {
       takePhotoBtn: 'Sacar foto',
       cameraModal: {
         title: 'Cámara continua',
+        studentExamsTitle: 'Pruebas de los alumnos',
+        referencePromptTitle: 'Enunciado / texto base de la prueba',
         photoCount: (n: number) => (n === 1 ? '1 foto' : `${n} fotos`),
         openingCamera: 'Abriendo cámara trasera...',
         liveHint: 'Encuadra el examen y pulsa el disparador para capturar',

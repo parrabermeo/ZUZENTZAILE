@@ -241,9 +241,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
   onNotify,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const cameraInputRef = useRef<HTMLInputElement>(null);
   const refPhotoInputRef = useRef<HTMLInputElement>(null);
-  const refCameraInputRef = useRef<HTMLInputElement>(null);
   const step1Ref = useRef<HTMLDivElement>(null);
   const step2Ref = useRef<HTMLDivElement>(null);
   const activityTitleInputRef = useRef<HTMLInputElement>(null);
@@ -950,10 +948,25 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
     }
   };
 
-  const handleFinishContinuousCamera = (captured: CapturedCameraPhoto[]) => {
+  const handleFinishContinuousCamera = (
+    files: File[],
+    captured?: CapturedCameraPhoto[]
+  ) => {
     const target = cameraModalTarget;
     setCameraModalTarget(null);
-    if (captured.length === 0) return;
+    if (files.length === 0) return;
+
+    if (!captured || captured.length === 0) {
+      if (target === 'reference') {
+        void handleReferencePhotoFiles(files);
+      } else if (target === 'individual') {
+        void handleImageFiles(files);
+      } else {
+        setInputMode('photo_batch');
+        void handleAddBatchPhotos(files);
+      }
+      return;
+    }
 
     if (target === 'reference') {
       const additions: ReferencePhotoItem[] = captured.map((photo, idx) => {
@@ -2001,17 +2014,6 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
           }}
           className="hidden"
         />
-        <input
-          ref={refCameraInputRef}
-          type="file"
-          accept="image/*"
-          capture="environment"
-          onChange={(e) => {
-            void handleReferencePhotoFiles(e.target.files);
-            e.target.value = '';
-          }}
-          className="hidden"
-        />
 
         <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5">
           <button
@@ -2355,17 +2357,6 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                         type="file"
                         accept={STUDENT_UPLOAD_ACCEPT}
                         multiple
-                        onChange={(e) => {
-                          void handleImageFiles(e.target.files);
-                          e.target.value = '';
-                        }}
-                        className="hidden"
-                      />
-                      <input
-                        ref={cameraInputRef}
-                        type="file"
-                        accept="image/*"
-                        capture="environment"
                         onChange={(e) => {
                           void handleImageFiles(e.target.files);
                           e.target.value = '';
@@ -2745,7 +2736,12 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
       )}
       {/* Full-Screen Continuous Camera Modal (getUserMedia batch exam scanner) */}
       <ContinuousCameraModal
-        open={cameraModalTarget !== null}
+        isOpen={cameraModalTarget !== null}
+        title={
+          cameraModalTarget === 'reference'
+            ? t.evaluate.cameraModal.referencePromptTitle
+            : t.evaluate.cameraModal.studentExamsTitle
+        }
         qualityMode={settings.imageQualityMode || 'economy'}
         t={t}
         onFinish={handleFinishContinuousCamera}
