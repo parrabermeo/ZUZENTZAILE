@@ -28,13 +28,18 @@ import {
   Mail,
   MailCheck,
   Send,
+  Leaf,
+  Calculator,
 } from 'lucide-react';
 import type {
   AppSettings,
   ClassGroup,
   EvaluationRecord,
+  EvaluationSource,
   GroupColor,
+  InguruneTopicId,
   Language,
+  MathAxisId,
   Rubric,
   SavedTestDefinition,
   SkillMode,
@@ -49,8 +54,11 @@ import { getScoreBadgeClasses } from '../utils/scoreStyles';
 import {
   getSubjectBadgeClasses,
   getSubjectLabel,
+  isLanguageSubject,
   resolveEvaluationSubject,
 } from '../utils/subjects';
+import { INGURUNE_TOPICS, getInguruneTopicTitle } from '../config/subjects';
+import { MATH_AXES, getMathAxisLabel } from '../config/mathTopics';
 import {
   extractReferenceImagesFromRecord,
   mergeUniqueReferenceImages,
@@ -59,7 +67,11 @@ import { optimizeImageForStorage } from '../utils/imageOptimizer';
 import { findMatchingStudentEmail } from '../data/studentEmailDirectory';
 import { buildStudentReportEmail } from '../utils/reportEmail';
 import { getValidGmailAccessToken, sendEvaluationEmail } from '../services/gmailService';
-import { canTeacherViewClassSubject } from '../config/teacherPermissions';
+import {
+  canTeacherViewClassSubject,
+  getAllowedGroupsForSubject,
+  getAllowedSubjectsForTeacher,
+} from '../config/teacherPermissions';
 import { compareStudentsBySurname } from '../utils/studentSort';
 import { AddLateSubmissionModal } from './AddLateSubmissionModal';
 import {
@@ -87,6 +99,12 @@ export interface GroupedTestSession {
   asignatura: SubjectId;
   type: SkillMode;
   typology?: TextTypologyId;
+  inguruneTopicId?: InguruneTopicId;
+  inguruneTopicTitle?: string;
+  mathAxis?: MathAxisId;
+  mathTopicId?: string;
+  mathTopicTitle?: string;
+  source?: EvaluationSource;
   language: Language;
   rubricId?: string;
   rubricTitle?: string;
@@ -114,7 +132,13 @@ export function buildTestSessions(
   // 1. Seed all saved tests (including 0-evaluation tests created in advance)
   for (const def of savedTests) {
     const normalizedTitle = def.title.trim().toLowerCase();
-    const key = `${def.groupId}::${def.asignatura}::${def.date}::${def.type}::${def.typology || ''}::${normalizedTitle}`;
+    const subKey =
+      def.asignatura === 'ingurune'
+        ? def.inguruneTopicId || ''
+        : def.asignatura === 'matematika'
+          ? `${def.mathAxis || ''}::${def.mathTopicId || ''}`
+          : `${def.type}::${def.typology || ''}`;
+    const key = `${def.groupId}::${def.asignatura}::${def.date}::${subKey}::${normalizedTitle}`;
     if (!sessionMap.has(key)) {
       const grp = groupMap.get(def.groupId);
       const defImages = extractReferenceImagesFromRecord(def, `def-${def.id}`);
@@ -128,6 +152,12 @@ export function buildTestSessions(
         asignatura: def.asignatura,
         type: def.type,
         typology: def.typology,
+        inguruneTopicId: def.inguruneTopicId,
+        inguruneTopicTitle: def.inguruneTopicTitle,
+        mathAxis: def.mathAxis,
+        mathTopicId: def.mathTopicId,
+        mathTopicTitle: def.mathTopicTitle,
+        source: def.source,
         language: def.language,
         rubricId: def.rubricId,
         rubricTitle: def.rubricTitle,
@@ -148,7 +178,13 @@ export function buildTestSessions(
       const effectiveGroupId = ev.groupId || student.groupId;
       const effectiveSubject = resolveEvaluationSubject(ev);
       const normalizedTitle = ev.title.trim().toLowerCase();
-      const key = `${effectiveGroupId}::${effectiveSubject}::${ev.date}::${ev.type}::${ev.typology || ''}::${normalizedTitle}`;
+      const subKey =
+        effectiveSubject === 'ingurune'
+          ? ev.inguruneTopicId || ''
+          : effectiveSubject === 'matematika'
+            ? `${ev.mathAxis || ''}::${ev.mathTopicId || ''}`
+            : `${ev.type}::${ev.typology || ''}`;
+      const key = `${effectiveGroupId}::${effectiveSubject}::${ev.date}::${subKey}::${normalizedTitle}`;
       const evImages = extractReferenceImagesFromRecord(ev, `ev-${ev.id}`);
 
       let session = sessionMap.get(key);
@@ -163,6 +199,12 @@ export function buildTestSessions(
           asignatura: effectiveSubject,
           type: ev.type,
           typology: ev.typology,
+          inguruneTopicId: ev.inguruneTopicId,
+          inguruneTopicTitle: ev.inguruneTopicTitle,
+          mathAxis: ev.mathAxis,
+          mathTopicId: ev.mathTopicId,
+          mathTopicTitle: ev.mathTopicTitle,
+          source: ev.source,
           language: ev.language,
           rubricId: ev.rubricId,
           rubricTitle: ev.rubricTitle,
@@ -177,6 +219,18 @@ export function buildTestSessions(
       }
 
       if (!session.context && ev.context) session.context = ev.context;
+      if (!session.source && ev.source) session.source = ev.source;
+      if (!session.inguruneTopicId && ev.inguruneTopicId) {
+        session.inguruneTopicId = ev.inguruneTopicId;
+        session.inguruneTopicTitle = ev.inguruneTopicTitle;
+      }
+      if (!session.mathAxis && ev.mathAxis) {
+        session.mathAxis = ev.mathAxis;
+      }
+      if (!session.mathTopicId && ev.mathTopicId) {
+        session.mathTopicId = ev.mathTopicId;
+        session.mathTopicTitle = ev.mathTopicTitle;
+      }
       if (!session.rubricId && ev.rubricId) {
         session.rubricId = ev.rubricId;
         session.rubricTitle = ev.rubricTitle;
@@ -223,6 +277,7 @@ interface TestHistoryModuleProps {
   savedRubrics: Rubric[];
   settings: AppSettings;
   teacherEmail?: string | null;
+  activeSubjectFilter?: SubjectId | 'all';
   focusTarget?: {
     groupId: string;
     type: SkillMode;
@@ -273,6 +328,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
   savedRubrics,
   settings,
   teacherEmail,
+  activeSubjectFilter = 'all',
   focusTarget,
   lang,
   t,
@@ -294,8 +350,27 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
   const [promptCameraSession, setPromptCameraSession] = useState<GroupedTestSession | null>(null);
 
   const [groupFilter, setGroupFilter] = useState<string>('all');
-  const [subjectFilter, setSubjectFilter] = useState<'all' | SubjectId>('all');
+  const [subjectFilter, setSubjectFilter] = useState<'all' | SubjectId>(activeSubjectFilter);
   const [modalityFilter, setModalityFilter] = useState<'all' | SkillMode>('all');
+
+  useEffect(() => {
+    setSubjectFilter(activeSubjectFilter);
+    if (activeSubjectFilter !== 'all') {
+      const allowed = getAllowedGroupsForSubject(teacherEmail, groups, activeSubjectFilter);
+      if (allowed.length === 1) {
+        setGroupFilter(allowed[0].id);
+      } else {
+        setGroupFilter('all');
+      }
+    } else {
+      setGroupFilter('all');
+    }
+  }, [activeSubjectFilter, teacherEmail, groups]);
+
+  const allowedSubjects = useMemo(
+    () => getAllowedSubjectsForTeacher(teacherEmail, groups),
+    [teacherEmail, groups]
+  );
   const [searchQuery, setSearchQuery] = useState<string>('');
   // 3-Level Hierarchical Accordion States (ALL collapsed initially by default)
   const [expandedClassIds, setExpandedClassIds] = useState<Record<string, boolean>>({});
@@ -498,8 +573,8 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
     }));
   };
 
-  const toggleModalityExpanded = (groupId: string, skill: SkillMode) => {
-    const key = `${groupId}::${skill}`;
+  const toggleModalityExpanded = (groupId: string, bucketKey: string) => {
+    const key = `${groupId}::${bucketKey}`;
     setExpandedModalityKeys((prev) => ({
       ...prev,
       [key]: !prev[key],
@@ -519,12 +594,11 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
     subjectFilter !== 'all' ||
     modalityFilter !== 'all';
 
-  // Organize filtered test sessions by Class -> Modality (reading / writing)
+  // Organize filtered test sessions by Class -> Level 2 groups (Irakurmena/Idazmena, Ingurune Topics, or Matematika Axes)
   const classBuckets = useMemo(() => {
     const buckets: Array<{
       group: ClassGroup;
-      reading: GroupedTestSession[];
-      writing: GroupedTestSession[];
+      sessions: GroupedTestSession[];
       total: number;
     }> = [];
 
@@ -535,23 +609,25 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
       byGroup.set(s.groupId, list);
     }
 
-    for (const grp of groups) {
+    const allowedGroups =
+      subjectFilter !== 'all'
+        ? getAllowedGroupsForSubject(teacherEmail, groups, subjectFilter)
+        : groups;
+
+    for (const grp of allowedGroups) {
       if (groupFilter !== 'all' && grp.id !== groupFilter) continue;
       const list = byGroup.get(grp.id) || [];
       if (hasActiveHistoryFilter && list.length === 0) continue;
 
-      const reading = list.filter((s) => s.type === 'reading');
-      const writing = list.filter((s) => s.type === 'writing');
       buckets.push({
         group: grp,
-        reading,
-        writing,
+        sessions: list,
         total: list.length,
       });
     }
 
     return buckets;
-  }, [groups, filteredSessions, groupFilter, hasActiveHistoryFilter]);
+  }, [groups, filteredSessions, groupFilter, subjectFilter, teacherEmail, hasActiveHistoryFilter]);
 
   const handleStartEditSession = (
     e: React.MouseEvent<HTMLButtonElement>,
@@ -944,8 +1020,11 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
               className="rounded-full border border-transparent bg-[#F2F4F7] px-3.5 py-2 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none"
             >
               <option value="all">{t.history.allSubjects}</option>
-              <option value="euskera">{t.subjects.euskera}</option>
-              <option value="castellano">{t.subjects.castellano}</option>
+              {allowedSubjects.map((subj) => (
+                <option key={subj} value={subj}>
+                  {getSubjectLabel(subj, lang)}
+                </option>
+              ))}
             </select>
 
             <select
@@ -1016,33 +1095,102 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
             <p className="text-xs font-medium text-slate-500 px-1">{t.history.hierarchyHint}</p>
           )}
 
-          {classBuckets.map(({ group, reading, writing, total }) => {
+          {classBuckets.map(({ group, sessions: groupSessions, total }) => {
             const isClassExpanded = hasActiveHistoryFilter
               ? true
               : Boolean(expandedClassIds[group.id]);
 
+            const langSessions = groupSessions.filter((s) => isLanguageSubject(s.asignatura));
+            const inguruneSessions = groupSessions.filter((s) => s.asignatura === 'ingurune');
+            const mathSessions = groupSessions.filter((s) => s.asignatura === 'matematika');
+
             const modalities: Array<{
-              skill: SkillMode;
+              key: string;
+              skillFilter?: SkillMode;
               title: string;
               sessions: GroupedTestSession[];
               icon: React.ComponentType<{ className?: string }>;
               iconClasses: string;
-            }> = [
-              {
-                skill: 'reading',
-                title: t.rubrics.readingCardTitle,
-                sessions: reading,
-                icon: BookOpen,
-                iconClasses: 'bg-[#111A21] text-white',
-              },
-              {
-                skill: 'writing',
-                title: t.rubrics.writingCardTitle,
-                sessions: writing,
-                icon: PenTool,
-                iconClasses: 'bg-[#00D09C] text-[#0B1F1A]',
-              },
-            ];
+            }> = [];
+
+            if (subjectFilter === 'ingurune') {
+              for (const topic of INGURUNE_TOPICS) {
+                modalities.push({
+                  key: `ing:${topic.id}`,
+                  title: topic.title,
+                  sessions: inguruneSessions.filter(
+                    (s) => (s.inguruneTopicId || 'europa_migrazioak') === topic.id
+                  ),
+                  icon: Leaf,
+                  iconClasses: 'bg-[#00D09C] text-[#0B1F1A]',
+                });
+              }
+            } else if (subjectFilter === 'matematika') {
+              for (const axis of MATH_AXES) {
+                modalities.push({
+                  key: `mat:${axis.id}`,
+                  title: axis.title[lang],
+                  sessions: mathSessions.filter(
+                    (s) => (s.mathAxis || 'zenbakikuntza') === axis.id
+                  ),
+                  icon: Calculator,
+                  iconClasses: 'bg-[#111A21] text-[#00D09C]',
+                });
+              }
+            } else {
+              modalities.push(
+                {
+                  key: 'reading',
+                  skillFilter: 'reading',
+                  title: t.rubrics.readingCardTitle,
+                  sessions: langSessions.filter((s) => s.type === 'reading'),
+                  icon: BookOpen,
+                  iconClasses: 'bg-[#111A21] text-white',
+                },
+                {
+                  key: 'writing',
+                  skillFilter: 'writing',
+                  title: t.rubrics.writingCardTitle,
+                  sessions: langSessions.filter((s) => s.type === 'writing'),
+                  icon: PenTool,
+                  iconClasses: 'bg-[#00D09C] text-[#0B1F1A]',
+                }
+              );
+
+              if (subjectFilter === 'all' && inguruneSessions.length > 0) {
+                for (const topic of INGURUNE_TOPICS) {
+                  const topicList = inguruneSessions.filter(
+                    (s) => (s.inguruneTopicId || 'europa_migrazioak') === topic.id
+                  );
+                  if (topicList.length > 0) {
+                    modalities.push({
+                      key: `ing:${topic.id}`,
+                      title: `${t.subjects.inguruneShort} · ${topic.title}`,
+                      sessions: topicList,
+                      icon: Leaf,
+                      iconClasses: 'bg-emerald-100 text-emerald-800',
+                    });
+                  }
+                }
+              }
+
+              if (subjectFilter === 'all' && mathSessions.length > 0) {
+                for (const axis of MATH_AXES) {
+                  const axisList = mathSessions.filter(
+                    (s) => (s.mathAxis || 'zenbakikuntza') === axis.id
+                  );
+                  if (axisList.length > 0) {
+                    modalities.push({
+                      key: `mat:${axis.id}`,
+                      title: `${t.subjects.matematikaShort} · ${axis.title[lang]}`,
+                      sessions: axisList,
+                      icon: Calculator,
+                      iconClasses: 'bg-amber-100 text-amber-900',
+                    });
+                  }
+                }
+              }
+            }
 
             const renderSessionCard = (session: GroupedTestSession) => {
               const isExpanded = Boolean(expandedSessions[session.key]);
@@ -1163,9 +1311,41 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                             <Calendar className="h-3 w-3 text-[#00A87E]" />
                             {session.date}
                           </span>
-                          {session.type === 'writing' && typologyMeta && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-[#00D09C]/12 px-2.5 py-0.5 text-[11px] font-bold text-[#0B5A46]">
-                              {typologyMeta.title[lang]}
+                          {session.asignatura === 'ingurune' && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                              <Leaf className="h-3 w-3 shrink-0" />
+                              {session.inguruneTopicTitle ||
+                                getInguruneTopicTitle(session.inguruneTopicId)}
+                            </span>
+                          )}
+                          {session.asignatura === 'matematika' && (
+                            <>
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[#111A21] px-2.5 py-0.5 text-[11px] font-bold text-[#00D09C]">
+                                <Calculator className="h-3 w-3 shrink-0" />
+                                {getMathAxisLabel(session.mathAxis, lang, true)}
+                              </span>
+                              {session.mathTopicTitle && (
+                                <span className="inline-flex items-center rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[10px] font-bold text-amber-900 max-w-[260px] truncate">
+                                  {session.mathTopicTitle}
+                                </span>
+                              )}
+                            </>
+                          )}
+                          {isLanguageSubject(session.asignatura) &&
+                            session.type === 'writing' &&
+                            typologyMeta && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[#00D09C]/12 px-2.5 py-0.5 text-[11px] font-bold text-[#0B5A46]">
+                                {typologyMeta.title[lang]}
+                              </span>
+                            )}
+                          {session.source === 'manual' && (
+                            <span className="inline-flex items-center rounded-full bg-[#F2F4F7] border border-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                              {t.subjects.sourceBadges.manual}
+                            </span>
+                          )}
+                          {session.source === 'teacher_graded_scan' && (
+                            <span className="inline-flex items-center rounded-full bg-[#00D09C]/15 border border-[#00D09C]/30 px-2 py-0.5 text-[10px] font-bold text-[#008663]">
+                              {t.subjects.sourceBadges.teacherGradedScan}
                             </span>
                           )}
                           <span className="rounded-full bg-[#F2F4F7] px-2 py-0.5 font-mono text-[10px] font-bold text-slate-500">
@@ -1477,10 +1657,14 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                 {isClassExpanded && (
                   <div className="panel-slide-down p-3.5 sm:p-5 space-y-2.5 bg-[#F4F6F8]/60">
                     {modalities.map((mod) => {
-                      if (modalityFilter !== 'all' && modalityFilter !== mod.skill) {
+                      if (
+                        modalityFilter !== 'all' &&
+                        mod.skillFilter &&
+                        modalityFilter !== mod.skillFilter
+                      ) {
                         return null;
                       }
-                      const modKey = `${group.id}::${mod.skill}`;
+                      const modKey = `${group.id}::${mod.key}`;
                       const isModExpanded = hasActiveHistoryFilter
                         ? mod.sessions.length > 0
                         : Boolean(expandedModalityKeys[modKey]);
@@ -1498,7 +1682,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                           <button
                             type="button"
                             aria-expanded={isModExpanded}
-                            onClick={() => toggleModalityExpanded(group.id, mod.skill)}
+                            onClick={() => toggleModalityExpanded(group.id, mod.key)}
                             className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition min-h-[52px]"
                           >
                             <div className="flex items-center gap-3 min-w-0">

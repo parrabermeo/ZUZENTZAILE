@@ -29,7 +29,12 @@ import type {
 } from '../types';
 import type { Translations } from '../i18n/translations';
 import type { GroupedTestSession } from './TestHistoryModule';
-import { TEXT_TYPOLOGIES, getBaseRubric } from '../data/defaultRubrics';
+import {
+  TEXT_TYPOLOGIES,
+  getBaseRubric,
+  getInguruneBaseRubric,
+  getMathBaseRubric,
+} from '../data/defaultRubrics';
 import {
   calculateWeightedScore,
   evaluateBatchDocxWithAI,
@@ -274,6 +279,12 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
     if (session.rubricId) {
       const found = savedRubrics.find((r) => r.id === session.rubricId);
       if (found) return found;
+    }
+    if (session.asignatura === 'ingurune') {
+      return getInguruneBaseRubric(session.inguruneTopicId);
+    }
+    if (session.asignatura === 'matematika') {
+      return getMathBaseRubric(session.mathAxis);
     }
     return getBaseRubric(session.type, evalLang, session.typology || 'narrative');
   })();
@@ -729,6 +740,12 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
         modalidad: skillToModalityEs(session.type),
         type: session.type,
         typology: session.type === 'writing' ? session.typology : undefined,
+        inguruneTopicId: session.inguruneTopicId,
+        inguruneTopicTitle: session.inguruneTopicTitle,
+        mathAxis: session.mathAxis,
+        mathTopicId: session.mathTopicId,
+        mathTopicTitle: session.mathTopicTitle,
+        source: 'ai_rubric',
         rubricId: activeRubric.id,
         rubricTitle: activeRubric.title,
         language: evalLang,

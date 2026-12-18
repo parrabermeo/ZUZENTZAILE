@@ -12,10 +12,15 @@ import {
   CheckCircle2,
   Languages,
   Zap,
+  Leaf,
+  Calculator,
+  BookOpen,
 } from 'lucide-react';
 import type {
   AppSettings,
+  InguruneTopicId,
   Language,
+  MathAxisId,
   Rubric,
   RubricCriterion,
   SkillMode,
@@ -23,14 +28,23 @@ import type {
   TextTypologyId,
 } from '../types';
 import type { Translations } from '../i18n/translations';
-import { getBaseRubric } from '../data/defaultRubrics';
-import { languageToSubject, subjectToLanguage } from '../utils/subjects';
+import {
+  getBaseRubric,
+  getInguruneBaseRubric,
+  getMathBaseRubric,
+} from '../data/defaultRubrics';
+import { INGURUNE_TOPICS } from '../config/subjects';
+import { MATH_AXES } from '../config/mathTopics';
+import { isLanguageSubject, subjectToLanguage } from '../utils/subjects';
 import { SkillAndTypologySelector } from './SkillAndTypologySelector';
 import { AiRubricModal } from './AiRubricModal';
 
 interface RubricsModuleProps {
   savedRubrics: Rubric[];
   settings: AppSettings;
+  teacherEmail?: string | null;
+  allowedSubjects?: SubjectId[];
+  activeSubjectFilter?: SubjectId | 'all';
   lang: Language;
   t: Translations;
   onSaveRubric: (rubric: Rubric) => void;
@@ -75,6 +89,8 @@ function cloneRubric(r: Rubric): Rubric {
 export const RubricsModule: React.FC<RubricsModuleProps> = ({
   savedRubrics,
   settings,
+  allowedSubjects = ['euskera', 'castellano'],
+  activeSubjectFilter = 'all',
   lang,
   t,
   onSaveRubric,
@@ -82,37 +98,65 @@ export const RubricsModule: React.FC<RubricsModuleProps> = ({
   onOpenSettings,
   onNotify,
 }) => {
+  const [activeSubject, setActiveSubject] = useState<SubjectId>(() =>
+    activeSubjectFilter !== 'all' ? activeSubjectFilter : lang === 'es' ? 'castellano' : 'euskera'
+  );
   const [skill, setSkill] = useState<SkillMode>('writing');
   const [typology, setTypology] = useState<TextTypologyId>('narrative');
-  const [rubricLang, setRubricLang] = useState<Language>(lang);
+  const [inguruneTopic, setInguruneTopic] = useState<InguruneTopicId>('europa_migrazioak');
+  const [mathAxis, setMathAxis] = useState<MathAxisId>('zenbakikuntza');
+  const [rubricLang, setRubricLang] = useState<Language>(subjectToLanguage(activeSubject));
   const [selectedRubricId, setSelectedRubricId] = useState<string>('base');
   const [draft, setDraft] = useState<Rubric>(() => getBaseRubric('writing', lang, 'narrative'));
   const [isDirty, setIsDirty] = useState(false);
   const [aiModalOpen, setAiModalOpen] = useState(false);
 
-  // Sync rubric content language when UI language switches (unless user has unsaved edits)
+  // Sync with Sidebar subject filter when changed
   useEffect(() => {
-    if (!isDirty) {
-      setRubricLang(lang);
+    if (activeSubjectFilter !== 'all' && activeSubjectFilter !== activeSubject) {
+      setActiveSubject(activeSubjectFilter);
+      setRubricLang(subjectToLanguage(activeSubjectFilter));
+      setSelectedRubricId('base');
     }
-  }, [lang, isDirty]);
+  }, [activeSubjectFilter, activeSubject]);
 
-  const baseRubric = useMemo(
-    () => getBaseRubric(skill, rubricLang, typology),
-    [skill, rubricLang, typology]
-  );
+  // Sync rubric content language for language subjects when UI language switches (unless dirty)
+  useEffect(() => {
+    if (!isDirty && isLanguageSubject(activeSubject)) {
+      setRubricLang(subjectToLanguage(activeSubject));
+    }
+  }, [lang, isDirty, activeSubject]);
 
-  // Saved custom rubrics matching current skill + typology (+ language)
-  const matchingSavedRubrics = useMemo(
-    () =>
-      savedRubrics.filter(
-        (r) =>
-          r.skill === skill &&
-          r.language === rubricLang &&
-          (skill === 'reading' || r.typology === typology)
-      ),
-    [savedRubrics, skill, rubricLang, typology]
-  );
+  const baseRubric = useMemo(() => {
+    if (activeSubject === 'ingurune') {
+      return getInguruneBaseRubric(inguruneTopic);
+    }
+    if (activeSubject === 'matematika') {
+      return getMathBaseRubric(mathAxis);
+    }
+    return getBaseRubric(skill, rubricLang, typology);
+  }, [activeSubject, inguruneTopic, mathAxis, skill, rubricLang, typology]);
+
+  // Saved custom rubrics matching current subject + topic/axis/skill
+  const matchingSavedRubrics = useMemo(() => {
+    if (activeSubject === 'ingurune') {
+      return savedRubrics.filter(
+        (r) => r.asignatura === 'ingurune' && r.inguruneTopicId === inguruneTopic
+      );
+    }
+    if (activeSubject === 'matematika') {
+      return savedRubrics.filter(
+        (r) => r.asignatura === 'matematika' && r.mathAxis === mathAxis
+      );
+    }
+    return savedRubrics.filter(
+      (r) =>
+        (!r.asignatura || r.asignatura === activeSubject) &&
+        r.skill === skill &&
+        r.language === rubricLang &&
+        (skill === 'reading' || r.typology === typology)
+    );
+  }, [savedRubrics, activeSubject, inguruneTopic, mathAxis, skill, rubricLang, typology]);
 
   // Keep draft synced when selection context changes
   useEffect(() => {
@@ -152,14 +196,17 @@ export const RubricsModule: React.FC<RubricsModuleProps> = ({
 
   const handleChangeRubricLang = (nextLang: Language) => {
     setRubricLang(nextLang);
+    if (isLanguageSubject(activeSubject)) {
+      setActiveSubject(nextLang === 'es' ? 'castellano' : 'euskera');
+    }
     setSelectedRubricId('base');
   };
 
   const handleChangeSubject = (nextSubject: SubjectId) => {
-    handleChangeRubricLang(subjectToLanguage(nextSubject));
+    setActiveSubject(nextSubject);
+    setRubricLang(subjectToLanguage(nextSubject));
+    setSelectedRubricId('base');
   };
-
-  const activeSubject: SubjectId = languageToSubject(rubricLang);
 
   const updateDraft = (updater: (prev: Rubric) => Rubric) => {
     setDraft((prev) => updater(prev));
@@ -248,8 +295,10 @@ export const RubricsModule: React.FC<RubricsModuleProps> = ({
       ...cloneRubric(draft),
       id: nextId,
       asignatura: activeSubject,
-      skill,
-      typology: skill === 'writing' ? typology : undefined,
+      inguruneTopicId: activeSubject === 'ingurune' ? inguruneTopic : undefined,
+      mathAxis: activeSubject === 'matematika' ? mathAxis : undefined,
+      skill: isLanguageSubject(activeSubject) ? skill : baseRubric.skill,
+      typology: isLanguageSubject(activeSubject) && skill === 'writing' ? typology : undefined,
       language: rubricLang,
       isBase: false,
       createdAt: shouldCreateNew ? now : draft.createdAt,
@@ -309,59 +358,167 @@ export const RubricsModule: React.FC<RubricsModuleProps> = ({
         </button>
       </div>
 
-      {/* Prominent Subject Selector (Euskera | Lengua Castellana) */}
-      <div className="rounded-3xl bg-white p-4 sm:p-5 shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05] flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
+      {/* Prominent Subject Selector (Euskara | Castellano | Ingurune | Matematika) */}
+      <div className="rounded-3xl bg-white p-4 sm:p-5 shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05] flex flex-col gap-3.5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex items-center gap-3 min-w-0">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#111A21] text-[#00D09C]">
-            <Languages className="h-4 w-4" />
+            {activeSubject === 'ingurune' ? (
+              <Leaf className="h-4 w-4" />
+            ) : activeSubject === 'matematika' ? (
+              <Calculator className="h-4 w-4" />
+            ) : activeSubject === 'castellano' ? (
+              <BookOpen className="h-4 w-4" />
+            ) : (
+              <Languages className="h-4 w-4" />
+            )}
           </span>
-          <div>
+          <div className="min-w-0">
             <p className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
               {t.subjects.label}
             </p>
             <p className="text-[11px] text-slate-500">
               {activeSubject === 'euskera'
                 ? t.subjects.euskeraCriteriaHint
-                : t.subjects.castellanoCriteriaHint}
+                : activeSubject === 'castellano'
+                  ? t.subjects.castellanoCriteriaHint
+                  : activeSubject === 'ingurune'
+                    ? t.subjects.inguruneCriteriaHint
+                    : t.subjects.matematikaCriteriaHint}
             </p>
           </div>
         </div>
 
-        <div className="inline-flex rounded-full bg-[#F2F4F7] p-1 shrink-0">
-          <button
-            type="button"
-            onClick={() => handleChangeSubject('euskera')}
-            className={`rounded-full px-4 py-2 text-xs font-extrabold transition ${
-              activeSubject === 'euskera'
-                ? 'bg-[#00D09C] text-[#0B1F1A] shadow-2xs'
-                : 'text-slate-600 hover:text-[#111A21]'
-            }`}
-          >
-            {t.subjects.euskera}
-          </button>
-          <button
-            type="button"
-            onClick={() => handleChangeSubject('castellano')}
-            className={`rounded-full px-4 py-2 text-xs font-extrabold transition ${
-              activeSubject === 'castellano'
-                ? 'bg-[#111A21] text-white shadow-2xs'
-                : 'text-slate-600 hover:text-[#111A21]'
-            }`}
-          >
-            {t.subjects.castellano}
-          </button>
+        <div className="flex flex-wrap items-center gap-1 rounded-2xl sm:rounded-full bg-[#F2F4F7] p-1 shrink-0">
+          {(
+            [
+              { id: 'euskera' as const, label: t.subjects.euskeraShort, icon: Languages },
+              { id: 'castellano' as const, label: t.subjects.castellanoShort, icon: BookOpen },
+              { id: 'ingurune' as const, label: t.subjects.inguruneShort, icon: Leaf },
+              { id: 'matematika' as const, label: t.subjects.matematikaShort, icon: Calculator },
+            ] as const
+          )
+            .filter((item) => allowedSubjects.includes(item.id))
+            .map((item) => {
+              const Icon = item.icon;
+              const selected = activeSubject === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleChangeSubject(item.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-extrabold transition ${
+                    selected
+                      ? item.id === 'castellano'
+                        ? 'bg-[#111A21] text-white shadow-2xs'
+                        : 'bg-[#00D09C] text-[#0B1F1A] shadow-2xs'
+                      : 'text-slate-600 hover:text-[#111A21]'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
         </div>
       </div>
 
-      {/* Reusable Modality + Typology Selector */}
-      <SkillAndTypologySelector
-        skill={skill}
-        typology={typology}
-        onChangeSkill={handleChangeSkill}
-        onChangeTypology={handleChangeTypology}
-        lang={lang}
-        t={t}
-      />
+      {/* Subject-specific Rubric Picker: Languages (Skill+Typology) | Ingurune (4 Topics) | Matematika (3 Axes) */}
+      {isLanguageSubject(activeSubject) ? (
+        <SkillAndTypologySelector
+          skill={skill}
+          typology={typology}
+          onChangeSkill={handleChangeSkill}
+          onChangeTypology={handleChangeTypology}
+          lang={lang}
+          t={t}
+        />
+      ) : activeSubject === 'ingurune' ? (
+        <div className="rounded-3xl bg-white p-4 sm:p-5 shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05] space-y-3">
+          <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-500">
+            <Leaf className="h-3.5 w-3.5 text-[#00A87E]" />
+            <span>{t.subjects.inguruneTopicLabel}</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {INGURUNE_TOPICS.map((topic, idx) => {
+              const active = inguruneTopic === topic.id;
+              return (
+                <button
+                  key={topic.id}
+                  type="button"
+                  onClick={() => {
+                    setInguruneTopic(topic.id);
+                    setSelectedRubricId('base');
+                  }}
+                  className={`flex flex-col items-start rounded-2xl border p-3.5 text-left transition-all ${
+                    active
+                      ? 'border-[#111A21] bg-[#111A21] text-white shadow-md'
+                      : 'border-[#111A21]/[0.06] bg-[#F2F4F7] text-[#111A21] hover:bg-white hover:border-[#00D09C]/50'
+                  }`}
+                >
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${
+                      active ? 'bg-[#00D09C] text-[#0B1F1A]' : 'bg-white text-[#111A21]'
+                    }`}
+                  >
+                    {idx + 1}. Gaia
+                  </span>
+                  <p className="mt-2 text-xs font-extrabold leading-snug">{topic.title}</p>
+                  <p
+                    className={`mt-1 text-[11px] leading-relaxed ${
+                      active ? 'text-slate-300' : 'text-slate-500'
+                    }`}
+                  >
+                    {topic.description[lang]}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        <div className="rounded-3xl bg-white p-4 sm:p-5 shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05] space-y-3">
+          <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-500">
+            <Calculator className="h-3.5 w-3.5 text-[#00A87E]" />
+            <span>{t.subjects.mathAxisLabel}</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {MATH_AXES.map((axis) => {
+              const active = mathAxis === axis.id;
+              return (
+                <button
+                  key={axis.id}
+                  type="button"
+                  onClick={() => {
+                    setMathAxis(axis.id);
+                    setSelectedRubricId('base');
+                  }}
+                  className={`flex flex-col items-start rounded-2xl border p-4 text-left transition-all ${
+                    active
+                      ? 'border-[#111A21] bg-[#111A21] text-white shadow-md'
+                      : 'border-[#111A21]/[0.06] bg-[#F2F4F7] text-[#111A21] hover:bg-white hover:border-[#00D09C]/50'
+                  }`}
+                >
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
+                      active ? 'bg-[#00D09C] text-[#0B1F1A]' : 'bg-white text-[#111A21]'
+                    }`}
+                  >
+                    {axis.shortTitle[lang]}
+                  </span>
+                  <p className="mt-2 text-sm font-extrabold leading-snug">{axis.title[lang]}</p>
+                  <p
+                    className={`mt-1 text-[11px] leading-relaxed ${
+                      active ? 'text-slate-300' : 'text-slate-500'
+                    }`}
+                  >
+                    {axis.description[lang]}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Rubric Toolbar & Editor Card */}
       <div className="rounded-3xl bg-white shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05] overflow-hidden">

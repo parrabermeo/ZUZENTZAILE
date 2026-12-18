@@ -1,6 +1,16 @@
 export type Language = 'eu' | 'es';
 
-export type SubjectId = 'euskera' | 'castellano';
+export type SubjectId = 'euskera' | 'castellano' | 'ingurune' | 'matematika';
+
+export type InguruneTopicId =
+  | 'europa_migrazioak'
+  | 'izaki_bizidunak'
+  | 'energia_elektrizitatea'
+  | 'aro_garaikidea';
+
+export type MathAxisId = 'zenbakikuntza' | 'ene' | 'problemak';
+
+export type EvaluationSource = 'ai_rubric' | 'manual' | 'teacher_graded_scan';
 
 export type ModalityEs = 'comprension' | 'expresion';
 
@@ -49,6 +59,8 @@ export interface Rubric {
   title: string;
   topic?: string;
   asignatura?: SubjectId;
+  inguruneTopicId?: InguruneTopicId;
+  mathAxis?: MathAxisId;
   skill: SkillMode;
   typology?: TextTypologyId; // Only when skill === 'writing'
   language: Language;
@@ -149,6 +161,12 @@ export interface SavedTestDefinition {
   modalidad: ModalityEs;
   type: SkillMode;
   typology?: TextTypologyId;
+  inguruneTopicId?: InguruneTopicId;
+  inguruneTopicTitle?: string;
+  mathAxis?: MathAxisId;
+  mathTopicId?: string;
+  mathTopicTitle?: string;
+  source?: EvaluationSource;
   language: Language;
   title: string;
   rubricId?: string;
@@ -167,10 +185,17 @@ export interface EvaluationRecord {
   studentId: string;
   groupId?: string;
   date: string; // YYYY-MM-DD delivery date
-  asignatura?: SubjectId; // 'euskera' | 'castellano'
+  asignatura?: SubjectId; // 'euskera' | 'castellano' | 'ingurune' | 'matematika'
   modalidad?: ModalityEs; // 'comprension' | 'expresion'
   type: SkillMode;
   typology?: TextTypologyId;
+  inguruneTopicId?: InguruneTopicId;
+  inguruneTopicTitle?: string;
+  mathAxis?: MathAxisId;
+  mathTopicId?: string;
+  mathTopicTitle?: string;
+  source?: EvaluationSource; // 'ai_rubric' | 'manual' | 'teacher_graded_scan'
+  teacherNote?: string;
   rubricId?: string;
   rubricTitle?: string;
   language: Language;
@@ -182,7 +207,15 @@ export interface EvaluationRecord {
   localReferenceImageCount?: number;
   localStudentImageCount?: number;
   driveImageUrls?: string[]; // Optional lightweight Google Drive links synced to Firestore
-  inputMode?: 'text' | 'image' | 'docx' | 'photo_batch' | 'docx_batch' | 'pdf_batch';
+  inputMode?:
+    | 'text'
+    | 'image'
+    | 'docx'
+    | 'photo_batch'
+    | 'docx_batch'
+    | 'pdf_batch'
+    | 'manual'
+    | 'teacher_graded_scan';
   photoNumbers?: string;
   transcription?: string;
   extractedText?: string; // Plain text extracted from a digital Word (.docx) submission (synced to Firestore & IndexedDB)

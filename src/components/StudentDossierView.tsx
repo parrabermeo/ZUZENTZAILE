@@ -58,6 +58,7 @@ interface StudentDossierViewProps {
   savedRubrics: Rubric[];
   settings: AppSettings;
   teacherEmail?: string | null;
+  activeSubjectFilter?: SubjectId | 'all';
   lang: Language;
   t: Translations;
   onBack: () => void;
@@ -95,6 +96,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
   savedRubrics,
   settings,
   teacherEmail,
+  activeSubjectFilter = 'all',
   lang,
   t,
   onBack,
@@ -110,35 +112,41 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
     () => getAllowedSubjectsForClass(teacherEmail, group?.name),
     [teacherEmail, group?.name]
   );
-  const canViewEuskera = allowedSubjects.includes('euskera');
-  const canViewCastellano = allowedSubjects.includes('castellano');
 
-  // Separate evaluations strictly by subject & teacher permission — NEVER mixed or leaked across teachers
-  const euskeraEvals = useMemo(
-    () =>
-      canViewEuskera
-        ? student.evaluations
-            .filter((ev) => resolveEvaluationSubject(ev) === 'euskera')
-            .sort((a, b) => b.date.localeCompare(a.date))
-        : [],
-    [student.evaluations, canViewEuskera]
-  );
-
-  const castellanoEvals = useMemo(
-    () =>
-      canViewCastellano
-        ? student.evaluations
-            .filter((ev) => resolveEvaluationSubject(ev) === 'castellano')
-            .sort((a, b) => b.date.localeCompare(a.date))
-        : [],
-    [student.evaluations, canViewCastellano]
-  );
+  // Evaluations strictly scoped per allowed subject
+  const evalsBySubject = useMemo(() => {
+    const map: Record<SubjectId, EvaluationRecord[]> = {
+      euskera: [],
+      castellano: [],
+      ingurune: [],
+      matematika: [],
+    };
+    for (const ev of student.evaluations) {
+      const subj = resolveEvaluationSubject(ev);
+      if (allowedSubjects.includes(subj)) {
+        map[subj].push(ev);
+      }
+    }
+    for (const key of Object.keys(map) as SubjectId[]) {
+      map[key].sort((a, b) => b.date.localeCompare(a.date));
+    }
+    return map;
+  }, [student.evaluations, allowedSubjects]);
 
   const [activeSubject, setActiveSubject] = useState<SubjectId>(() => {
+    if (activeSubjectFilter !== 'all' && allowedSubjects.includes(activeSubjectFilter)) {
+      return activeSubjectFilter;
+    }
     if (allowedSubjects.length === 1) return allowedSubjects[0];
-    if (euskeraEvals.length === 0 && castellanoEvals.length > 0) return 'castellano';
-    return 'euskera';
+    const firstWithData = allowedSubjects.find((s) => evalsBySubject[s].length > 0);
+    return firstWithData || allowedSubjects[0] || 'euskera';
   });
+
+  useEffect(() => {
+    if (activeSubjectFilter !== 'all' && allowedSubjects.includes(activeSubjectFilter)) {
+      setActiveSubject(activeSubjectFilter);
+    }
+  }, [activeSubjectFilter, allowedSubjects]);
 
   // Enforce allowed subject if teacher or student's class changes
   useEffect(() => {
@@ -147,13 +155,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
     }
   }, [allowedSubjects, activeSubject]);
 
-  // Separate averages per subject & modality (never mixed into one global average)
-  const euReadingAvg = computeAvg(euskeraEvals.filter((ev) => ev.type === 'reading'));
-  const euWritingAvg = computeAvg(euskeraEvals.filter((ev) => ev.type === 'writing'));
-  const esReadingAvg = computeAvg(castellanoEvals.filter((ev) => ev.type === 'reading'));
-  const esWritingAvg = computeAvg(castellanoEvals.filter((ev) => ev.type === 'writing'));
-
-  const subjectEvals = activeSubject === 'euskera' ? euskeraEvals : castellanoEvals;
+  const subjectEvals = evalsBySubject[activeSubject] || [];
   const activeSubjectLabel = getSubjectLabel(activeSubject, lang);
 
   const readingEvals = useMemo(
@@ -174,10 +176,14 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
     return 'all';
   });
 
-  // When switching between Euskera and Castellano, pick a sensible sub-tab if one side has data
+  // Switch cleanly between any of the teacher's allowed subjects in this class
   const handleSelectSubject = (nextSubj: SubjectId) => {
     setActiveSubject(nextSubj);
-    const nextList = nextSubj === 'euskera' ? euskeraEvals : castellanoEvals;
+    const nextList = evalsBySubject[nextSubj] || [];
+    if (nextSubj === 'ingurune' || nextSubj === 'matematika') {
+      setActiveBlock('all');
+      return;
+    }
     const hasR = nextList.some((e) => e.type === 'reading');
     const hasW = nextList.some((e) => e.type === 'writing');
     if (hasR && !hasW) setActiveBlock('reading');
@@ -190,14 +196,12 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
 
   useEffect(() => {
     setExpandedPruebaIds({});
-    if (allowedSubjects.length === 1) {
+    if (activeSubjectFilter !== 'all' && allowedSubjects.includes(activeSubjectFilter)) {
+      setActiveSubject(activeSubjectFilter);
+    } else if (allowedSubjects.length === 1) {
       setActiveSubject(allowedSubjects[0]);
-    } else if (euskeraEvals.length === 0 && castellanoEvals.length > 0) {
-      setActiveSubject('castellano');
-    } else if (castellanoEvals.length === 0 && euskeraEvals.length > 0) {
-      setActiveSubject('euskera');
     }
-  }, [student.id, allowedSubjects]);
+  }, [student.id, allowedSubjects, activeSubjectFilter]);
 
   const togglePruebaExpanded = (evalId: string) => {
     setExpandedPruebaIds((prev) => ({
@@ -1167,104 +1171,132 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
           {/* INDEPENDENT SUBJECT SUMMARY BLOCK(S) — Strictly scoped to teacher's allowed subject(s) in this class */}
           <div
             className={`grid grid-cols-1 ${
-              canViewEuskera && canViewCastellano ? 'sm:grid-cols-2' : ''
-            } gap-3 shrink-0`}
+              allowedSubjects.length >= 2 ? 'sm:grid-cols-2' : ''
+            } ${allowedSubjects.length >= 3 ? 'xl:grid-cols-3' : ''} gap-3 shrink-0`}
           >
-            {/* Euskera Summary Block */}
-            {canViewEuskera && (
-              <button
-                type="button"
-                onClick={() => handleSelectSubject('euskera')}
-                className={`rounded-2xl border p-4 text-left transition ${
-                  activeSubject === 'euskera'
-                    ? 'border-[#00D09C] bg-[#18222B] shadow-sm'
-                    : 'border-white/10 bg-[#18222B]/60 hover:border-white/25'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2 mb-2.5">
-                  <span className="text-xs font-extrabold text-[#00D09C]">
-                    {t.subjects.euskera}
-                  </span>
-                  <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-extrabold text-white tabular-nums">
-                    {euskeraEvals.length}
-                  </span>
-                </div>
-                <div className="grid grid-cols-3 gap-2 text-center">
-                  <div className="rounded-xl bg-[#111A21] px-2.5 py-1.5">
-                    <p className="text-[9px] font-bold text-slate-400 truncate">
-                      {t.reports.colGlobal}
-                    </p>
-                    <p className="text-base font-extrabold text-[#00D09C] tabular-nums">
-                      {computeAvg(euskeraEvals)?.toFixed(1) ?? '—'}
-                    </p>
-                  </div>
-                  <div className="rounded-xl bg-[#111A21] px-2.5 py-1.5">
-                    <p className="text-[9px] font-bold text-slate-400 truncate">
-                      {t.reports.readingSeries}
-                    </p>
-                    <p className="text-base font-extrabold text-white tabular-nums">
-                      {euReadingAvg !== null ? euReadingAvg.toFixed(1) : '—'}
-                    </p>
-                  </div>
-                  <div className="rounded-xl bg-[#111A21] px-2.5 py-1.5">
-                    <p className="text-[9px] font-bold text-slate-400 truncate">
-                      {t.reports.writingSeries}
-                    </p>
-                    <p className="text-base font-extrabold text-white tabular-nums">
-                      {euWritingAvg !== null ? euWritingAvg.toFixed(1) : '—'}
-                    </p>
-                  </div>
-                </div>
-              </button>
-            )}
+            {allowedSubjects.map((subj) => {
+              const list = evalsBySubject[subj] || [];
+              const globalScore = computeAvg(list);
+              const isSelected = activeSubject === subj;
 
-            {/* Lengua Castellana Summary Block */}
-            {canViewCastellano && (
-              <button
-                type="button"
-                onClick={() => handleSelectSubject('castellano')}
-                className={`rounded-2xl border p-4 text-left transition ${
-                  activeSubject === 'castellano'
-                    ? 'border-[#00D09C] bg-[#18222B] shadow-sm'
-                    : 'border-white/10 bg-[#18222B]/60 hover:border-white/25'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2 mb-2.5">
-                  <span className="text-xs font-extrabold text-white">
-                    {t.subjects.castellano}
-                  </span>
-                  <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-extrabold text-white tabular-nums">
-                    {castellanoEvals.length}
-                  </span>
-                </div>
-                <div className="grid grid-cols-3 gap-2 text-center">
-                  <div className="rounded-xl bg-[#111A21] px-2.5 py-1.5">
-                    <p className="text-[9px] font-bold text-slate-400 truncate">
-                      {t.reports.colGlobal}
-                    </p>
-                    <p className="text-base font-extrabold text-[#00D09C] tabular-nums">
-                      {computeAvg(castellanoEvals)?.toFixed(1) ?? '—'}
-                    </p>
+              const col2Label =
+                subj === 'matematika'
+                  ? t.subjects.studentColumns.zenbakikuntza
+                  : t.reports.readingSeries;
+              const col2Val =
+                subj === 'matematika'
+                  ? computeAvg(list.filter((e) => (e.mathAxis || 'zenbakikuntza') === 'zenbakikuntza'))
+                  : computeAvg(list.filter((e) => e.type === 'reading'));
+
+              const col3Label =
+                subj === 'matematika'
+                  ? t.subjects.studentColumns.ene
+                  : t.reports.writingSeries;
+              const col3Val =
+                subj === 'matematika'
+                  ? computeAvg(list.filter((e) => e.mathAxis === 'ene'))
+                  : computeAvg(list.filter((e) => e.type === 'writing'));
+
+              const mathProbVal =
+                subj === 'matematika'
+                  ? computeAvg(list.filter((e) => e.mathAxis === 'problemak'))
+                  : null;
+
+              return (
+                <button
+                  key={subj}
+                  type="button"
+                  onClick={() => handleSelectSubject(subj)}
+                  className={`rounded-2xl border p-4 text-left transition ${
+                    isSelected
+                      ? 'border-[#00D09C] bg-[#18222B] shadow-sm'
+                      : 'border-white/10 bg-[#18222B]/60 hover:border-white/25'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-2.5">
+                    <span className="text-xs font-extrabold text-[#00D09C]">
+                      {getSubjectLabel(subj, lang)}
+                    </span>
+                    <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-extrabold text-white tabular-nums">
+                      {list.length}
+                    </span>
                   </div>
-                  <div className="rounded-xl bg-[#111A21] px-2.5 py-1.5">
-                    <p className="text-[9px] font-bold text-slate-400 truncate">
-                      {t.reports.readingSeries}
-                    </p>
-                    <p className="text-base font-extrabold text-white tabular-nums">
-                      {esReadingAvg !== null ? esReadingAvg.toFixed(1) : '—'}
-                    </p>
-                  </div>
-                  <div className="rounded-xl bg-[#111A21] px-2.5 py-1.5">
-                    <p className="text-[9px] font-bold text-slate-400 truncate">
-                      {t.reports.writingSeries}
-                    </p>
-                    <p className="text-base font-extrabold text-white tabular-nums">
-                      {esWritingAvg !== null ? esWritingAvg.toFixed(1) : '—'}
-                    </p>
-                  </div>
-                </div>
-              </button>
-            )}
+
+                  {subj === 'ingurune' ? (
+                    <div className="grid grid-cols-2 gap-2 text-center">
+                      <div className="rounded-xl bg-[#111A21] px-2.5 py-1.5">
+                        <p className="text-[9px] font-bold text-slate-400 truncate">
+                          {t.reports.colGlobal}
+                        </p>
+                        <p className="text-base font-extrabold text-[#00D09C] tabular-nums">
+                          {globalScore !== null ? globalScore.toFixed(1) : '—'}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-[#111A21] px-2.5 py-1.5">
+                        <p className="text-[9px] font-bold text-slate-400 truncate">
+                          {t.reports.colEvals}
+                        </p>
+                        <p className="text-base font-extrabold text-white tabular-nums">
+                          {list.length}
+                        </p>
+                      </div>
+                    </div>
+                  ) : subj === 'matematika' ? (
+                    <div className="grid grid-cols-4 gap-1.5 text-center">
+                      <div className="rounded-xl bg-[#111A21] px-2 py-1.5">
+                        <p className="text-[8px] font-bold text-slate-400 truncate">
+                          {t.reports.colGlobal}
+                        </p>
+                        <p className="text-sm font-extrabold text-[#00D09C] tabular-nums">
+                          {globalScore !== null ? globalScore.toFixed(1) : '—'}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-[#111A21] px-2 py-1.5">
+                        <p className="text-[8px] font-bold text-slate-400 truncate">ZENB</p>
+                        <p className="text-sm font-extrabold text-white tabular-nums">
+                          {col2Val !== null ? col2Val.toFixed(1) : '—'}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-[#111A21] px-2 py-1.5">
+                        <p className="text-[8px] font-bold text-slate-400 truncate">ENE</p>
+                        <p className="text-sm font-extrabold text-white tabular-nums">
+                          {col3Val !== null ? col3Val.toFixed(1) : '—'}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-[#111A21] px-2 py-1.5">
+                        <p className="text-[8px] font-bold text-slate-400 truncate">PROB</p>
+                        <p className="text-sm font-extrabold text-white tabular-nums">
+                          {mathProbVal !== null ? mathProbVal.toFixed(1) : '—'}
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-3 gap-2 text-center">
+                      <div className="rounded-xl bg-[#111A21] px-2.5 py-1.5">
+                        <p className="text-[9px] font-bold text-slate-400 truncate">
+                          {t.reports.colGlobal}
+                        </p>
+                        <p className="text-base font-extrabold text-[#00D09C] tabular-nums">
+                          {globalScore !== null ? globalScore.toFixed(1) : '—'}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-[#111A21] px-2.5 py-1.5">
+                        <p className="text-[9px] font-bold text-slate-400 truncate">{col2Label}</p>
+                        <p className="text-base font-extrabold text-white tabular-nums">
+                          {col2Val !== null ? col2Val.toFixed(1) : '—'}
+                        </p>
+                      </div>
+                      <div className="rounded-xl bg-[#111A21] px-2.5 py-1.5">
+                        <p className="text-[9px] font-bold text-slate-400 truncate">{col3Label}</p>
+                        <p className="text-base font-extrabold text-white tabular-nums">
+                          {col3Val !== null ? col3Val.toFixed(1) : '—'}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -1277,50 +1309,46 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
         )}
       </div>
 
-      {/* Primary Subject Tabs Bar (only shown when teacher has access to both subjects in this class) */}
-      {canViewEuskera && canViewCastellano && (
-        <div className="no-print dossier-non-boletin grid grid-cols-2 gap-3">
-          <button
-            type="button"
-            onClick={() => handleSelectSubject('euskera')}
-            className={`flex items-center justify-between rounded-2xl border px-5 py-3.5 text-left transition ${
-              activeSubject === 'euskera'
-                ? 'border-[#00D09C] bg-[#00D09C] text-[#0B1F1A] shadow-sm'
-                : 'border-[#111A21]/[0.06] bg-white text-[#111A21] hover:bg-[#F2F4F7]'
-            }`}
-          >
-            <span className="text-sm font-extrabold">{t.subjects.euskera}</span>
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold tabular-nums ${
-                activeSubject === 'euskera'
-                  ? 'bg-[#0B1F1A]/15 text-[#0B1F1A]'
-                  : 'bg-[#F2F4F7] text-[#111A21]'
-              }`}
-            >
-              {euskeraEvals.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleSelectSubject('castellano')}
-            className={`flex items-center justify-between rounded-2xl border px-5 py-3.5 text-left transition ${
-              activeSubject === 'castellano'
-                ? 'border-[#111A21] bg-[#111A21] text-white shadow-sm'
-                : 'border-[#111A21]/[0.06] bg-white text-[#111A21] hover:bg-[#F2F4F7]'
-            }`}
-          >
-            <span className="text-sm font-extrabold">{t.subjects.castellano}</span>
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold tabular-nums ${
-                activeSubject === 'castellano'
-                  ? 'bg-[#00D09C]/20 text-[#00D09C]'
-                  : 'bg-[#F2F4F7] text-[#111A21]'
-              }`}
-            >
-              {castellanoEvals.length}
-            </span>
-          </button>
+      {/* Primary Subject Tabs Bar (shown when teacher teaches >1 subject in this class) */}
+      {allowedSubjects.length > 1 && (
+        <div
+          className={`no-print dossier-non-boletin grid grid-cols-2 ${
+            allowedSubjects.length >= 3 ? 'sm:grid-cols-3' : ''
+          } gap-2.5`}
+        >
+          {allowedSubjects.map((subj) => {
+            const list = evalsBySubject[subj] || [];
+            const selected = activeSubject === subj;
+            return (
+              <button
+                key={subj}
+                type="button"
+                onClick={() => handleSelectSubject(subj)}
+                className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-left transition ${
+                  selected
+                    ? subj === 'castellano'
+                      ? 'border-[#111A21] bg-[#111A21] text-white shadow-sm'
+                      : 'border-[#00D09C] bg-[#00D09C] text-[#0B1F1A] shadow-sm'
+                    : 'border-[#111A21]/[0.06] bg-white text-[#111A21] hover:bg-[#F2F4F7]'
+                }`}
+              >
+                <span className="text-xs sm:text-sm font-extrabold truncate">
+                  {getSubjectLabel(subj, lang)}
+                </span>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold tabular-nums ${
+                    selected
+                      ? subj === 'castellano'
+                        ? 'bg-[#00D09C]/20 text-[#00D09C]'
+                        : 'bg-[#0B1F1A]/15 text-[#0B1F1A]'
+                      : 'bg-[#F2F4F7] text-[#111A21]'
+                  }`}
+                >
+                  {list.length}
+                </span>
+              </button>
+            );
+          })}
         </div>
       )}
 

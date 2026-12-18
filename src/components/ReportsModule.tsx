@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
   Users,
@@ -32,12 +32,16 @@ import {
 import { getScoreBadgeClasses } from '../utils/scoreStyles';
 import { getSubjectLabel } from '../utils/subjects';
 import { compareStudentsBySurname } from '../utils/studentSort';
-import { getAllowedGroupsForSubject } from '../config/teacherPermissions';
+import {
+  getAllowedGroupsForSubject,
+  getAllowedSubjectsForTeacher,
+} from '../config/teacherPermissions';
 
 interface ReportsModuleProps {
   groups: ClassGroup[];
   students: Student[];
   teacherEmail?: string | null;
+  activeSubjectFilter?: SubjectId | 'all';
   lang: Language;
   t: Translations;
   onOpenStudentDossier: (studentId: string) => void;
@@ -55,12 +59,25 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
   groups,
   students,
   teacherEmail,
+  activeSubjectFilter = 'all',
   lang,
   t,
   onOpenStudentDossier,
   onNotify,
 }) => {
-  const [selectedSubject, setSelectedSubject] = useState<SubjectId>('euskera');
+  const allowedSubjects = useMemo(
+    () => getAllowedSubjectsForTeacher(teacherEmail, groups),
+    [teacherEmail, groups]
+  );
+  const [selectedSubject, setSelectedSubject] = useState<SubjectId>(() =>
+    activeSubjectFilter !== 'all' ? activeSubjectFilter : 'euskera'
+  );
+
+  useEffect(() => {
+    if (activeSubjectFilter !== 'all') {
+      setSelectedSubject(activeSubjectFilter);
+    }
+  }, [activeSubjectFilter]);
 
   const allowedGroupsForSubject = useMemo(
     () => getAllowedGroupsForSubject(teacherEmail, groups, selectedSubject),
@@ -254,30 +271,27 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
 
       {/* Subject Filter + Group Filter Bar */}
       <div className="no-print flex flex-wrap items-center justify-between gap-3">
-        {/* Prominent Subject Switcher (Euskera | Lengua Castellana) */}
-        <div className="inline-flex rounded-full border border-[#111A21]/[0.06] bg-white p-1 shadow-[0_1px_8px_rgba(17,26,33,0.04)]">
-          <button
-            type="button"
-            onClick={() => setSelectedSubject('euskera')}
-            className={`rounded-full px-4 py-1.5 text-xs font-extrabold transition ${
-              selectedSubject === 'euskera'
-                ? 'bg-[#00D09C] text-[#0B1F1A] shadow-2xs'
-                : 'text-slate-600 hover:text-[#111A21]'
-            }`}
-          >
-            {t.subjects.euskera}
-          </button>
-          <button
-            type="button"
-            onClick={() => setSelectedSubject('castellano')}
-            className={`rounded-full px-4 py-1.5 text-xs font-extrabold transition ${
-              selectedSubject === 'castellano'
-                ? 'bg-[#111A21] text-white shadow-2xs'
-                : 'text-slate-600 hover:text-[#111A21]'
-            }`}
-          >
-            {t.subjects.castellano}
-          </button>
+        {/* Prominent Subject Switcher (Euskera | Castellano | Ingurune | Matematika) */}
+        <div className="inline-flex flex-wrap gap-1 rounded-2xl sm:rounded-full border border-[#111A21]/[0.06] bg-white p-1 shadow-[0_1px_8px_rgba(17,26,33,0.04)]">
+          {allowedSubjects.map((subj) => {
+            const active = selectedSubject === subj;
+            return (
+              <button
+                key={subj}
+                type="button"
+                onClick={() => setSelectedSubject(subj)}
+                className={`rounded-full px-4 py-1.5 text-xs font-extrabold transition ${
+                  active
+                    ? subj === 'castellano'
+                      ? 'bg-[#111A21] text-white shadow-2xs'
+                      : 'bg-[#00D09C] text-[#0B1F1A] shadow-2xs'
+                    : 'text-slate-600 hover:text-[#111A21]'
+                }`}
+              >
+                {getSubjectLabel(subj, lang)}
+              </button>
+            );
+          })}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

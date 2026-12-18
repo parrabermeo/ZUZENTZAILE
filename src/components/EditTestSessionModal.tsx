@@ -14,7 +14,9 @@ import {
 } from 'lucide-react';
 import type {
   ClassGroup,
+  InguruneTopicId,
   Language,
+  MathAxisId,
   ModalityEs,
   Rubric,
   SkillMode,
@@ -23,8 +25,15 @@ import type {
 } from '../types';
 import type { Translations } from '../i18n/translations';
 import type { GroupedTestSession } from './TestHistoryModule';
-import { TEXT_TYPOLOGIES, getBaseRubric } from '../data/defaultRubrics';
-import { skillToModalityEs, subjectToLanguage } from '../utils/subjects';
+import {
+  TEXT_TYPOLOGIES,
+  getBaseRubric,
+  getInguruneBaseRubric,
+  getMathBaseRubric,
+} from '../data/defaultRubrics';
+import { INGURUNE_TOPICS, getInguruneTopicById } from '../config/subjects';
+import { MATH_AXES, MATH_TOPIC_BLOCKS, getMathTopicById } from '../config/mathTopics';
+import { isLanguageSubject, skillToModalityEs, subjectToLanguage } from '../utils/subjects';
 import { getAllowedSubjectsForClass } from '../config/teacherPermissions';
 
 export interface TestSessionUpdatePayload {
@@ -36,6 +45,11 @@ export interface TestSessionUpdatePayload {
   type: SkillMode;
   modalidad: ModalityEs;
   typology?: TextTypologyId;
+  inguruneTopicId?: InguruneTopicId;
+  inguruneTopicTitle?: string;
+  mathAxis?: MathAxisId;
+  mathTopicId?: string;
+  mathTopicTitle?: string;
   rubricId?: string;
   rubricTitle?: string;
   context?: string;
@@ -68,6 +82,9 @@ export const EditTestSessionModal: React.FC<EditTestSessionModalProps> = ({
   const [groupId, setGroupId] = useState('');
   const [type, setType] = useState<SkillMode>('reading');
   const [typology, setTypology] = useState<TextTypologyId>('narrative');
+  const [inguruneTopic, setInguruneTopic] = useState<InguruneTopicId>('europa_migrazioak');
+  const [mathAxis, setMathAxis] = useState<MathAxisId>('zenbakikuntza');
+  const [mathTopicId, setMathTopicId] = useState<string>('');
   const [rubricId, setRubricId] = useState('base');
   const [context, setContext] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -80,6 +97,9 @@ export const EditTestSessionModal: React.FC<EditTestSessionModalProps> = ({
     setGroupId(session.groupId || groups[0]?.id || '');
     setType(session.type);
     setTypology(session.typology || 'narrative');
+    setInguruneTopic(session.inguruneTopicId || 'europa_migrazioak');
+    setMathAxis(session.mathAxis || 'zenbakikuntza');
+    setMathTopicId(session.mathTopicId || '');
     setContext(session.context || '');
     setValidationError(null);
 
@@ -99,11 +119,11 @@ export const EditTestSessionModal: React.FC<EditTestSessionModalProps> = ({
     [teacherEmail, activeGroupObj?.name]
   );
 
-  // Auto-sync subject when switching class if the teacher only teaches one subject in that class
+  // Auto-sync subject when switching class if current subject is not allowed in that class
   useEffect(() => {
     if (
-      allowedSubjectsForSelectedGroup.length === 1 &&
-      asignatura !== allowedSubjectsForSelectedGroup[0]
+      allowedSubjectsForSelectedGroup.length > 0 &&
+      !allowedSubjectsForSelectedGroup.includes(asignatura)
     ) {
       setAsignatura(allowedSubjectsForSelectedGroup[0]);
     }
@@ -111,21 +131,31 @@ export const EditTestSessionModal: React.FC<EditTestSessionModalProps> = ({
 
   const evalLanguage: Language = subjectToLanguage(asignatura);
 
-  const baseRubric = useMemo(
-    () => getBaseRubric(type, evalLanguage, type === 'writing' ? typology : undefined),
-    [type, evalLanguage, typology]
-  );
+  const baseRubric = useMemo(() => {
+    if (asignatura === 'ingurune') return getInguruneBaseRubric(inguruneTopic);
+    if (asignatura === 'matematika') return getMathBaseRubric(mathAxis);
+    return getBaseRubric(type, evalLanguage, type === 'writing' ? typology : undefined);
+  }, [asignatura, inguruneTopic, mathAxis, type, evalLanguage, typology]);
 
-  const matchingRubrics = useMemo(
-    () =>
-      savedRubrics.filter(
-        (r) =>
-          r.skill === type &&
-          r.language === evalLanguage &&
-          (type === 'reading' || r.typology === typology)
-      ),
-    [savedRubrics, type, evalLanguage, typology]
-  );
+  const matchingRubrics = useMemo(() => {
+    if (asignatura === 'ingurune') {
+      return savedRubrics.filter(
+        (r) => r.asignatura === 'ingurune' && r.inguruneTopicId === inguruneTopic
+      );
+    }
+    if (asignatura === 'matematika') {
+      return savedRubrics.filter(
+        (r) => r.asignatura === 'matematika' && r.mathAxis === mathAxis
+      );
+    }
+    return savedRubrics.filter(
+      (r) =>
+        (!r.asignatura || r.asignatura === asignatura) &&
+        r.skill === type &&
+        r.language === evalLanguage &&
+        (type === 'reading' || r.typology === typology)
+    );
+  }, [savedRubrics, asignatura, inguruneTopic, mathAxis, type, evalLanguage, typology]);
 
   // If user switches subject/skill/typology and the previously chosen custom rubric no longer matches, reset to base
   useEffect(() => {
@@ -157,7 +187,11 @@ export const EditTestSessionModal: React.FC<EditTestSessionModalProps> = ({
     const effectiveGroupId = groupId || session.groupId || groups[0]?.id || '';
     const effectiveLanguage = subjectToLanguage(asignatura);
     const effectiveTypology: TextTypologyId | undefined =
-      type === 'writing' ? typology : undefined;
+      isLanguageSubject(asignatura) && type === 'writing' ? typology : undefined;
+    const inguruneMeta =
+      asignatura === 'ingurune' ? getInguruneTopicById(inguruneTopic) : undefined;
+    const mathTopicMeta =
+      asignatura === 'matematika' ? getMathTopicById(mathTopicId) : undefined;
 
     onSave(session, {
       title: cleanTitle,
@@ -168,6 +202,11 @@ export const EditTestSessionModal: React.FC<EditTestSessionModalProps> = ({
       type,
       modalidad: skillToModalityEs(type),
       typology: effectiveTypology,
+      inguruneTopicId: asignatura === 'ingurune' ? inguruneTopic : undefined,
+      inguruneTopicTitle: inguruneMeta?.title,
+      mathAxis: asignatura === 'matematika' ? mathAxis : undefined,
+      mathTopicId: mathTopicMeta?.id,
+      mathTopicTitle: mathTopicMeta?.fullLabel,
       rubricId: selectedRubric.id,
       rubricTitle: selectedRubric.title,
       context: context.trim() || undefined,
@@ -263,31 +302,32 @@ export const EditTestSessionModal: React.FC<EditTestSessionModalProps> = ({
                   <Globe className="h-3.5 w-3.5 text-[#00A87E]" />
                   <span>{t.history.editModal.subjectLabel}</span>
                 </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    disabled={!allowedSubjectsForSelectedGroup.includes('euskera')}
-                    onClick={() => setAsignatura('euskera')}
-                    className={`rounded-full border px-3 py-2.5 text-xs font-extrabold transition min-h-[42px] disabled:opacity-35 disabled:cursor-not-allowed ${
-                      asignatura === 'euskera'
-                        ? 'border-[#00D09C] bg-[#00D09C] text-[#0B1F1A] shadow-xs'
-                        : 'border-[#E5E9EF] bg-[#F2F4F7] text-slate-700 hover:bg-slate-200/70'
-                    }`}
-                  >
-                    {t.subjects.euskera}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!allowedSubjectsForSelectedGroup.includes('castellano')}
-                    onClick={() => setAsignatura('castellano')}
-                    className={`rounded-full border px-3 py-2.5 text-xs font-extrabold transition min-h-[42px] disabled:opacity-35 disabled:cursor-not-allowed ${
-                      asignatura === 'castellano'
-                        ? 'border-[#111A21] bg-[#111A21] text-white shadow-xs'
-                        : 'border-[#E5E9EF] bg-[#F2F4F7] text-slate-700 hover:bg-slate-200/70'
-                    }`}
-                  >
-                    {t.subjects.castellano}
-                  </button>
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      { id: 'euskera' as const, label: t.subjects.euskeraShort },
+                      { id: 'castellano' as const, label: t.subjects.castellanoShort },
+                      { id: 'ingurune' as const, label: t.subjects.inguruneShort },
+                      { id: 'matematika' as const, label: t.subjects.matematikaShort },
+                    ] as const
+                  )
+                    .filter((item) => allowedSubjectsForSelectedGroup.includes(item.id))
+                    .map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setAsignatura(item.id)}
+                        className={`rounded-full border px-3.5 py-2 text-xs font-extrabold transition min-h-[38px] ${
+                          asignatura === item.id
+                            ? item.id === 'castellano'
+                              ? 'border-[#111A21] bg-[#111A21] text-white shadow-xs'
+                              : 'border-[#00D09C] bg-[#00D09C] text-[#0B1F1A] shadow-xs'
+                            : 'border-[#E5E9EF] bg-[#F2F4F7] text-slate-700 hover:bg-slate-200/70'
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
                 </div>
               </div>
 
@@ -310,51 +350,120 @@ export const EditTestSessionModal: React.FC<EditTestSessionModalProps> = ({
               </div>
             </div>
 
-            {/* 3. Skill / Modality (Irakurmena vs Idazmena) */}
-            <div className="space-y-1.5">
-              <label className="block text-xs font-bold text-[#111A21]">
-                {t.history.editModal.skillLabel}
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setType('reading')}
-                  className={`flex items-center gap-2.5 rounded-2xl border px-4 py-3 text-left transition min-h-[46px] ${
-                    type === 'reading'
-                      ? 'border-[#111A21] bg-[#111A21] text-white shadow-sm'
-                      : 'border-[#E5E9EF] bg-[#F2F4F7] text-[#111A21] hover:bg-slate-200/70'
-                  }`}
+            {/* 3. Subject-specific Topic/Axis OR Language Skill/Modality */}
+            {asignatura === 'ingurune' ? (
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-[#111A21]">
+                  {t.subjects.inguruneTopicLabel}
+                </label>
+                <select
+                  value={inguruneTopic}
+                  onChange={(e) => setInguruneTopic(e.target.value as InguruneTopicId)}
+                  className="w-full rounded-2xl border border-[#E5E9EF] bg-[#F2F4F7] px-3.5 py-2.5 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none min-h-[42px]"
                 >
-                  <BookOpen
-                    className={`h-4 w-4 shrink-0 ${
-                      type === 'reading' ? 'text-[#00D09C]' : 'text-slate-500'
-                    }`}
-                  />
-                  <span className="text-xs font-extrabold">{t.rubrics.readingCardTitle}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setType('writing')}
-                  className={`flex items-center gap-2.5 rounded-2xl border px-4 py-3 text-left transition min-h-[46px] ${
-                    type === 'writing'
-                      ? 'border-[#00D09C] bg-[#00D09C] text-[#0B1F1A] shadow-sm'
-                      : 'border-[#E5E9EF] bg-[#F2F4F7] text-[#111A21] hover:bg-slate-200/70'
-                  }`}
-                >
-                  <PenTool
-                    className={`h-4 w-4 shrink-0 ${
-                      type === 'writing' ? 'text-[#0B1F1A]' : 'text-slate-500'
-                    }`}
-                  />
-                  <span className="text-xs font-extrabold">{t.rubrics.writingCardTitle}</span>
-                </button>
+                  {INGURUNE_TOPICS.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.title}
+                    </option>
+                  ))}
+                </select>
               </div>
-            </div>
+            ) : asignatura === 'matematika' ? (
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-[#111A21]">
+                    {t.subjects.mathTopicLabel}
+                  </label>
+                  <select
+                    value={mathTopicId}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setMathTopicId(nextId);
+                      const found = getMathTopicById(nextId);
+                      if (found) setMathAxis(found.defaultAxis);
+                    }}
+                    className="w-full rounded-2xl border border-[#E5E9EF] bg-[#F2F4F7] px-3.5 py-2.5 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none min-h-[42px]"
+                  >
+                    <option value="">{t.subjects.mathTopicPlaceholder}</option>
+                    {MATH_TOPIC_BLOCKS.map((block) => (
+                      <optgroup key={block.blockNumber} label={block.label}>
+                        {block.topics.map((tp) => (
+                          <option key={tp.id} value={tp.id}>
+                            {tp.fullLabel}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-[#111A21]">
+                    {t.subjects.mathAxisLabel}
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {MATH_AXES.map((ax) => (
+                      <button
+                        key={ax.id}
+                        type="button"
+                        onClick={() => setMathAxis(ax.id)}
+                        className={`rounded-full border px-3 py-2 text-xs font-extrabold transition ${
+                          mathAxis === ax.id
+                            ? 'border-[#111A21] bg-[#111A21] text-white'
+                            : 'border-[#E5E9EF] bg-[#F2F4F7] text-[#111A21]'
+                        }`}
+                      >
+                        {ax.shortTitle[lang]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-[#111A21]">
+                  {t.history.editModal.skillLabel}
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setType('reading')}
+                    className={`flex items-center gap-2.5 rounded-2xl border px-4 py-3 text-left transition min-h-[46px] ${
+                      type === 'reading'
+                        ? 'border-[#111A21] bg-[#111A21] text-white shadow-sm'
+                        : 'border-[#E5E9EF] bg-[#F2F4F7] text-[#111A21] hover:bg-slate-200/70'
+                    }`}
+                  >
+                    <BookOpen
+                      className={`h-4 w-4 shrink-0 ${
+                        type === 'reading' ? 'text-[#00D09C]' : 'text-slate-500'
+                      }`}
+                    />
+                    <span className="text-xs font-extrabold">{t.rubrics.readingCardTitle}</span>
+                  </button>
 
-            {/* 4. Text Typology (only for Idazmena) & Associated Rubric */}
+                  <button
+                    type="button"
+                    onClick={() => setType('writing')}
+                    className={`flex items-center gap-2.5 rounded-2xl border px-4 py-3 text-left transition min-h-[46px] ${
+                      type === 'writing'
+                        ? 'border-[#00D09C] bg-[#00D09C] text-[#0B1F1A] shadow-sm'
+                        : 'border-[#E5E9EF] bg-[#F2F4F7] text-[#111A21] hover:bg-slate-200/70'
+                    }`}
+                  >
+                    <PenTool
+                      className={`h-4 w-4 shrink-0 ${
+                        type === 'writing' ? 'text-[#0B1F1A]' : 'text-slate-500'
+                      }`}
+                    />
+                    <span className="text-xs font-extrabold">{t.rubrics.writingCardTitle}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* 4. Text Typology (only for Idazmena in language subjects) & Associated Rubric */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              {type === 'writing' && (
+              {isLanguageSubject(asignatura) && type === 'writing' && (
                 <div className="space-y-1.5">
                   <label className="block text-xs font-bold text-[#111A21]">
                     {t.history.editModal.typologyLabel}
@@ -373,7 +482,11 @@ export const EditTestSessionModal: React.FC<EditTestSessionModalProps> = ({
                 </div>
               )}
 
-              <div className={`space-y-1.5 ${type === 'reading' ? 'sm:col-span-2' : ''}`}>
+              <div
+                className={`space-y-1.5 ${
+                  !isLanguageSubject(asignatura) || type === 'reading' ? 'sm:col-span-2' : ''
+                }`}
+              >
                 <label className="flex items-center gap-1.5 text-xs font-bold text-[#111A21]">
                   <ClipboardList className="h-3.5 w-3.5 text-[#00A87E]" />
                   <span>{t.history.editModal.rubricLabel}</span>

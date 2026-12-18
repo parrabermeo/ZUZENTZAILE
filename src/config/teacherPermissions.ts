@@ -6,17 +6,17 @@ export const AUTHORIZED_TEACHER_EMAILS = [
   'oguiza.aritz@ignacioaldekoa.net',
 ] as const;
 
-const ALL_SUBJECTS: SubjectId[] = ['euskera', 'castellano'];
+const ALL_SUBJECTS: SubjectId[] = ['euskera', 'castellano', 'ingurune', 'matematika'];
 
 /**
  * Per-teacher visibility and authoring permissions by normalized class key.
- * - parra.ander@ignacioaldekoa.net: LH 6A -> Castellano, LH 6B -> Euskera
+ * - parra.ander@ignacioaldekoa.net: LH 6A -> Castellano, LH 6B -> Euskera, Ingurune, Matematika
  * - oguiza.aritz@ignacioaldekoa.net: LH 6A -> Euskera, LH 6B -> Castellano
  */
 const TEACHER_CLASS_SUBJECT_PERMISSIONS: Record<string, Record<string, SubjectId[]>> = {
   'parra.ander@ignacioaldekoa.net': {
     lh6a: ['castellano'],
-    lh6b: ['euskera'],
+    lh6b: ['euskera', 'ingurune', 'matematika'],
   },
   'oguiza.aritz@ignacioaldekoa.net': {
     lh6a: ['euskera'],
@@ -125,4 +125,33 @@ export function getAllowedGroupsForSubject(
   subject: SubjectId
 ): ClassGroup[] {
   return groups.filter((g) => canTeacherViewClassSubject(teacherEmail, g.name, subject));
+}
+
+/**
+ * Returns all unique subjects the signed-in teacher is allowed to access across their classes,
+ * preserving canonical order (`euskera`, `castellano`, `ingurune`, `matematika`).
+ */
+export function getAllowedSubjectsForTeacher(
+  teacherEmail: string | null | undefined,
+  groups: ClassGroup[]
+): SubjectId[] {
+  const cleanEmail = (teacherEmail || '').trim().toLowerCase();
+  const teacherRules = TEACHER_CLASS_SUBJECT_PERMISSIONS[cleanEmail];
+  const allowedSet = new Set<SubjectId>();
+
+  if (groups.length > 0) {
+    for (const g of groups) {
+      for (const s of getAllowedSubjectsForClass(teacherEmail, g.name)) {
+        allowedSet.add(s);
+      }
+    }
+  } else if (teacherRules) {
+    for (const list of Object.values(teacherRules)) {
+      for (const s of list) allowedSet.add(s);
+    }
+  } else {
+    ALL_SUBJECTS.forEach((s) => allowedSet.add(s));
+  }
+
+  return ALL_SUBJECTS.filter((s) => allowedSet.has(s));
 }

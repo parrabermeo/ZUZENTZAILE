@@ -746,3 +746,12 @@ export function getBaseRubric(
   }
   return createBaseWritingRubric(typology, lang);
 }
+
+export {
+  INGURUNE_BASE_RUBRICS,
+  MATH_BASE_RUBRICS,
+  getInguruneBaseRubric,
+  getMathBaseRubric,
+  getAllInguruneBaseRubrics,
+  getAllMathBaseRubrics,
+} from './subjectRubrics';

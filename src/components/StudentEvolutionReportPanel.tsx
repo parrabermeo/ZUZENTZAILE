@@ -62,6 +62,8 @@ export const StudentEvolutionReportPanel: React.FC<StudentEvolutionReportPanelPr
   >({
     euskera: null,
     castellano: null,
+    ingurune: null,
+    matematika: null,
   });
 
   // Sync default report language to the active subject when switching between Euskera and Castellano

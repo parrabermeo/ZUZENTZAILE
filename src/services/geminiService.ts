@@ -768,16 +768,31 @@ export async function evaluateStudentWorkWithAI(
     )
     .join('\n');
 
-  const subjectLabel = params.evalLanguage === 'eu' ? 'Euskara' : 'Lengua Castellana';
+  const effectiveSubject: SubjectId =
+    params.rubric.asignatura || (params.evalLanguage === 'es' ? 'castellano' : 'euskera');
+  const subjectLabel =
+    effectiveSubject === 'ingurune'
+      ? 'Ingurune (Ciencias de la Naturaleza · LH6)'
+      : effectiveSubject === 'matematika'
+        ? 'Matematika (LH6)'
+        : params.evalLanguage === 'eu'
+          ? 'Euskara'
+          : 'Lengua Castellana';
   const modalityLabel =
-    params.skill === 'writing'
-      ? `Idazmena (${params.typologyLabel || 'Expresión Escrita'})`
-      : 'Irakurmena (Comprensión Escrita)';
+    effectiveSubject === 'ingurune' || effectiveSubject === 'matematika'
+      ? params.rubric.topic || params.rubric.title
+      : params.skill === 'writing'
+        ? `Idazmena (${params.typologyLabel || 'Expresión Escrita'})`
+        : 'Irakurmena (Comprensión Escrita)';
 
   const linguisticFocus =
-    params.evalLanguage === 'eu'
-      ? 'Foco lingüístico Euskara LH6: ortografia (h, s/z/x, ts/tz/tx, puntuazioa), deklinabidea (ergatiboa -k), aditza, hiztegia.'
-      : 'Foco lingüístico Castellano 6º EP: tildes, ortografía (b/v, h, g/j, puntuación), concordancia, léxico.';
+    effectiveSubject === 'ingurune'
+      ? 'Foco Ingurune LH6 (Decreto 77/2023): rigor científico/histórico, precisión de conceptos, interpretación de mapas/esquemas y terminología correcta en euskera.'
+      : effectiveSubject === 'matematika'
+        ? 'Foco Matematika LH6 (Decreto 77/2023): exactitud del cálculo y algoritmos, estrategias de resolución, unidades de medida, gráficos/geometría y claridad del procedimiento.'
+        : params.evalLanguage === 'eu'
+          ? 'Foco lingüístico Euskara LH6: ortografia (h, s/z/x, ts/tz/tx, puntuazioa), deklinabidea (ergatiboa -k), aditza, hiztegia.'
+          : 'Foco lingüístico Castellano 6º EP: tildes, ortografía (b/v, h, g/j, puntuación), concordancia, léxico.';
 
   const referenceDirectiveBlock =
     hasReferenceText || hasReferenceImages
@@ -1164,10 +1179,15 @@ export async function evaluateBatchPhotoWithAI(
   const hasReferenceImages = Boolean(params.referenceImages && params.referenceImages.length > 0);
   const hasReferenceText = Boolean(params.exerciseContext?.trim());
 
+  const effectiveSubject: SubjectId =
+    params.rubric.asignatura || (params.evalLanguage === 'es' ? 'castellano' : 'euskera');
+  const isLangSubj = effectiveSubject === 'euskera' || effectiveSubject === 'castellano';
+
   const rosterBlock = safeRoster
     .map((s) => {
-      const pendingForSubject =
-        params.evalLanguage === 'eu'
+      const pendingForSubject = !isLangSubj
+        ? null
+        : params.evalLanguage === 'eu'
           ? s.pendingSubjects?.euskera ?? null
           : s.pendingSubjects?.lengua ?? null;
       return `- studentId: "${s.id}" | Código: ${s.code} | Nombre completo: "${s.fullName}"${
@@ -1182,11 +1202,13 @@ export async function evaluateBatchPhotoWithAI(
     })
     .join('\n');
 
-  const hasAnyPendingInRoster = safeRoster.some((s) =>
-    params.evalLanguage === 'eu'
-      ? Boolean(s.pendingSubjects?.euskera)
-      : Boolean(s.pendingSubjects?.lengua)
-  );
+  const hasAnyPendingInRoster =
+    isLangSubj &&
+    safeRoster.some((s) =>
+      params.evalLanguage === 'eu'
+        ? Boolean(s.pendingSubjects?.euskera)
+        : Boolean(s.pendingSubjects?.lengua)
+    );
 
   const rubricBlock = safeRubricCriteria
     .map(
@@ -1195,16 +1217,29 @@ export async function evaluateBatchPhotoWithAI(
     )
     .join('\n');
 
-  const subjectLabel = params.evalLanguage === 'eu' ? 'Euskara' : 'Lengua Castellana';
+  const subjectLabel =
+    effectiveSubject === 'ingurune'
+      ? 'Ingurune (Ciencias de la Naturaleza · LH6)'
+      : effectiveSubject === 'matematika'
+        ? 'Matematika (LH6)'
+        : params.evalLanguage === 'eu'
+          ? 'Euskara'
+          : 'Lengua Castellana';
   const modalityLabel =
-    params.skill === 'writing'
-      ? `Idazmena (${params.typologyLabel || 'Expresión Escrita'})`
-      : 'Irakurmena (Comprensión Escrita)';
+    effectiveSubject === 'ingurune' || effectiveSubject === 'matematika'
+      ? params.rubric.topic || params.rubric.title
+      : params.skill === 'writing'
+        ? `Idazmena (${params.typologyLabel || 'Expresión Escrita'})`
+        : 'Irakurmena (Comprensión Escrita)';
 
   const linguisticFocus =
-    params.evalLanguage === 'eu'
-      ? 'Foco lingüístico Euskara LH6: ortografia (h, s/z/x, ts/tz/tx, puntuazioa), deklinabidea (ergatiboa -k), aditza, hiztegia.'
-      : 'Foco lingüístico Castellano 6º EP: tildes, ortografía (b/v, h, g/j, puntuación), concordancia, léxico.';
+    effectiveSubject === 'ingurune'
+      ? 'Foco Ingurune LH6 (Decreto 77/2023): rigor científico/histórico, conceptos clave, mapas/esquemas y terminología en euskera.'
+      : effectiveSubject === 'matematika'
+        ? 'Foco Matematika LH6 (Decreto 77/2023): exactitud del cálculo, estrategias de resolución, unidades de medida y claridad del procedimiento.'
+        : params.evalLanguage === 'eu'
+          ? 'Foco lingüístico Euskara LH6: ortografia (h, s/z/x, ts/tz/tx, puntuazioa), deklinabidea (ergatiboa -k), aditza, hiztegia.'
+          : 'Foco lingüístico Castellano 6º EP: tildes, ortografía (b/v, h, g/j, puntuación), concordancia, léxico.';
 
   const referenceDirectiveBlock =
     hasReferenceText || hasReferenceImages
@@ -1490,10 +1525,15 @@ export async function evaluateBatchDocxWithAI(
   const hasReferenceText = Boolean(params.exerciseContext?.trim());
   const cleanExtractedText = params.extractedText.trim();
 
+  const effectiveSubject: SubjectId =
+    params.rubric.asignatura || (params.evalLanguage === 'es' ? 'castellano' : 'euskera');
+  const isLangSubj = effectiveSubject === 'euskera' || effectiveSubject === 'castellano';
+
   const rosterBlock = safeRoster
     .map((s) => {
-      const pendingForSubject =
-        params.evalLanguage === 'eu'
+      const pendingForSubject = !isLangSubj
+        ? null
+        : params.evalLanguage === 'eu'
           ? s.pendingSubjects?.euskera ?? null
           : s.pendingSubjects?.lengua ?? null;
       return `- studentId: "${s.id}" | Código: ${s.code} | Nombre completo: "${s.fullName}"${
@@ -1508,11 +1548,13 @@ export async function evaluateBatchDocxWithAI(
     })
     .join('\n');
 
-  const hasAnyPendingInRoster = safeRoster.some((s) =>
-    params.evalLanguage === 'eu'
-      ? Boolean(s.pendingSubjects?.euskera)
-      : Boolean(s.pendingSubjects?.lengua)
-  );
+  const hasAnyPendingInRoster =
+    isLangSubj &&
+    safeRoster.some((s) =>
+      params.evalLanguage === 'eu'
+        ? Boolean(s.pendingSubjects?.euskera)
+        : Boolean(s.pendingSubjects?.lengua)
+    );
 
   const rubricBlock = safeRubricCriteria
     .map(
@@ -1521,16 +1563,29 @@ export async function evaluateBatchDocxWithAI(
     )
     .join('\n');
 
-  const subjectLabel = params.evalLanguage === 'eu' ? 'Euskara' : 'Lengua Castellana';
+  const subjectLabel =
+    effectiveSubject === 'ingurune'
+      ? 'Ingurune (Ciencias de la Naturaleza · LH6)'
+      : effectiveSubject === 'matematika'
+        ? 'Matematika (LH6)'
+        : params.evalLanguage === 'eu'
+          ? 'Euskara'
+          : 'Lengua Castellana';
   const modalityLabel =
-    params.skill === 'writing'
-      ? `Idazmena (${params.typologyLabel || 'Expresión Escrita'})`
-      : 'Irakurmena (Comprensión Escrita)';
+    effectiveSubject === 'ingurune' || effectiveSubject === 'matematika'
+      ? params.rubric.topic || params.rubric.title
+      : params.skill === 'writing'
+        ? `Idazmena (${params.typologyLabel || 'Expresión Escrita'})`
+        : 'Irakurmena (Comprensión Escrita)';
 
   const linguisticFocus =
-    params.evalLanguage === 'eu'
-      ? 'Foco lingüístico Euskara LH6: ortografia (h, s/z/x, ts/tz/tx, puntuazioa), deklinabidea (ergatiboa -k), aditza, hiztegia.'
-      : 'Foco lingüístico Castellano 6º EP: tildes, ortografía (b/v, h, g/j, puntuación), concordancia, léxico.';
+    effectiveSubject === 'ingurune'
+      ? 'Foco Ingurune LH6 (Decreto 77/2023): rigor científico/histórico, conceptos clave, mapas/esquemas y terminología en euskera.'
+      : effectiveSubject === 'matematika'
+        ? 'Foco Matematika LH6 (Decreto 77/2023): exactitud del cálculo, estrategias de resolución, unidades de medida y claridad del procedimiento.'
+        : params.evalLanguage === 'eu'
+          ? 'Foco lingüístico Euskara LH6: ortografia (h, s/z/x, ts/tz/tx, puntuazioa), deklinabidea (ergatiboa -k), aditza, hiztegia.'
+          : 'Foco lingüístico Castellano 6º EP: tildes, ortografía (b/v, h, g/j, puntuación), concordancia, léxico.';
 
   const referenceDirectiveBlock =
     hasReferenceText || hasReferenceImages
@@ -1867,9 +1922,13 @@ export async function generateStudentEvolutionReportWithAI(
       ? params.reportLanguage === 'eu'
         ? 'Euskara'
         : 'Euskera'
-      : params.reportLanguage === 'eu'
-        ? 'Gaztelania'
-        : 'Lengua Castellana';
+      : params.subject === 'ingurune'
+        ? 'Ingurune (Ciencias de la Naturaleza)'
+        : params.subject === 'matematika'
+          ? 'Matematika'
+          : params.reportLanguage === 'eu'
+            ? 'Gaztelania'
+            : 'Lengua Castellana';
 
   const sortedEvals = [...params.evaluations].sort((a, b) => a.date.localeCompare(b.date));
 
@@ -1952,5 +2011,216 @@ Tono: profesional, respetuoso, basado en evidencias reales del historial proporc
     generatedAt: new Date().toISOString(),
     language: params.reportLanguage,
     modelUsed: reportModel,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Ultra-Light Teacher-Graded Exam Reader (0 thinking tokens, maxOutputTokens: 500)
+// ---------------------------------------------------------------------------
+
+const GRADED_EXAM_SCAN_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    nombreDetectado: {
+      type: Type.STRING,
+      description: 'Nombre del alumno escrito en la hoja del examen (o "Ilegible" si no se ve).',
+    },
+    studentId: {
+      type: Type.STRING,
+      description: 'ID exacto del alumno de la lista proporcionada, o "" si no coincide con seguridad.',
+    },
+    confianzaEmparejamiento: {
+      type: Type.STRING,
+      description: 'Uno de: "high", "medium", "unmatched".',
+    },
+    notaNumerica: {
+      type: Type.NUMBER,
+      description:
+        'Nota numérica exacta (0 a 10, puede tener decimales ej. 7.5) escrita a mano por el profesor. Si no es visible pon -1.',
+    },
+    notaBreve: {
+      type: Type.STRING,
+      description:
+        'Frase corta opcional (máximo 20 palabras) resumiendo los fallos marcados por el profesor si son visibles, o cadena vacía "".',
+    },
+  },
+  required: [
+    'nombreDetectado',
+    'studentId',
+    'confianzaEmparejamiento',
+    'notaNumerica',
+    'notaBreve',
+  ],
+};
+
+interface GradedExamScanRaw {
+  nombreDetectado?: string;
+  studentId?: string;
+  confianzaEmparejamiento?: string;
+  notaNumerica?: number;
+  notaBreve?: string;
+}
+
+export interface ReadGradedExamPhotoParams {
+  userApiKey: string;
+  base64Data: string;
+  mimeType: 'image/jpeg';
+  evalLanguage: Language;
+  roster: Student[];
+  signal?: AbortSignal;
+  onAttemptStatus?: (info: { attempt: number; model: string; retryingAfterError?: string }) => void;
+}
+
+export interface GradedExamScanResult {
+  detectedName: string;
+  matchedStudentId: string | null;
+  matchConfidence: 'high' | 'medium' | 'unmatched';
+  teacherGrade: number | null; // 0..10 (1 decimal) or null if unreadable
+  shortNote: string;
+  modelUsed: string;
+}
+
+function normalizeTextForNameMatch(str: string): string {
+  return str
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function fallbackMatchStudentByName(
+  detectedName: string,
+  roster: Student[]
+): { studentId: string; confidence: 'high' | 'medium' } | null {
+  const norm = normalizeTextForNameMatch(detectedName);
+  if (!norm || norm === 'ilegible' || norm.length < 2) return null;
+
+  const tokens = norm.split(' ').filter((t) => t.length >= 2);
+  let bestId: string | null = null;
+  let bestScore = 0;
+
+  for (const st of roster) {
+    const stNorm = normalizeTextForNameMatch(st.fullName);
+    if (stNorm === norm) return { studentId: st.id, confidence: 'high' };
+    if (stNorm.includes(norm) || norm.includes(stNorm)) {
+      return { studentId: st.id, confidence: 'high' };
+    }
+    const stTokens = stNorm.split(' ').filter((t) => t.length >= 2);
+    let overlap = 0;
+    for (const tk of tokens) {
+      if (stTokens.some((stk) => stk === tk || stk.startsWith(tk) || tk.startsWith(stk))) {
+        overlap += 1;
+      }
+    }
+    const score = overlap / Math.max(tokens.length, 1);
+    if (overlap >= 1 && score > bestScore) {
+      bestScore = score;
+      bestId = st.id;
+    }
+  }
+
+  if (bestId && bestScore >= 0.5) {
+    return { studentId: bestId, confidence: bestScore >= 0.9 ? 'high' : 'medium' };
+  }
+  return null;
+}
+
+/**
+ * Ultra-lightweight reader for exams ALREADY graded by the teacher on paper.
+ * Uses thinkingConfig: { thinkingBudget: 0 } and maxOutputTokens: 500.
+ * Instructs Gemini NOT to re-grade the exam — only read student name, exact teacher grade,
+ * and an optional brief note (<= 20 words) about visible teacher marks.
+ */
+export async function readGradedExamPhoto(
+  params: ReadGradedExamPhotoParams
+): Promise<GradedExamScanResult> {
+  const ai = createGeminiClient(params.userApiKey);
+  const safeRoster = Array.isArray(params.roster) ? params.roster : [];
+  const noteLang = params.evalLanguage === 'eu' ? 'Euskara' : 'Castellano';
+
+  const rosterLines = safeRoster
+    .map((s) => `- "${s.id}": ${s.fullName}`)
+    .join('\n');
+
+  const prompt = `NO vuelvas a corregir ni evaluar este examen. Este examen YA está corregido a mano por el profesor.
+Tu ÚNICA tarea es leer y devolver JSON:
+1. "nombreDetectado": nombre del alumno escrito en la hoja y emparejarlo con "studentId" de la lista.
+2. "notaNumerica": nota numérica exacta (0 a 10, ej. 8.5) escrita a mano por el profesor (respétala literalmente; si no aparece, devuelve -1).
+3. "notaBreve": opcional, 1 frase corta (máx. 20 palabras, en ${noteLang}) resumiendo los fallos marcados por el profesor si son visibles, o "".
+
+LISTA DE ALUMNOS:
+${rosterLines || '(Sin lista)'}`;
+
+  const { response, modelUsed } = await callGeminiWithResilience({
+    ai,
+    contents: [
+      {
+        role: 'user',
+        parts: [
+          {
+            inlineData: {
+              mimeType: params.mimeType,
+              data: params.base64Data,
+            },
+          },
+          { text: prompt },
+        ],
+      },
+    ],
+    responseSchema: GRADED_EXAM_SCAN_SCHEMA,
+    maxOutputTokens: 500,
+    temperature: 0.1,
+    timeoutMs: 45000,
+    label: 'readGradedExamPhoto',
+    signal: params.signal,
+    onAttemptStatus: params.onAttemptStatus,
+  });
+
+  const parsed = cleanAndParseJson<GradedExamScanRaw>(
+    response.text || '',
+    `readGradedExamPhoto:${modelUsed}`
+  );
+
+  const detectedName = (parsed.nombreDetectado || '').trim() || 'Ilegible';
+  const rawId = (parsed.studentId || '').trim();
+  const validDirectMatch = safeRoster.find((s) => s.id === rawId);
+
+  let matchedStudentId: string | null = validDirectMatch ? validDirectMatch.id : null;
+  let matchConfidence: 'high' | 'medium' | 'unmatched' =
+    validDirectMatch
+      ? parsed.confianzaEmparejamiento === 'medium'
+        ? 'medium'
+        : 'high'
+      : 'unmatched';
+
+  if (!matchedStudentId) {
+    const fallback = fallbackMatchStudentByName(detectedName, safeRoster);
+    if (fallback) {
+      matchedStudentId = fallback.studentId;
+      matchConfidence = fallback.confidence;
+    }
+  }
+
+  let teacherGrade: number | null = null;
+  if (
+    typeof parsed.notaNumerica === 'number' &&
+    Number.isFinite(parsed.notaNumerica) &&
+    parsed.notaNumerica >= 0 &&
+    parsed.notaNumerica <= 10
+  ) {
+    teacherGrade = Number(parsed.notaNumerica.toFixed(1));
+  }
+
+  const shortNote = (parsed.notaBreve || '').trim();
+
+  return {
+    detectedName,
+    matchedStudentId,
+    matchConfidence,
+    teacherGrade,
+    shortNote,
+    modelUsed,
   };
 }

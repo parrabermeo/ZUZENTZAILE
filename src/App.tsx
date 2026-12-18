@@ -22,6 +22,7 @@ import {
 import { auth, googleProvider } from './firebase.js';
 import {
   canTeacherViewClassSubject,
+  getAllowedSubjectsForTeacher,
   isAuthorizedTeacherEmail,
 } from './config/teacherPermissions';
 import type {
@@ -38,6 +39,7 @@ import type {
   StorageMode,
   StoredImageAsset,
   Student,
+  SubjectId,
   ToastMessage,
 } from './types';
 import { translations } from './i18n/translations';
@@ -129,6 +131,7 @@ export function App() {
   const [pcSavedPulse, setPcSavedPulse] = useState(false);
 
   const [activeTab, setActiveTab] = useState<NavTab>('students');
+  const [activeSubjectFilter, setActiveSubjectFilter] = useState<SubjectId | 'all'>('all');
   const [activeDossierStudentId, setActiveDossierStudentId] = useState<string | null>(null);
   const [dossierEditStudentModal, setDossierEditStudentModal] = useState<Student | null>(null);
   const [preselectedStudentId, setPreselectedStudentId] = useState<string | null>(null);
@@ -887,6 +890,11 @@ export function App() {
                 type: payload.type,
                 modalidad: payload.modalidad,
                 typology: payload.typology,
+                inguruneTopicId: payload.inguruneTopicId,
+                inguruneTopicTitle: payload.inguruneTopicTitle,
+                mathAxis: payload.mathAxis,
+                mathTopicId: payload.mathTopicId,
+                mathTopicTitle: payload.mathTopicTitle,
                 rubricId: payload.rubricId,
                 rubricTitle: payload.rubricTitle,
                 context: payload.context,
@@ -933,6 +941,11 @@ export function App() {
                     type: payload.type,
                     modalidad: payload.modalidad,
                     typology: payload.typology,
+                    inguruneTopicId: payload.inguruneTopicId,
+                    inguruneTopicTitle: payload.inguruneTopicTitle,
+                    mathAxis: payload.mathAxis,
+                    mathTopicId: payload.mathTopicId,
+                    mathTopicTitle: payload.mathTopicTitle,
                     rubricId: payload.rubricId ?? ev.rubricId,
                     rubricTitle: payload.rubricTitle ?? ev.rubricTitle,
                     context: payload.context,
@@ -1026,12 +1039,33 @@ export function App() {
     pushToast(t.toasts.testImagesUpdated(session.title, session.entries.length), 'success');
   };
 
+  const allowedSubjectsForTeacher = useMemo(
+    () => getAllowedSubjectsForTeacher(authUser?.email, groups),
+    [authUser?.email, groups]
+  );
+
+  useEffect(() => {
+    if (
+      activeSubjectFilter !== 'all' &&
+      allowedSubjectsForTeacher.length > 0 &&
+      !allowedSubjectsForTeacher.includes(activeSubjectFilter)
+    ) {
+      setActiveSubjectFilter('all');
+    }
+  }, [activeSubjectFilter, allowedSubjectsForTeacher]);
+
   const testSessionCount = useMemo(
     () =>
-      buildTestSessions(groups, students, savedTests).filter((session) =>
-        canTeacherViewClassSubject(authUser?.email, session.groupName, session.asignatura)
-      ).length,
-    [groups, students, savedTests, authUser?.email]
+      buildTestSessions(groups, students, savedTests).filter((session) => {
+        if (!canTeacherViewClassSubject(authUser?.email, session.groupName, session.asignatura)) {
+          return false;
+        }
+        if (activeSubjectFilter !== 'all' && session.asignatura !== activeSubjectFilter) {
+          return false;
+        }
+        return true;
+      }).length,
+    [groups, students, savedTests, authUser?.email, activeSubjectFilter]
   );
 
   // Backup Export, Import & Real-Time PC File Sync
@@ -1167,6 +1201,12 @@ export function App() {
       <Sidebar
         activeTab={activeTab}
         onSelectTab={handleSelectNavTab}
+        activeSubjectFilter={activeSubjectFilter}
+        allowedSubjects={allowedSubjectsForTeacher}
+        onChangeSubjectFilter={(subj) => {
+          setActiveSubjectFilter(subj);
+          setActiveDossierStudentId(null);
+        }}
         language={settings.language}
         onChangeLanguage={handleLanguageChange}
         onOpenSettings={() => setSettingsOpen(true)}
@@ -1359,6 +1399,7 @@ export function App() {
               savedRubrics={rubrics}
               settings={settings}
               teacherEmail={authUser.email}
+              activeSubjectFilter={activeSubjectFilter}
               lang={lang}
               t={t}
               onBack={() => setActiveDossierStudentId(null)}
@@ -1375,6 +1416,7 @@ export function App() {
                   groups={groups}
                   students={students}
                   teacherEmail={authUser.email}
+                  activeSubjectFilter={activeSubjectFilter}
                   lang={lang}
                   t={t}
                   onAddGroup={handleAddGroup}
@@ -1393,6 +1435,9 @@ export function App() {
                 <RubricsModule
                   savedRubrics={rubrics}
                   settings={settings}
+                  teacherEmail={authUser.email}
+                  allowedSubjects={allowedSubjectsForTeacher}
+                  activeSubjectFilter={activeSubjectFilter}
                   lang={lang}
                   t={t}
                   onSaveRubric={handleSaveRubric}
@@ -1410,6 +1455,7 @@ export function App() {
                   preselectedStudentId={preselectedStudentId}
                   settings={settings}
                   teacherEmail={authUser.email}
+                  activeSubjectFilter={activeSubjectFilter}
                   lang={lang}
                   t={t}
                   onSaveEvaluation={handleSaveEvaluation}
@@ -1430,6 +1476,7 @@ export function App() {
                   savedRubrics={rubrics}
                   settings={settings}
                   teacherEmail={authUser.email}
+                  activeSubjectFilter={activeSubjectFilter}
                   focusTarget={historyFocusTarget}
                   lang={lang}
                   t={t}
@@ -1453,6 +1500,7 @@ export function App() {
                   groups={groups}
                   students={students}
                   teacherEmail={authUser.email}
+                  activeSubjectFilter={activeSubjectFilter}
                   lang={lang}
                   t={t}
                   onOpenStudentDossier={(studentId) => setActiveDossierStudentId(studentId)}
