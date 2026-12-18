@@ -58,7 +58,12 @@ import {
   resolveEvaluationSubject,
 } from '../utils/subjects';
 import { INGURUNE_TOPICS, getInguruneTopicTitle } from '../config/subjects';
-import { MATH_AXES, getMathAxisLabel } from '../config/mathTopics';
+import {
+  MATH_TOPIC_BLOCKS,
+  getMathAxisLabel,
+  getMathBlockShortLabel,
+  resolveMathBlockNumber,
+} from '../config/mathTopics';
 import {
   extractReferenceImagesFromRecord,
   mergeUniqueReferenceImages,
@@ -368,6 +373,9 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
 
   useEffect(() => {
     setSubjectFilter(activeSubjectFilter);
+    if (activeSubjectFilter === 'ingurune' || activeSubjectFilter === 'matematika') {
+      setModalityFilter('all');
+    }
     if (activeSubjectFilter !== 'all') {
       const allowed = getAllowedGroupsForSubject(teacherEmail, groups, activeSubjectFilter);
       if (allowed.length === 1) {
@@ -1033,7 +1041,13 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
             <div className="flex flex-wrap items-center gap-2">
               <select
                 value={subjectFilter}
-                onChange={(e) => setSubjectFilter(e.target.value as 'all' | SubjectId)}
+                onChange={(e) => {
+                  const next = e.target.value as 'all' | SubjectId;
+                  setSubjectFilter(next);
+                  if (next === 'ingurune' || next === 'matematika') {
+                    setModalityFilter('all');
+                  }
+                }}
                 className="rounded-full border border-transparent bg-[#F2F4F7] px-3.5 py-2 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none"
               >
                 <option value="all">{t.history.allSubjects}</option>
@@ -1057,15 +1071,17 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                 ))}
               </select>
 
-              <select
-                value={modalityFilter}
-                onChange={(e) => setModalityFilter(e.target.value as 'all' | SkillMode)}
-                className="rounded-full border border-transparent bg-[#F2F4F7] px-3.5 py-2 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none"
-              >
-                <option value="all">{t.history.allModalities}</option>
-                <option value="reading">{t.rubrics.readingCardTitle}</option>
-                <option value="writing">{t.rubrics.writingCardTitle}</option>
-              </select>
+              {subjectFilter !== 'ingurune' && subjectFilter !== 'matematika' && (
+                <select
+                  value={modalityFilter}
+                  onChange={(e) => setModalityFilter(e.target.value as 'all' | SkillMode)}
+                  className="rounded-full border border-transparent bg-[#F2F4F7] px-3.5 py-2 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none"
+                >
+                  <option value="all">{t.history.allModalities}</option>
+                  <option value="reading">{t.rubrics.readingCardTitle}</option>
+                  <option value="writing">{t.rubrics.writingCardTitle}</option>
+                </select>
+              )}
             </div>
           </div>
 
@@ -1199,14 +1215,14 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                   iconClasses: 'bg-[#00D09C] text-[#0B1F1A]',
                 });
               }
-              for (const axis of MATH_AXES) {
+              for (const block of MATH_TOPIC_BLOCKS) {
                 modalities.push({
-                  key: `mat:${axis.id}`,
-                  title: axis.title[lang],
+                  key: `mat:block-${block.blockNumber}`,
+                  title: block.label,
                   sessions: mathSessions.filter(
                     (s) =>
                       s.source !== 'official_term_grade' &&
-                      (s.mathAxis || 'zenbakikuntza') === axis.id
+                      resolveMathBlockNumber(s) === block.blockNumber
                   ),
                   icon: Calculator,
                   iconClasses: 'bg-[#111A21] text-[#00D09C]',
@@ -1276,17 +1292,17 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                     iconClasses: 'bg-[#00D09C]/20 text-[#007D5E]',
                   });
                 }
-                for (const axis of MATH_AXES) {
-                  const axisList = mathSessions.filter(
+                for (const block of MATH_TOPIC_BLOCKS) {
+                  const blockList = mathSessions.filter(
                     (s) =>
                       s.source !== 'official_term_grade' &&
-                      (s.mathAxis || 'zenbakikuntza') === axis.id
+                      resolveMathBlockNumber(s) === block.blockNumber
                   );
-                  if (axisList.length > 0) {
+                  if (blockList.length > 0) {
                     modalities.push({
-                      key: `mat:${axis.id}`,
-                      title: `${t.subjects.matematikaShort} · ${axis.title[lang]}`,
-                      sessions: axisList,
+                      key: `mat:block-${block.blockNumber}`,
+                      title: `${t.subjects.matematikaShort} · ${block.label}`,
+                      sessions: blockList,
                       icon: Calculator,
                       iconClasses: 'bg-amber-100 text-amber-900',
                     });
@@ -1439,6 +1455,9 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                               <>
                                 <span className="inline-flex items-center gap-1 rounded-full bg-[#111A21] px-2.5 py-0.5 text-[11px] font-bold text-[#00D09C]">
                                   <Calculator className="h-3 w-3 shrink-0" />
+                                  {getMathBlockShortLabel(resolveMathBlockNumber(session))}
+                                </span>
+                                <span className="inline-flex items-center rounded-full bg-[#00D09C]/15 border border-[#00D09C]/30 px-2 py-0.5 text-[10px] font-extrabold text-[#007D5E]">
                                   {getMathAxisLabel(session.mathAxis, lang, true)}
                                 </span>
                                 {session.mathTopicTitle && (

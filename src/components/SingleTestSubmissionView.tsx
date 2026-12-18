@@ -23,6 +23,8 @@ import {
   CheckCircle2,
   XCircle,
   Mail,
+  Leaf,
+  Calculator,
 } from 'lucide-react';
 import type {
   AiEvaluationDraft,
@@ -39,7 +41,11 @@ import {
   getMathBaseRubric,
 } from '../data/defaultRubrics';
 import { getInguruneTopicTitle } from '../config/subjects';
-import { getMathAxisLabel } from '../config/mathTopics';
+import {
+  getMathAxisLabel,
+  getMathBlockByNumber,
+  resolveMathBlockNumber,
+} from '../config/mathTopics';
 import { RUBRIC_LEVEL_BADGE_CLASSES } from '../utils/scoreStyles';
 import {
   getSubjectLabel,
@@ -283,10 +289,25 @@ export const SingleTestSubmissionView: React.FC<SingleTestSubmissionViewProps> =
       evaluation.context?.trim()
   );
 
-  const modalityLabel =
-    evaluation.type === 'reading'
+  const modalityLabel = (() => {
+    if (evaluation.source === 'official_term_grade') {
+      return t.subjects.sourceBadges.officialTermGrade;
+    }
+    if (subject === 'ingurune') {
+      return evaluation.inguruneTopicTitle || getInguruneTopicTitle(evaluation.inguruneTopicId);
+    }
+    if (subject === 'matematika') {
+      const blockMeta = getMathBlockByNumber(resolveMathBlockNumber(evaluation));
+      const axisShort = getMathAxisLabel(evaluation.mathAxis, lang, true);
+      const parts = [blockMeta.label];
+      if (evaluation.mathTopicTitle) parts.push(evaluation.mathTopicTitle);
+      parts.push(axisShort);
+      return parts.join(' · ');
+    }
+    return evaluation.type === 'reading'
       ? t.reports.readingSeries
       : `${t.reports.writingSeries}${typologyMeta ? ` · ${typologyMeta.title[lang]}` : ''}`;
+  })();
 
   const breakdownContent = (
     <div className="space-y-6">
@@ -631,10 +652,14 @@ export const SingleTestSubmissionView: React.FC<SingleTestSubmissionViewProps> =
                 <span className="font-bold text-white/95">{evaluation.title}</span>
                 <span className="text-slate-500">·</span>
                 <span className="inline-flex items-center gap-1 text-[#00D09C] font-semibold">
-                  {evaluation.type === 'reading' ? (
-                    <BookOpen className="h-3.5 w-3.5" />
+                  {subject === 'ingurune' ? (
+                    <Leaf className="h-3.5 w-3.5 shrink-0" />
+                  ) : subject === 'matematika' ? (
+                    <Calculator className="h-3.5 w-3.5 shrink-0" />
+                  ) : evaluation.type === 'reading' ? (
+                    <BookOpen className="h-3.5 w-3.5 shrink-0" />
                   ) : (
-                    <PenTool className="h-3.5 w-3.5" />
+                    <PenTool className="h-3.5 w-3.5 shrink-0" />
                   )}
                   {modalityLabel}
                 </span>

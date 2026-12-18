@@ -60,8 +60,15 @@ import { INGURUNE_TOPICS, getInguruneTopicById } from '../config/subjects';
 import {
   MATH_AXES,
   MATH_TOPIC_BLOCKS,
+  getMathBlockByNumber,
   getMathTopicById,
+  type MathBlockNumber,
 } from '../config/mathTopics';
+import {
+  getEvaluationTermByDate,
+  getTermBadgeClasses,
+  getTermLabel,
+} from '../utils/evaluationTerms';
 import { compareStudentsBySurname } from '../utils/studentSort';
 import {
   getAllowedGroupsForSubject,
@@ -259,7 +266,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
   preselectedStudentId,
   settings,
   teacherEmail,
-  activeSubjectFilter = 'all',
+  activeSubjectFilter: _activeSubjectFilter = 'all',
   lang,
   t,
   onSaveEvaluation,
@@ -274,32 +281,24 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
   const refPhotoInputRef = useRef<HTMLInputElement>(null);
   const step1Ref = useRef<HTMLDivElement>(null);
   const step2Ref = useRef<HTMLDivElement>(null);
+  const step3Ref = useRef<HTMLDivElement>(null);
+  const step4Ref = useRef<HTMLDivElement>(null);
+  const step5Ref = useRef<HTMLDivElement>(null);
   const activityTitleInputRef = useRef<HTMLInputElement>(null);
   const contextTextareaRef = useRef<HTMLTextAreaElement>(null);
 
-  // 1. Sequential Guided Configuration (Step 1: Subject -> Step 2: Skill/Topic/Axis -> Step 3: Class, Title & Date)
-  const [selectedSubject, setSelectedSubject] = useState<SubjectId | null>(() =>
-    activeSubjectFilter !== 'all' ? activeSubjectFilter : null
-  );
+  // 1. Progressive 5-Step Guided Wizard
+  // On entry ONLY Step 1 is shown; each next step stays hidden until the previous step is selected.
+  const [selectedSubject, setSelectedSubject] = useState<SubjectId | null>(null);
+  const [selectedGroupId, setSelectedGroupId] = useState<string>('');
   const [selectedSkill, setSelectedSkill] = useState<SkillMode | null>(null);
-  const [selectedInguruneTopic, setSelectedInguruneTopic] =
-    useState<InguruneTopicId>('europa_migrazioak');
+  const [selectedInguruneTopic, setSelectedInguruneTopic] = useState<InguruneTopicId | null>(null);
+  const [selectedMathBlock, setSelectedMathBlock] = useState<MathBlockNumber | null>(null);
   const [selectedMathAxis, setSelectedMathAxis] = useState<MathAxisId>('zenbakikuntza');
   const [selectedMathTopicId, setSelectedMathTopicId] = useState<string>('');
   const [subjectEvalMode, setSubjectEvalMode] = useState<'manual' | 'graded_scan' | 'ai_rubric'>(
     'manual'
   );
-  const [selectedGroupId, setSelectedGroupId] = useState<string>(() => {
-    if (activeSubjectFilter !== 'all') {
-      const allowed = getAllowedGroupsForSubject(teacherEmail, groups, activeSubjectFilter);
-      if (allowed[0]) return allowed[0].id;
-    }
-    if (preselectedStudentId) {
-      const st = students.find((s) => s.id === preselectedStudentId);
-      if (st) return st.groupId;
-    }
-    return groups[0]?.id || '';
-  });
   const [deliveryDate, setDeliveryDate] = useState<string>(() => getTodayIsoDate());
   const [typology, setTypology] = useState<TextTypologyId>('narrative');
   const [activityTitle, setActivityTitle] = useState<string>('');
@@ -308,6 +307,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
   const [selectedRubricId, setSelectedRubricId] = useState<string>('base');
 
   const activeSubject: SubjectId = selectedSubject || languageToSubject(lang);
+  const effectiveInguruneTopic: InguruneTopicId = selectedInguruneTopic || 'europa_migrazioak';
   const evalLang: Language = subjectToLanguage(activeSubject);
   const skill: SkillMode = selectedSkill || 'reading';
 
@@ -351,26 +351,26 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
     'batch' | 'individual' | 'reference' | null
   >(null);
 
-  // Sync when navigated directly from a student's dossier (and auto-select allowed subject for their class)
+  // Sync when navigated directly from a student's dossier (preselects their class & subject if unique)
   useEffect(() => {
     if (!preselectedStudentId) return;
     const st = students.find((s) => s.id === preselectedStudentId);
     if (st) {
-      setSelectedGroupId(st.groupId);
       setSelectedStudentId(st.id);
       setInputMode('text');
       const grp = groups.find((g) => g.id === st.groupId);
       const allowed = getAllowedSubjectsForClass(teacherEmail, grp?.name);
       if (allowed.length === 1) {
         setSelectedSubject(allowed[0]);
+        setSelectedGroupId(st.groupId);
       }
     }
   }, [preselectedStudentId, students, groups, teacherEmail]);
 
-  // Keep group valid if groups change
+  // Clear group if it was deleted externally
   useEffect(() => {
-    if (!groups.some((g) => g.id === selectedGroupId) && groups[0]) {
-      setSelectedGroupId(groups[0].id);
+    if (selectedGroupId && !groups.some((g) => g.id === selectedGroupId)) {
+      setSelectedGroupId('');
     }
   }, [groups, selectedGroupId]);
 
@@ -379,25 +379,10 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
     [teacherEmail, groups]
   );
 
-  // Sync with Sidebar subject filter when switched to Ingurune/Matematika/Euskera/Castellano
-  useEffect(() => {
-    if (activeSubjectFilter !== 'all') {
-      setSelectedSubject(activeSubjectFilter);
-      setSelectedRubricId('base');
-      const allowedGrps = getAllowedGroupsForSubject(teacherEmail, groups, activeSubjectFilter);
-      if (allowedGrps.length > 0 && !allowedGrps.some((g) => g.id === selectedGroupId)) {
-        setSelectedGroupId(allowedGrps[0].id);
-      }
-      if (!isLanguageSubject(activeSubjectFilter)) {
-        setSelectedSkill('reading');
-      }
-    }
-  }, [activeSubjectFilter, teacherEmail, groups, selectedGroupId]);
-
   const isNonLanguage = selectedSubject !== null && !isLanguageSubject(selectedSubject);
 
-  const visibleGroupsForStep3 = useMemo(() => {
-    if (!selectedSubject) return groups;
+  const visibleGroupsForStep2 = useMemo(() => {
+    if (!selectedSubject) return [];
     const allowed = getAllowedGroupsForSubject(teacherEmail, groups, selectedSubject);
     return allowed.length > 0 ? allowed : groups;
   }, [groups, teacherEmail, selectedSubject]);
@@ -407,49 +392,46 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
     [groups, selectedGroupId]
   );
 
-  const allowedSubjectsForSelectedGroup = useMemo(
-    () => getAllowedSubjectsForClass(teacherEmail, selectedGroupObj?.name),
-    [teacherEmail, selectedGroupObj?.name]
-  );
-
-  // Enforce teacher permission: if a subject is selected and current group doesn't allow it,
-  // or when switching class where only one subject is allowed, keep (class, subject) strictly valid
+  // Step 1 change -> reset Steps 2, 3, 4, 5 to guarantee consistent progressive selection
   const handleSelectSubjectStep1 = (subject: SubjectId) => {
+    if (selectedSubject === subject) return;
     setSelectedSubject(subject);
+    setSelectedGroupId('');
+    setSelectedSkill(null);
+    setSelectedInguruneTopic(null);
+    setSelectedMathBlock(null);
+    setSelectedMathTopicId('');
+    setSelectedMathAxis('zenbakikuntza');
+    setActivityTitle('');
+    setTitleError(false);
     setSelectedRubricId('base');
-    setDraft(null);
-    if (!isLanguageSubject(subject)) {
-      setSelectedSkill('reading');
-    }
-    const matchingGroups = getAllowedGroupsForSubject(teacherEmail, groups, subject);
-    if (
-      matchingGroups.length > 0 &&
-      !matchingGroups.some((g) => g.id === selectedGroupId)
-    ) {
-      setSelectedGroupId(matchingGroups[0].id);
-      setSelectedStudentId('');
-      setSessionEvaluatedIds({});
-      clearWorkForNextStudent();
-      handleClearBatchPhotos();
-    }
-  };
-
-  const handleSelectGroupStep3 = (nextGroupId: string) => {
-    setSelectedGroupId(nextGroupId);
+    setRubricOpen(false);
+    setContextOpen(false);
     setSelectedStudentId('');
     setSessionEvaluatedIds({});
+    setDraft(null);
     clearWorkForNextStudent();
     handleClearBatchPhotos();
+  };
 
-    const nextGroup = groups.find((g) => g.id === nextGroupId);
-    const allowed = getAllowedSubjectsForClass(teacherEmail, nextGroup?.name);
-    if (allowed.length === 1 && selectedSubject !== allowed[0]) {
-      setSelectedSubject(allowed[0]);
-      setSelectedRubricId('base');
-    } else if (selectedSubject && !allowed.includes(selectedSubject) && allowed.length > 0) {
-      setSelectedSubject(allowed[0]);
-      setSelectedRubricId('base');
-    }
+  // Step 2 change -> reset Steps 3, 4, 5
+  const handleSelectGroupStep2 = (nextGroupId: string) => {
+    if (selectedGroupId === nextGroupId) return;
+    setSelectedGroupId(nextGroupId);
+    setSelectedSkill(null);
+    setSelectedInguruneTopic(null);
+    setSelectedMathBlock(null);
+    setSelectedMathTopicId('');
+    setSelectedMathAxis('zenbakikuntza');
+    setActivityTitle('');
+    setTitleError(false);
+    setSelectedRubricId('base');
+    setRubricOpen(false);
+    setSelectedStudentId('');
+    setSessionEvaluatedIds({});
+    setDraft(null);
+    clearWorkForNextStudent();
+    handleClearBatchPhotos();
   };
 
   const groupStudents = useMemo(
@@ -471,7 +453,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
   const matchingRubrics = useMemo(() => {
     if (activeSubject === 'ingurune') {
       return savedRubrics.filter(
-        (r) => r.asignatura === 'ingurune' && r.inguruneTopicId === selectedInguruneTopic
+        (r) => r.asignatura === 'ingurune' && r.inguruneTopicId === effectiveInguruneTopic
       );
     }
     if (activeSubject === 'matematika') {
@@ -489,7 +471,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
   }, [
     savedRubrics,
     activeSubject,
-    selectedInguruneTopic,
+    effectiveInguruneTopic,
     selectedMathAxis,
     skill,
     evalLang,
@@ -502,7 +484,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
       if (found) return found;
     }
     if (activeSubject === 'ingurune') {
-      return getInguruneBaseRubric(selectedInguruneTopic);
+      return getInguruneBaseRubric(effectiveInguruneTopic);
     }
     if (activeSubject === 'matematika') {
       return getMathBaseRubric(selectedMathAxis);
@@ -512,7 +494,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
     selectedRubricId,
     matchingRubrics,
     activeSubject,
-    selectedInguruneTopic,
+    effectiveInguruneTopic,
     selectedMathAxis,
     skill,
     evalLang,
@@ -779,7 +761,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
         : `test-${Date.now()}`;
 
     const inguruneMeta =
-      activeSubject === 'ingurune' ? getInguruneTopicById(selectedInguruneTopic) : undefined;
+      activeSubject === 'ingurune' ? getInguruneTopicById(effectiveInguruneTopic) : undefined;
     const mathTopicMeta =
       activeSubject === 'matematika' ? getMathTopicById(selectedMathTopicId) : undefined;
 
@@ -791,7 +773,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
       modalidad: skillToModalityEs(skill),
       type: skill,
       typology: isLanguageSubject(activeSubject) && skill === 'writing' ? typology : undefined,
-      inguruneTopicId: activeSubject === 'ingurune' ? selectedInguruneTopic : undefined,
+      inguruneTopicId: activeSubject === 'ingurune' ? effectiveInguruneTopic : undefined,
       inguruneTopicTitle: inguruneMeta?.title,
       mathAxis: activeSubject === 'matematika' ? selectedMathAxis : undefined,
       mathTopicId: mathTopicMeta?.id,
@@ -965,7 +947,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
 
       const isDocxSubmission = inputMode === 'image' && individualDocx !== null;
       const inguruneMeta =
-        activeSubject === 'ingurune' ? getInguruneTopicById(selectedInguruneTopic) : undefined;
+        activeSubject === 'ingurune' ? getInguruneTopicById(effectiveInguruneTopic) : undefined;
       const mathTopicMeta =
         activeSubject === 'matematika' ? getMathTopicById(selectedMathTopicId) : undefined;
       const record: EvaluationRecord = {
@@ -977,7 +959,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
       modalidad: skillToModalityEs(skill),
       type: skill,
       typology: isLanguageSubject(activeSubject) && skill === 'writing' ? typology : undefined,
-      inguruneTopicId: activeSubject === 'ingurune' ? selectedInguruneTopic : undefined,
+      inguruneTopicId: activeSubject === 'ingurune' ? effectiveInguruneTopic : undefined,
       inguruneTopicTitle: inguruneMeta?.title,
       mathAxis: activeSubject === 'matematika' ? selectedMathAxis : undefined,
       mathTopicId: mathTopicMeta?.id,
@@ -1584,7 +1566,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
     const newSessionScores: Record<string, number> = {};
 
     const inguruneMeta =
-      activeSubject === 'ingurune' ? getInguruneTopicById(selectedInguruneTopic) : undefined;
+      activeSubject === 'ingurune' ? getInguruneTopicById(effectiveInguruneTopic) : undefined;
     const mathTopicMeta =
       activeSubject === 'matematika' ? getMathTopicById(selectedMathTopicId) : undefined;
 
@@ -1609,7 +1591,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
         modalidad: skillToModalityEs(skill),
         type: skill,
         typology: isLanguageSubject(activeSubject) && skill === 'writing' ? typology : undefined,
-        inguruneTopicId: activeSubject === 'ingurune' ? selectedInguruneTopic : undefined,
+        inguruneTopicId: activeSubject === 'ingurune' ? effectiveInguruneTopic : undefined,
         inguruneTopicTitle: inguruneMeta?.title,
         mathAxis: activeSubject === 'matematika' ? selectedMathAxis : undefined,
         mathTopicId: mathTopicMeta?.id,
@@ -1672,7 +1654,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
     if (items.length === 0) return false;
 
     const inguruneMeta =
-      activeSubject === 'ingurune' ? getInguruneTopicById(selectedInguruneTopic) : undefined;
+      activeSubject === 'ingurune' ? getInguruneTopicById(effectiveInguruneTopic) : undefined;
     const mathTopicMeta =
       activeSubject === 'matematika' ? getMathTopicById(selectedMathTopicId) : undefined;
     const now = new Date().toISOString();
@@ -1693,7 +1675,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
         asignatura: activeSubject,
         modalidad: skillToModalityEs(skill),
         type: skill,
-        inguruneTopicId: activeSubject === 'ingurune' ? selectedInguruneTopic : undefined,
+        inguruneTopicId: activeSubject === 'ingurune' ? effectiveInguruneTopic : undefined,
         inguruneTopicTitle: inguruneMeta?.title,
         mathAxis: activeSubject === 'matematika' ? selectedMathAxis : undefined,
         mathTopicId: mathTopicMeta?.id,
@@ -1733,7 +1715,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
     if (items.length === 0) return false;
 
     const inguruneMeta =
-      activeSubject === 'ingurune' ? getInguruneTopicById(selectedInguruneTopic) : undefined;
+      activeSubject === 'ingurune' ? getInguruneTopicById(effectiveInguruneTopic) : undefined;
     const mathTopicMeta =
       activeSubject === 'matematika' ? getMathTopicById(selectedMathTopicId) : undefined;
     const now = new Date().toISOString();
@@ -1754,7 +1736,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
         asignatura: activeSubject,
         modalidad: skillToModalityEs(skill),
         type: skill,
-        inguruneTopicId: activeSubject === 'ingurune' ? selectedInguruneTopic : undefined,
+        inguruneTopicId: activeSubject === 'ingurune' ? effectiveInguruneTopic : undefined,
         inguruneTopicTitle: inguruneMeta?.title,
         mathAxis: activeSubject === 'matematika' ? selectedMathAxis : undefined,
         mathTopicId: mathTopicMeta?.id,
@@ -1790,11 +1772,18 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
     return true;
   };
 
-  // Live 5-step sequential flow states (non-intrusive progressive highlights)
+  // Progressive 5-step wizard completion states:
+  // Step 1: Subject -> Step 2: Class -> Step 3: Skill / Ingurune Topic / Math Block+Topic -> Step 4: Title & Date -> Step 5: Mode & Upload
   const step1Done = selectedSubject !== null;
-  const step2Done = step1Done && (isNonLanguage || selectedSkill !== null);
-  const step3Done = step2Done && activityTitle.trim().length > 0;
-  const step4Done = hasReferenceProvided;
+  const step2Done = step1Done && selectedGroupId !== '';
+  const step3Done =
+    step2Done &&
+    (selectedSubject === 'ingurune'
+      ? selectedInguruneTopic !== null
+      : selectedSubject === 'matematika'
+        ? selectedMathBlock !== null && selectedMathTopicId !== ''
+        : selectedSkill !== null);
+  const step4Done = step3Done && activityTitle.trim().length > 0;
   const step5HasWork =
     inputMode === 'photo_batch'
       ? batchPhotos.length > 0
@@ -1812,17 +1801,75 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
       ? 2
       : !step3Done
         ? 3
-        : !step5HasWork
-          ? 5
+        : !step4Done
+          ? 4
           : 5;
 
+  const scrollToStep = (num: 1 | 2 | 3 | 4 | 5) => {
+    const map = {
+      1: step1Ref,
+      2: step2Ref,
+      3: step3Ref,
+      4: step4Ref,
+      5: step5Ref,
+    } as const;
+    map[num].current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   const stepsMeta = [
-    { num: 1 as const, label: t.evaluate.compactStep1, done: step1Done },
-    { num: 2 as const, label: t.evaluate.compactStep2, done: step2Done },
-    { num: 3 as const, label: t.evaluate.compactStep3, done: step3Done },
-    { num: 4 as const, label: t.evaluate.compactStep4, done: step4Done },
-    { num: 5 as const, label: t.evaluate.compactStep5, done: step5Done },
+    {
+      num: 1 as const,
+      label: lang === 'eu' ? 'Arloa' : 'Asignatura',
+      done: step1Done,
+      reachable: true,
+    },
+    {
+      num: 2 as const,
+      label: lang === 'eu' ? 'Gela' : 'Clase',
+      done: step2Done,
+      reachable: step1Done,
+    },
+    {
+      num: 3 as const,
+      label:
+        selectedSubject === 'matematika'
+          ? lang === 'eu'
+            ? 'Blokea / Gaia'
+            : 'Bloque / Tema'
+          : selectedSubject === 'ingurune'
+            ? lang === 'eu'
+              ? 'Gaia'
+              : 'Tema'
+            : lang === 'eu'
+              ? 'Trebetasuna'
+              : 'Destreza',
+      done: step3Done,
+      reachable: step2Done,
+    },
+    {
+      num: 4 as const,
+      label: lang === 'eu' ? 'Izenburua / Data' : 'Título / Fecha',
+      done: step4Done,
+      reachable: step3Done,
+    },
+    {
+      num: 5 as const,
+      label: lang === 'eu' ? 'Ebaluazioa' : 'Evaluación',
+      done: step5Done,
+      reachable: step4Done,
+    },
   ];
+
+  const selectedMathBlockMeta = selectedMathBlock
+    ? getMathBlockByNumber(selectedMathBlock)
+    : null;
+  const currentTerm = getEvaluationTermByDate(deliveryDate);
+  const suggestedStep4Title =
+    selectedSubject === 'ingurune' && selectedInguruneTopic
+      ? getInguruneTopicById(selectedInguruneTopic)?.title || ''
+      : selectedSubject === 'matematika' && selectedMathTopicId
+        ? getMathTopicById(selectedMathTopicId)?.title || ''
+        : '';
 
   const contextSummaryBadge = (() => {
     const parts: string[] = [];
@@ -1846,8 +1893,8 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
   );
 
   return (
-    <div className="space-y-3.5">
-      {/* Page Title + Compact 5-Step Progress Strip */}
+    <div className="space-y-4">
+      {/* Page Title + Discreet 5-Step Progress Indicator (1 / 5 ... 5 / 5) */}
       <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
         <div className="flex items-center gap-2.5 min-w-0">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#111A21] text-[#00D09C]">
@@ -1856,46 +1903,52 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
           <h2 className="text-xl font-extrabold tracking-tight text-[#111A21] truncate">
             {t.nav.evaluate}
           </h2>
-          {groupStudents.length > 0 && evaluatedMap.size > 0 && (
+          <span className="inline-flex items-center rounded-full bg-[#111A21] px-2.5 py-0.5 text-[11px] font-extrabold text-[#00D09C] tabular-nums shrink-0">
+            {activeStep} / 5
+          </span>
+          {step4Done && groupStudents.length > 0 && evaluatedMap.size > 0 && (
             <span className="rounded-full bg-[#00D09C]/15 border border-[#00D09C]/30 px-2.5 py-0.5 text-[11px] font-extrabold text-[#008663] tabular-nums shrink-0">
               {evaluatedMap.size}/{groupStudents.length}
             </span>
           )}
         </div>
 
-        {/* 5-Step Horizontal Visual Progress Pills */}
+        {/* Clickable 5-Step Horizontal Progress Pills (click any reached step to jump back and edit) */}
         <ol className="flex flex-wrap items-center gap-1.5">
           {stepsMeta.map((st, idx) => {
-            const isCurrent =
-              (st.num === activeStep && !st.done) ||
-              (st.num === 4 && step3Done && !step4Done && !step5HasWork);
+            const isCurrent = st.num === activeStep;
             return (
               <React.Fragment key={st.num}>
-                <li
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-bold transition-all duration-300 ${
-                    st.done
-                      ? 'border-[#00D09C]/35 bg-[#00D09C]/15 text-[#008663]'
-                      : isCurrent
-                        ? 'border-[#111A21] bg-[#111A21] text-white shadow-2xs'
-                        : 'border-[#111A21]/[0.06] bg-white text-slate-400'
-                  }`}
-                >
-                  <span
-                    className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-extrabold transition-colors duration-300 tabular-nums ${
+                <li>
+                  <button
+                    type="button"
+                    disabled={!st.reachable}
+                    onClick={() => st.reachable && scrollToStep(st.num)}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-all duration-200 disabled:cursor-default ${
                       st.done
-                        ? 'bg-[#00D09C] text-[#0B1F1A]'
+                        ? 'border-[#00D09C]/35 bg-[#00D09C]/15 text-[#008663] hover:bg-[#00D09C]/25 cursor-pointer'
                         : isCurrent
-                          ? 'bg-[#00D09C] text-[#0B1F1A]'
-                          : 'bg-[#F2F4F7] text-slate-500'
+                          ? 'border-[#111A21] bg-[#111A21] text-white shadow-2xs'
+                          : 'border-[#111A21]/[0.06] bg-white text-slate-400'
                     }`}
                   >
-                    {st.done ? <Check className="h-2.5 w-2.5 stroke-[3]" /> : st.num}
-                  </span>
-                  <span className="hidden sm:inline whitespace-nowrap">{st.label}</span>
+                    <span
+                      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-extrabold transition-colors duration-200 tabular-nums ${
+                        st.done
+                          ? 'bg-[#00D09C] text-[#0B1F1A]'
+                          : isCurrent
+                            ? 'bg-[#00D09C] text-[#0B1F1A]'
+                            : 'bg-[#F2F4F7] text-slate-500'
+                      }`}
+                    >
+                      {st.done ? <Check className="h-2.5 w-2.5 stroke-[3]" /> : st.num}
+                    </span>
+                    <span className="hidden sm:inline whitespace-nowrap">{st.label}</span>
+                  </button>
                 </li>
                 {idx < stepsMeta.length - 1 && (
                   <span
-                    className={`hidden md:inline-block h-0.5 w-2.5 rounded-full transition-colors duration-300 ${
+                    className={`hidden md:inline-block h-0.5 w-2.5 rounded-full transition-colors duration-200 ${
                       st.done ? 'bg-[#00D09C]' : 'bg-slate-200'
                     }`}
                   />
@@ -1906,13 +1959,13 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
         </ol>
       </div>
 
-      {/* PASO 1 — Irakasgaia (Euskara | Gaztelania | Ingurune | Matematika) */}
+      {/* PASO 1 — Asignatura (Arloa) */}
       <div
         ref={step1Ref}
-        className={`rounded-3xl border bg-white px-5 py-4 shadow-[0_2px_14px_rgba(17,26,33,0.05)] transition-all duration-300 ${
+        className={`rounded-2xl border bg-white px-5 py-4 shadow-[0_2px_14px_rgba(17,26,33,0.05)] transition-all duration-300 ${
           !step1Done
             ? 'border-[#00D09C] ring-2 ring-[#00D09C]/25'
-            : 'border-[#111A21]/[0.05]'
+            : 'border-[#111A21]/[0.06]'
         }`}
       >
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -1987,650 +2040,780 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
         </div>
       </div>
 
-      {/* PASO 2 — Trebetasuna (Hizkuntzak) | Inguruneko Gaia | Matematikako Gaia eta Ardatza */}
-      <div
-        ref={step2Ref}
-        className={`rounded-3xl border bg-white px-5 py-4 shadow-[0_2px_14px_rgba(17,26,33,0.05)] space-y-3 transition-all duration-300 ${
-          !step1Done
-            ? 'border-[#111A21]/[0.05] opacity-60'
-            : !step2Done
-              ? 'panel-slide-down border-[#00D09C] ring-2 ring-[#00D09C]/25'
-              : 'border-[#111A21]/[0.05]'
-        }`}
-      >
-        {selectedSubject === 'ingurune' ? (
-          <div className="space-y-3">
+      {/* PASO 2 — Clase / Grupo (Gela) — Revealed ONLY after Step 1 */}
+      {step1Done && (
+        <div
+          ref={step2Ref}
+          className={`panel-slide-down rounded-2xl border bg-white px-5 py-4 shadow-[0_2px_14px_rgba(17,26,33,0.05)] transition-all duration-300 ${
+            !step2Done
+              ? 'border-[#00D09C] ring-2 ring-[#00D09C]/25'
+              : 'border-[#111A21]/[0.06]'
+          }`}
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-2.5">
-              {renderStepBadge(2, step2Done, step1Done && !step2Done)}
+              {renderStepBadge(2, step2Done, !step2Done)}
               <div>
                 <h3 className="text-xs font-extrabold text-[#111A21]">
-                  2. {t.subjects.inguruneTopicLabel}
+                  2. {t.evaluate.groupLabel}
                 </h3>
+                {!step2Done && (
+                  <p className="text-[11px] text-[#008663] font-semibold">
+                    {lang === 'eu'
+                      ? 'Hautatu zein gelatan egingo den proba'
+                      : 'Selecciona la clase / grupo para esta prueba'}
+                  </p>
+                )}
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-              {INGURUNE_TOPICS.map((topic, idx) => {
-                const active = selectedInguruneTopic === topic.id;
+            <div className="flex flex-wrap items-center gap-2">
+              {visibleGroupsForStep2.map((g) => {
+                const selected = selectedGroupId === g.id;
+                const count = students.filter((s) => s.groupId === g.id).length;
                 return (
                   <button
-                    key={topic.id}
+                    key={g.id}
                     type="button"
-                    onClick={() => {
-                      setSelectedInguruneTopic(topic.id);
-                      setSelectedRubricId('base');
-                      setDraft(null);
-                      if (!activityTitle.trim() || INGURUNE_TOPICS.some((it) => it.title === activityTitle.trim())) {
-                        setActivityTitle(topic.title);
-                        setTitleError(false);
-                      }
-                    }}
-                    className={`flex flex-col items-start rounded-2xl border p-3 text-left transition-all ${
-                      active
-                        ? 'border-[#111A21] bg-[#111A21] text-white shadow-sm'
-                        : 'border-transparent bg-[#F2F4F7] text-[#111A21] hover:bg-[#E7ECF0]'
-                    }`}
-                  >
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${
-                        active ? 'bg-[#00D09C] text-[#0B1F1A]' : 'bg-white text-[#111A21]'
-                      }`}
-                    >
-                      {idx + 1}. Gaia
-                    </span>
-                    <span className="mt-1.5 text-xs font-extrabold leading-snug">
-                      {topic.title}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ) : selectedSubject === 'matematika' ? (
-          <div className="space-y-3.5">
-            <div className="flex items-center gap-2.5">
-              {renderStepBadge(2, step2Done, step1Done && !step2Done)}
-              <div>
-                <h3 className="text-xs font-extrabold text-[#111A21]">
-                  2. {t.subjects.mathTopicLabel} · {t.subjects.mathAxisLabel}
-                </h3>
-                <p className="text-[11px] text-slate-500">{t.subjects.mathAutoAxisHint}</p>
-              </div>
-            </div>
-
-            {/* Grouped Book Topic Catalog (<select> with <optgroup>) */}
-            <div className="space-y-1.5">
-              <label className="block text-[11px] font-bold text-slate-600">
-                {t.subjects.mathTopicLabel}
-              </label>
-              <select
-                value={selectedMathTopicId}
-                onChange={(e) => {
-                  const nextId = e.target.value;
-                  setSelectedMathTopicId(nextId);
-                  const found = getMathTopicById(nextId);
-                  if (found) {
-                    setSelectedMathAxis(found.defaultAxis);
-                    setSelectedRubricId('base');
-                    setDraft(null);
-                    if (
-                      !activityTitle.trim() ||
-                      MATH_TOPIC_BLOCKS.some((b) =>
-                        b.topics.some((tp) => tp.fullLabel === activityTitle.trim() || tp.title === activityTitle.trim())
-                      )
-                    ) {
-                      setActivityTitle(found.title);
-                      setTitleError(false);
-                    }
-                  }
-                }}
-                className="w-full rounded-2xl border border-transparent bg-[#F2F4F7] px-4 py-2.5 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none"
-              >
-                <option value="">{t.subjects.mathTopicPlaceholder}</option>
-                {MATH_TOPIC_BLOCKS.map((block) => (
-                  <optgroup key={block.blockNumber} label={block.label}>
-                    {block.topics.map((topic) => (
-                      <option key={topic.id} value={topic.id}>
-                        {topic.fullLabel}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-            </div>
-
-            {/* 3 Matematika Axes (auto-selected from topic, manually overridable) */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {MATH_AXES.map((axis) => {
-                const active = selectedMathAxis === axis.id;
-                return (
-                  <button
-                    key={axis.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedMathAxis(axis.id);
-                      setSelectedRubricId('base');
-                      setDraft(null);
-                    }}
-                    className={`flex items-center justify-between gap-2 rounded-full border px-4 py-2.5 text-xs font-extrabold transition ${
-                      active
+                    onClick={() => handleSelectGroupStep2(g.id)}
+                    className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-extrabold transition-all duration-200 ${
+                      selected
                         ? 'border-[#111A21] bg-[#111A21] text-white shadow-xs'
                         : 'border-transparent bg-[#F2F4F7] text-[#111A21] hover:bg-[#E7ECF0]'
                     }`}
                   >
-                    <span className="truncate">{axis.title[lang]}</span>
-                    {active && <Check className="h-3.5 w-3.5 shrink-0 text-[#00D09C]" />}
+                    <Users
+                      className={`h-3.5 w-3.5 shrink-0 ${
+                        selected ? 'text-[#00D09C]' : 'text-[#00A87E]'
+                      }`}
+                    />
+                    <span>{g.name}</span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ${
+                        selected
+                          ? 'bg-[#00D09C]/20 text-[#00D09C]'
+                          : 'bg-white text-slate-600'
+                      }`}
+                    >
+                      {t.students.studentCount(count)}
+                    </span>
                   </button>
                 );
               })}
             </div>
           </div>
-        ) : (
-          <>
-            <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        </div>
+      )}
+
+      {/* PASO 3 — Destreza (Euskara/Castellano) | Gaia (Ingurune) | Blokea -> Gaia (Matematika) — Revealed ONLY after Step 2 */}
+      {step2Done && (
+        <div
+          ref={step3Ref}
+          className={`panel-slide-down rounded-2xl border bg-white px-5 py-4 shadow-[0_2px_14px_rgba(17,26,33,0.05)] space-y-3.5 transition-all duration-300 ${
+            !step3Done
+              ? 'border-[#00D09C] ring-2 ring-[#00D09C]/25'
+              : 'border-[#111A21]/[0.06]'
+          }`}
+        >
+          {selectedSubject === 'ingurune' ? (
+            <div className="space-y-3">
               <div className="flex items-center gap-2.5">
-                {renderStepBadge(2, step2Done, step1Done && !step2Done)}
+                {renderStepBadge(3, step3Done, !step3Done)}
                 <div>
                   <h3 className="text-xs font-extrabold text-[#111A21]">
-                    2. {t.evaluate.compactStep2}
+                    3. {t.subjects.inguruneTopicLabel}
                   </h3>
-                  {step1Done && !step2Done && (
-                    <p className="text-[11px] text-[#008663] font-semibold">{t.evaluate.step2Hint}</p>
+                  {!step3Done && (
+                    <p className="text-[11px] text-[#008663] font-semibold">
+                      {lang === 'eu'
+                        ? 'Aukeratu Inguruneko gai kurrikularra'
+                        : 'Elige el tema curricular de Ingurune'}
+                    </p>
                   )}
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 sm:min-w-[300px]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!selectedSubject) {
-                      handleSelectSubjectStep1(
-                        allowedSubjectsForSelectedGroup[0] || languageToSubject(lang)
-                      );
-                    }
-                    setSelectedSkill('reading');
-                    setSelectedRubricId('base');
-                    setDraft(null);
-                  }}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-full border px-4 py-2 text-xs font-extrabold transition-all duration-200 ${
-                    selectedSkill === 'reading'
-                      ? 'border-[#111A21] bg-[#111A21] text-white shadow-xs'
-                      : 'border-transparent bg-[#F2F4F7] text-[#111A21] hover:bg-[#E7ECF0]'
-                  }`}
-                >
-                  <BookOpen className={`h-3.5 w-3.5 shrink-0 ${selectedSkill === 'reading' ? 'text-[#00D09C]' : ''}`} />
-                  <span className="truncate">{t.rubrics.readingCardTitle}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!selectedSubject) {
-                      handleSelectSubjectStep1(
-                        allowedSubjectsForSelectedGroup[0] || languageToSubject(lang)
-                      );
-                    }
-                    setSelectedSkill('writing');
-                    setSelectedRubricId('base');
-                    setDraft(null);
-                  }}
-                  className={`inline-flex items-center justify-center gap-1.5 rounded-full border px-4 py-2 text-xs font-extrabold transition-all duration-200 ${
-                    selectedSkill === 'writing'
-                      ? 'border-[#00D09C] bg-[#00D09C] text-[#0B1F1A] shadow-xs'
-                      : 'border-transparent bg-[#F2F4F7] text-[#111A21] hover:bg-[#E7ECF0]'
-                  }`}
-                >
-                  <PenTool className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">{t.rubrics.writingCardTitle}</span>
-                </button>
-              </div>
-            </div>
-
-            {/* 7 Text Typologies (compact chips when Expresión Escrita is selected) */}
-            {selectedSkill === 'writing' && (
-              <div className="panel-slide-down flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
-                {TEXT_TYPOLOGIES.map((typ) => {
-                  const active = typology === typ.id;
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                {INGURUNE_TOPICS.map((topic, idx) => {
+                  const active = selectedInguruneTopic === topic.id;
                   return (
                     <button
-                      key={typ.id}
+                      key={topic.id}
                       type="button"
                       onClick={() => {
-                        setTypology(typ.id);
+                        setSelectedInguruneTopic(topic.id);
+                        setSelectedSkill('reading');
                         setSelectedRubricId('base');
                         setDraft(null);
                       }}
-                      className={`rounded-full px-3.5 py-1.5 text-[11px] font-bold transition-all duration-200 ${
+                      className={`flex flex-col items-start rounded-2xl border p-3 text-left transition-all ${
                         active
-                          ? 'bg-[#111A21] text-[#00D09C] shadow-2xs'
-                          : 'bg-[#F2F4F7] text-slate-600 hover:bg-[#E7ECF0] hover:text-[#111A21]'
+                          ? 'border-[#111A21] bg-[#111A21] text-white shadow-sm'
+                          : 'border-transparent bg-[#F2F4F7] text-[#111A21] hover:bg-[#E7ECF0]'
                       }`}
                     >
-                      {typ.title[lang]}
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${
+                          active ? 'bg-[#00D09C] text-[#0B1F1A]' : 'bg-white text-[#111A21]'
+                        }`}
+                      >
+                        {idx + 1}. Gaia
+                      </span>
+                      <span className="mt-1.5 text-xs font-extrabold leading-snug">
+                        {topic.title}
+                      </span>
                     </button>
                   );
                 })}
               </div>
-            )}
-          </>
-        )}
+            </div>
+          ) : selectedSubject === 'matematika' ? (
+            <div className="space-y-3.5">
+              <div className="flex items-center gap-2.5">
+                {renderStepBadge(3, step3Done, !step3Done)}
+                <div>
+                  <h3 className="text-xs font-extrabold text-[#111A21]">
+                    3.{' '}
+                    {lang === 'eu'
+                      ? 'Liburuko Blokea eta Gaia (Matematika)'
+                      : 'Bloque y Tema del libro (Matematika)'}
+                  </h3>
+                  {!step3Done && (
+                    <p className="text-[11px] text-[#008663] font-semibold">
+                      {!selectedMathBlock
+                        ? lang === 'eu'
+                          ? 'Hautatu lehenik liburuko blokea (1., 2. edo 3. Blokea)'
+                          : 'Selecciona primero el bloque del libro (1., 2. o 3. Blokea)'
+                        : lang === 'eu'
+                          ? 'Orain hautatu bloke honetako gaia'
+                          : 'Ahora selecciona el tema dentro de este bloque'}
+                    </p>
+                  )}
+                </div>
+              </div>
 
-        {/* Compact 1-line Rubric Accordion inside Step 2 */}
-        {step2Done && (
-          <div className="panel-slide-down rounded-2xl bg-[#F2F4F7] overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setRubricOpen((v) => !v)}
-              className="flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-xs hover:bg-[#EAEFF4] transition"
-            >
-              <span className="flex items-center gap-2 min-w-0">
-                <ClipboardList className="h-3.5 w-3.5 shrink-0 text-[#00A87E]" />
-                <span className="font-bold text-[#111A21] truncate">
-                  {t.evaluate.compactRubricSummary(activeRubric.criteria.length)}
-                </span>
-                <span className="hidden sm:inline-block truncate max-w-[240px] rounded-full bg-white px-2.5 py-0.5 text-[10px] font-semibold text-slate-600">
-                  {activeRubric.title}
-                </span>
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#111A21] shrink-0">
-                {rubricOpen ? t.evaluate.compactCloseAction : t.evaluate.compactChangeAction}
-                {rubricOpen ? (
-                  <ChevronUp className="h-3 w-3" />
-                ) : (
-                  <ChevronDown className="h-3 w-3" />
-                )}
-              </span>
-            </button>
+              {/* Step 3A: Select Matematika Book Block (1. / 2. / 3. Blokea) */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                {MATH_TOPIC_BLOCKS.map((block) => {
+                  const active = selectedMathBlock === block.blockNumber;
+                  return (
+                    <button
+                      key={block.blockNumber}
+                      type="button"
+                      onClick={() => {
+                        if (selectedMathBlock === block.blockNumber) return;
+                        setSelectedMathBlock(block.blockNumber);
+                        setSelectedMathTopicId('');
+                        setActivityTitle('');
+                        setTitleError(false);
+                        setSelectedSkill('reading');
+                        setSelectedRubricId('base');
+                        setDraft(null);
+                      }}
+                      className={`flex flex-col items-start rounded-2xl border p-3.5 text-left transition-all ${
+                        active
+                          ? 'border-[#111A21] bg-[#111A21] text-white shadow-sm'
+                          : 'border-transparent bg-[#F2F4F7] text-[#111A21] hover:bg-[#E7ECF0]'
+                      }`}
+                    >
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
+                          active ? 'bg-[#00D09C] text-[#0B1F1A]' : 'bg-white text-[#111A21]'
+                        }`}
+                      >
+                        {block.blockNumber}. Blokea · {block.topics.length}{' '}
+                        {lang === 'eu' ? 'gai' : 'temas'}
+                      </span>
+                      <span className="mt-1.5 text-xs font-extrabold leading-snug">
+                        {block.label.replace(/^\d+\.\s*Blokea\s*—\s*/i, '')}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
 
-            {rubricOpen && (
-              <div className="panel-slide-down border-t border-white bg-white p-3.5 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <select
-                    value={selectedRubricId}
-                    onChange={(e) => {
-                      setSelectedRubricId(e.target.value);
-                      setDraft(null);
-                    }}
-                    className="flex-1 rounded-full border border-transparent bg-[#F2F4F7] px-3.5 py-1.5 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none"
-                  >
-                    <option value="base">
-                      {t.rubrics.baseRubricOption} ({evalLang.toUpperCase()})
-                    </option>
-                    {matchingRubrics.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.generatedByAI ? '✦ ' : ''}
-                        {r.title}
-                      </option>
-                    ))}
-                  </select>
+              {/* Step 3B: Revealed ONLY after choosing a Block -> Topic selector + ZE/ENE/PE axis */}
+              {selectedMathBlockMeta && (
+                <div className="panel-slide-down space-y-3 pt-3 border-t border-slate-100">
+                  <div className="space-y-1.5">
+                    <label className="block text-[11px] font-bold text-slate-600">
+                      {t.subjects.mathTopicLabel} ({selectedMathBlockMeta.label})
+                    </label>
+                    <select
+                      value={selectedMathTopicId}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        setSelectedMathTopicId(nextId);
+                        const found = getMathTopicById(nextId);
+                        if (found) {
+                          setSelectedMathAxis(found.defaultAxis);
+                          setSelectedSkill('reading');
+                          setSelectedRubricId('base');
+                          setDraft(null);
+                        }
+                      }}
+                      className="w-full rounded-2xl border border-transparent bg-[#F2F4F7] px-4 py-2.5 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none"
+                    >
+                      <option value="">{t.subjects.mathTopicPlaceholder}</option>
+                      {selectedMathBlockMeta.topics.map((topic) => (
+                        <option key={topic.id} value={topic.id}>
+                          {topic.fullLabel}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {selectedMathTopicId && (
+                    <div className="panel-slide-down space-y-1.5">
+                      <p className="text-[11px] font-bold text-slate-500">
+                        {t.subjects.mathAxisLabel}{' '}
+                        <span className="font-normal text-slate-400">
+                          · {t.subjects.mathAutoAxisHint}
+                        </span>
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        {MATH_AXES.map((axis) => {
+                          const active = selectedMathAxis === axis.id;
+                          return (
+                            <button
+                              key={axis.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedMathAxis(axis.id);
+                                setSelectedRubricId('base');
+                                setDraft(null);
+                              }}
+                              className={`flex items-center justify-between gap-2 rounded-full border px-4 py-2 text-xs font-extrabold transition ${
+                                active
+                                  ? 'border-[#111A21] bg-[#111A21] text-white shadow-xs'
+                                  : 'border-transparent bg-[#F2F4F7] text-[#111A21] hover:bg-[#E7ECF0]'
+                              }`}
+                            >
+                              <span className="truncate">{axis.title[lang]}</span>
+                              {active && <Check className="h-3.5 w-3.5 shrink-0 text-[#00D09C]" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-2.5">
+                  {renderStepBadge(3, step3Done, !step3Done)}
+                  <div>
+                    <h3 className="text-xs font-extrabold text-[#111A21]">
+                      3. {t.evaluate.compactStep2}
+                    </h3>
+                    {!step3Done && (
+                      <p className="text-[11px] text-[#008663] font-semibold">
+                        {t.evaluate.step2Hint}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 sm:min-w-[300px]">
                   <button
                     type="button"
-                    onClick={onGoToRubrics}
-                    className="shrink-0 rounded-full bg-[#111A21] px-3.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#18222B] transition"
-                  >
-                    {t.evaluate.customizeRubricBtn}
-                  </button>
-                </div>
-                <p className="text-[11px] text-slate-500">
-                  {activeRubric.criteria.map((c) => `${c.code} (${c.weight}pt)`).join(' · ')}
-                </p>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* PASO 3 — Taldea eta Probaren Izenburua (Clase, Título obligatorio y Fecha) */}
-      <div
-        className={`rounded-3xl border bg-white px-5 py-4 shadow-[0_2px_14px_rgba(17,26,33,0.05)] space-y-3 transition-all duration-300 ${
-          !step2Done
-            ? 'border-[#111A21]/[0.05] opacity-60'
-            : !step3Done
-              ? 'panel-slide-down border-[#00D09C] ring-2 ring-[#00D09C]/25'
-              : 'border-[#111A21]/[0.05]'
-        }`}
-      >
-        <div className="flex items-center gap-2.5">
-          {renderStepBadge(3, step3Done, step2Done && !step3Done)}
-          <h3 className="text-xs font-extrabold text-[#111A21]">
-            3. {t.evaluate.compactStep3}
-          </h3>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-          {/* Group / Class */}
-          <div className="sm:col-span-3">
-            <label className="block text-[11px] font-bold text-slate-500 mb-1">
-              {t.evaluate.groupLabel}
-            </label>
-            <select
-              value={selectedGroupId}
-              onChange={(e) => handleSelectGroupStep3(e.target.value)}
-              className="w-full rounded-2xl border border-transparent bg-[#F2F4F7] px-3 py-2 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none"
-            >
-              {visibleGroupsForStep3.map((g) => {
-                const grpSubjects = getAllowedSubjectsForClass(teacherEmail, g.name);
-                const subjectSuffix =
-                  grpSubjects.length === 1
-                    ? ` · ${getSubjectLabel(grpSubjects[0], lang)}`
-                    : '';
-                return (
-                  <option key={g.id} value={g.id}>
-                    {g.name}
-                    {subjectSuffix}
-                  </option>
-                );
-              })}
-            </select>
-            {allowedSubjectsForSelectedGroup.length === 1 && (
-              <p className="mt-1 text-[10px] font-extrabold text-[#008663]">
-                {getSubjectLabel(allowedSubjectsForSelectedGroup[0], lang)}
-              </p>
-            )}
-          </div>
-
-          {/* Mandatory Activity Title */}
-          <div className="sm:col-span-6">
-            <label
-              className={`block text-[11px] font-bold mb-1 ${
-                titleError ? 'text-[#C93B3B]' : 'text-slate-600'
-              }`}
-            >
-              {t.evaluate.activityTitleLabel}
-            </label>
-            <input
-              ref={activityTitleInputRef}
-              type="text"
-              value={activityTitle}
-              onChange={(e) => {
-                setActivityTitle(e.target.value);
-                if (e.target.value.trim()) setTitleError(false);
-                setSessionEvaluatedIds({});
-              }}
-              placeholder={t.evaluate.activityTitlePlaceholder}
-              className={`w-full rounded-2xl border px-3.5 py-2 text-xs font-bold text-[#111A21] placeholder:text-slate-400 focus:outline-none transition-all duration-300 ${
-                titleError
-                  ? 'border-[#E55353] bg-[#E55353]/10 ring-2 ring-[#E55353]/25'
-                  : 'border-transparent bg-[#F2F4F7] focus:border-[#00D09C] focus:bg-white'
-              }`}
-            />
-          </div>
-
-          {/* Delivery Date */}
-          <div className="sm:col-span-3">
-            <label className="flex items-center gap-1 text-[11px] font-bold text-slate-500 mb-1">
-              <Calendar className="h-3 w-3 text-[#00A87E]" />
-              {t.evaluate.dateLabel}
-            </label>
-            <input
-              type="date"
-              value={deliveryDate}
-              onChange={(e) => {
-                setDeliveryDate(e.target.value);
-                setSessionEvaluatedIds({});
-              }}
-              className="w-full rounded-2xl border border-transparent bg-[#F2F4F7] px-3 py-2 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none"
-            />
-          </div>
-        </div>
-
-        {titleError && (
-          <p className="panel-slide-down flex items-center gap-1.5 text-[11px] font-bold text-[#C93B3B]">
-            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-            {t.evaluate.titleRequiredError}
-          </p>
-        )}
-      </div>
-
-      {/* PASO 4 — Oinarrizko Testua / Enuntziatua (Texto base + Foto(s) de referencia) */}
-      <div
-        className={`rounded-3xl border bg-white overflow-hidden shadow-[0_2px_14px_rgba(17,26,33,0.05)] transition-all duration-300 ${
-          !step3Done
-            ? 'border-[#111A21]/[0.05] opacity-60'
-            : !step4Done && !step5HasWork && !contextOpen
-              ? 'border-[#00D09C]/60'
-              : step4Done
-                ? 'border-[#00D09C]/40'
-                : 'border-[#111A21]/[0.05]'
-        }`}
-      >
-        <input
-          ref={refPhotoInputRef}
-          type="file"
-          accept="image/*"
-          multiple
-          onChange={(e) => {
-            void handleReferencePhotoFiles(e.target.files);
-            e.target.value = '';
-          }}
-          className="hidden"
-        />
-
-        <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5">
-          <button
-            type="button"
-            onClick={() => setContextOpen((v) => !v)}
-            className="flex items-center gap-2.5 text-left min-w-0 flex-1"
-          >
-            {renderStepBadge(4, step4Done, step3Done && !step4Done && !step5HasWork)}
-            <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <h3 className="text-xs font-extrabold text-[#111A21]">
-                4. {t.evaluate.compactStep4}
-              </h3>
-              {contextSummaryBadge ? (
-                <span className="rounded-full bg-[#00D09C]/15 px-2.5 py-0.5 text-[10px] font-extrabold text-[#008663]">
-                  {t.evaluate.compactContextReady} · {contextSummaryBadge}
-                </span>
-              ) : (
-                <span className="text-[11px] text-slate-400 font-medium">
-                  {t.evaluate.compactContextEmpty}
-                </span>
-              )}
-            </div>
-          </button>
-
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
-            <button
-              type="button"
-              disabled={optimizingRefPhotos}
-              onClick={() => setCameraModalTarget('reference')}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#00D09C] px-3.5 py-1.5 text-[11px] font-extrabold text-[#0B1F1A] hover:bg-[#00B588] transition disabled:opacity-50 min-h-[34px]"
-            >
-              <Camera className="h-3.5 w-3.5" />
-              <span>{t.evaluate.takePhotoBtn}</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={optimizingRefPhotos}
-              onClick={() => refPhotoInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#111A21] px-3.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#18222B] transition disabled:opacity-50 min-h-[34px]"
-            >
-              {optimizingRefPhotos ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#00D09C]" />
-              ) : (
-                <ImagePlus className="h-3.5 w-3.5 text-[#00D09C]" />
-              )}
-              <span className="hidden sm:inline">{t.evaluate.uploadRefPhotosBtn}</span>
-              <span className="sm:hidden">Irudia</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setContextOpen((v) => !v)}
-              className="inline-flex items-center gap-1 rounded-full bg-[#F2F4F7] px-3 py-1.5 text-[11px] font-bold text-[#111A21] hover:bg-[#E7ECF0] transition min-h-[34px]"
-            >
-              {contextOpen ? t.evaluate.compactCloseAction : t.evaluate.compactOpenAction}
-              {contextOpen ? (
-                <ChevronUp className="h-3.5 w-3.5" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5" />
-              )}
-            </button>
-          </div>
-        </div>
-
-        {contextOpen && (
-          <div className="panel-slide-down border-t border-slate-100 bg-slate-50/40 px-4 py-3 space-y-2.5">
-            <GoogleDriveLinkInput
-              disabled={optimizingRefPhotos}
-              onImageLoaded={async (file) => {
-                await handleReferencePhotoFiles([file]);
-                onNotify(t.toasts.driveImageLoaded, 'success');
-              }}
-              t={t}
-              compact
-            />
-            {referencePhotos.length > 0 && (
-              <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
-                {referencePhotos.map((refImg, idx) => (
-                  <div
-                    key={refImg.id}
-                    className="group relative overflow-hidden rounded-lg border border-indigo-200/80 bg-white"
-                  >
-                    <div className="relative aspect-[4/3] w-full bg-slate-100">
-                      <img
-                        src={refImg.previewUrl}
-                        alt={refImg.fileName}
-                        className="h-full w-full object-cover"
-                      />
-                      <span className="absolute left-1 top-1 rounded bg-indigo-700/90 px-1 py-0.5 font-mono text-[9px] font-bold text-white">
-                        #{idx + 1} · {refImg.sizeKb} KB
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveReferencePhoto(refImg.id)}
-                        className="absolute right-1 top-1 rounded-full bg-slate-900/75 p-0.5 text-white hover:bg-rose-600 transition"
-                        aria-label="Remove reference image"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </div>
-                    <div className="flex items-center justify-between gap-1 px-1.5 py-0.5 text-[9px]">
-                      <span className="truncate font-medium text-slate-700" title={refImg.fileName}>
-                        {refImg.fileName}
-                      </span>
-                      <label className="shrink-0 cursor-pointer font-bold text-indigo-700 hover:underline">
-                        {t.evaluate.replaceRefPhotoBtn}
-                        <input
-                          type="file"
-                          accept="image/*"
-                          onChange={(e) => {
-                            void handleReferencePhotoFiles(e.target.files, refImg.id);
-                            e.target.value = '';
-                          }}
-                          className="hidden"
-                        />
-                      </label>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <textarea
-              ref={contextTextareaRef}
-              value={exerciseContext}
-              onChange={(e) => setExerciseContext(e.target.value)}
-              rows={2}
-              placeholder={
-                skill === 'writing'
-                  ? t.evaluate.contextPlaceholderWriting
-                  : t.evaluate.contextPlaceholderReading
-              }
-              className="w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs leading-relaxed text-slate-800 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none"
-            />
-          </div>
-        )}
-      </div>
-
-      {/* PASO 5 — Lanen Sarrerak (Ejercicios del alumnado + Botón principal "Ebaluatu") */}
-      <div
-        className={`rounded-3xl border bg-white px-5 py-4 shadow-[0_2px_14px_rgba(17,26,33,0.05)] space-y-3.5 transition-all duration-300 ${
-          !step3Done
-            ? 'border-[#111A21]/[0.05] opacity-65'
-            : !step5HasWork
-              ? 'border-[#00D09C] ring-2 ring-[#00D09C]/25'
-              : 'border-[#111A21]/[0.05]'
-        }`}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            {renderStepBadge(5, step5Done, step3Done && !step5Done)}
-            <h3 className="text-xs font-extrabold text-[#111A21]">
-              5. {t.evaluate.compactStep5}
-            </h3>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleSaveTestWithoutWork}
-              disabled={batchProcessing || evaluating}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#F2F4F7] px-3.5 py-1.5 text-[11px] font-bold text-[#111A21] hover:bg-[#E7ECF0] transition disabled:opacity-50"
-            >
-              <BookmarkPlus className="h-3.5 w-3.5 text-[#00A87E] shrink-0" />
-              <span>{t.evaluate.saveWithoutWorkBtn}</span>
-            </button>
-
-            {groupStudents.length > 0 && (!isNonLanguage || subjectEvalMode === 'ai_rubric') && (
-              <div className="inline-flex flex-wrap items-center gap-1 rounded-full bg-[#F2F4F7] p-1">
-              <button
-                type="button"
-                onClick={() => setInputMode('photo_batch')}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-extrabold transition ${
-                  inputMode === 'photo_batch'
-                    ? 'bg-[#111A21] text-white shadow-2xs'
-                    : 'text-slate-600 hover:text-[#111A21]'
-                }`}
-              >
-                <Images className={`h-3.5 w-3.5 ${inputMode === 'photo_batch' ? 'text-[#00D09C]' : ''}`} />
-                <span>{t.evaluate.inputModePhotoBatch}</span>
-                {batchPhotos.length > 0 && (
-                  <span
-                    className={`rounded-full px-1.5 text-[10px] font-extrabold tabular-nums ${
-                      inputMode === 'photo_batch'
-                        ? 'bg-[#00D09C] text-[#0B1F1A]'
-                        : 'bg-[#111A21] text-white'
+                    onClick={() => {
+                      setSelectedSkill('reading');
+                      setSelectedRubricId('base');
+                      setDraft(null);
+                    }}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-full border px-4 py-2 text-xs font-extrabold transition-all duration-200 ${
+                      selectedSkill === 'reading'
+                        ? 'border-[#111A21] bg-[#111A21] text-white shadow-xs'
+                        : 'border-transparent bg-[#F2F4F7] text-[#111A21] hover:bg-[#E7ECF0]'
                     }`}
                   >
-                    {batchPhotos.length}
-                  </span>
-                )}
-              </button>
+                    <BookOpen
+                      className={`h-3.5 w-3.5 shrink-0 ${
+                        selectedSkill === 'reading' ? 'text-[#00D09C]' : ''
+                      }`}
+                    />
+                    <span className="truncate">{t.rubrics.readingCardTitle}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedSkill('writing');
+                      setSelectedRubricId('base');
+                      setDraft(null);
+                    }}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-full border px-4 py-2 text-xs font-extrabold transition-all duration-200 ${
+                      selectedSkill === 'writing'
+                        ? 'border-[#00D09C] bg-[#00D09C] text-[#0B1F1A] shadow-xs'
+                        : 'border-transparent bg-[#F2F4F7] text-[#111A21] hover:bg-[#E7ECF0]'
+                    }`}
+                  >
+                    <PenTool className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{t.rubrics.writingCardTitle}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* 7 Text Typologies (compact chips when Expresión Escrita is selected) */}
+              {selectedSkill === 'writing' && (
+                <div className="panel-slide-down flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
+                  {TEXT_TYPOLOGIES.map((typ) => {
+                    const active = typology === typ.id;
+                    return (
+                      <button
+                        key={typ.id}
+                        type="button"
+                        onClick={() => {
+                          setTypology(typ.id);
+                          setSelectedRubricId('base');
+                          setDraft(null);
+                        }}
+                        className={`rounded-full px-3.5 py-1.5 text-[11px] font-bold transition-all duration-200 ${
+                          active
+                            ? 'bg-[#111A21] text-[#00D09C] shadow-2xs'
+                            : 'bg-[#F2F4F7] text-slate-600 hover:bg-[#E7ECF0] hover:text-[#111A21]'
+                        }`}
+                      >
+                        {typ.title[lang]}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
+
+          {/* Compact 1-line Rubric Accordion inside Step 3 (when Step 3 is complete) */}
+          {step3Done && (
+            <div className="panel-slide-down rounded-2xl bg-[#F2F4F7] overflow-hidden">
               <button
                 type="button"
-                onClick={() => setInputMode('text')}
-                className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold transition ${
-                  inputMode === 'text'
-                    ? 'bg-white text-[#111A21] shadow-2xs'
-                    : 'text-slate-600 hover:text-[#111A21]'
-                }`}
+                onClick={() => setRubricOpen((v) => !v)}
+                className="flex w-full items-center justify-between gap-2 px-3.5 py-2 text-left text-xs hover:bg-[#EAEFF4] transition"
               >
-                <FileText className="h-3 w-3" />
-                {t.evaluate.inputModeText}
-              </button>
-              <button
-                type="button"
-                onClick={() => setInputMode('image')}
-                className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold transition ${
-                  inputMode === 'image'
-                    ? 'bg-white text-[#111A21] shadow-2xs'
-                    : 'text-slate-600 hover:text-[#111A21]'
-                }`}
-              >
-                <Camera className="h-3 w-3" />
-                {t.evaluate.inputModePhoto}
-                {(images.length > 0 || individualDocx) && (
-                  <span className="rounded-full bg-[#00D09C] px-1.5 text-[10px] font-extrabold text-[#0B1F1A]">
-                    {individualDocx ? 'DOCX' : images.length}
+                <span className="flex items-center gap-2 min-w-0">
+                  <ClipboardList className="h-3.5 w-3.5 shrink-0 text-[#00A87E]" />
+                  <span className="font-bold text-[#111A21] truncate">
+                    {t.evaluate.compactRubricSummary(activeRubric.criteria.length)}
                   </span>
-                )}
+                  <span className="hidden sm:inline-block truncate max-w-[240px] rounded-full bg-white px-2.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                    {activeRubric.title}
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#111A21] shrink-0">
+                  {rubricOpen ? t.evaluate.compactCloseAction : t.evaluate.compactChangeAction}
+                  {rubricOpen ? (
+                    <ChevronUp className="h-3 w-3" />
+                  ) : (
+                    <ChevronDown className="h-3 w-3" />
+                  )}
+                </span>
               </button>
+
+              {rubricOpen && (
+                <div className="panel-slide-down border-t border-white bg-white p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <select
+                      value={selectedRubricId}
+                      onChange={(e) => {
+                        setSelectedRubricId(e.target.value);
+                        setDraft(null);
+                      }}
+                      className="flex-1 rounded-full border border-transparent bg-[#F2F4F7] px-3.5 py-1.5 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none"
+                    >
+                      <option value="base">
+                        {t.rubrics.baseRubricOption} ({evalLang.toUpperCase()})
+                      </option>
+                      {matchingRubrics.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.generatedByAI ? '✦ ' : ''}
+                          {r.title}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={onGoToRubrics}
+                      className="shrink-0 rounded-full bg-[#111A21] px-3.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#18222B] transition"
+                    >
+                      {t.evaluate.customizeRubricBtn}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    {activeRubric.criteria.map((c) => `${c.code} (${c.weight}pt)`).join(' · ')}
+                  </p>
+                </div>
+              )}
             </div>
           )}
-          </div>
         </div>
+      )}
+
+      {/* PASO 4 — Datos de la prueba (Izenburua y Data con trimestre automático) — Revealed ONLY after Step 3 */}
+      {step3Done && (
+        <div
+          ref={step4Ref}
+          className={`panel-slide-down rounded-2xl border bg-white px-5 py-4 shadow-[0_2px_14px_rgba(17,26,33,0.05)] space-y-3 transition-all duration-300 ${
+            !step4Done
+              ? 'border-[#00D09C] ring-2 ring-[#00D09C]/25'
+              : 'border-[#111A21]/[0.06]'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              {renderStepBadge(4, step4Done, !step4Done)}
+              <div>
+                <h3 className="text-xs font-extrabold text-[#111A21]">
+                  4.{' '}
+                  {lang === 'eu'
+                    ? 'Probaren datuak (Izenburua eta Data)'
+                    : 'Datos de la prueba (Título y Fecha)'}
+                </h3>
+                {!step4Done && (
+                  <p className="text-[11px] text-[#008663] font-semibold">
+                    {lang === 'eu'
+                      ? 'Idatzi probaren izenburua hurrengo pausoa irekitzeko'
+                      : 'Escribe el título de la prueba para abrir el siguiente paso'}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {selectedGroupObj && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F2F4F7] px-3 py-1 text-[11px] font-extrabold text-[#111A21]">
+                {selectedGroupObj.name} · {getSubjectLabel(activeSubject, lang)}
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+            {/* Mandatory Activity Title */}
+            <div className="sm:col-span-8">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                <label
+                  className={`block text-[11px] font-bold ${
+                    titleError ? 'text-[#C93B3B]' : 'text-slate-600'
+                  }`}
+                >
+                  {t.evaluate.activityTitleLabel}
+                </label>
+                {suggestedStep4Title && !activityTitle.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActivityTitle(suggestedStep4Title);
+                      setTitleError(false);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full bg-[#00D09C]/15 border border-[#00D09C]/35 px-2.5 py-0.5 text-[10px] font-extrabold text-[#007D5E] hover:bg-[#00D09C]/25 transition"
+                  >
+                    <span>+ {suggestedStep4Title}</span>
+                  </button>
+                )}
+              </div>
+              <input
+                ref={activityTitleInputRef}
+                type="text"
+                value={activityTitle}
+                onChange={(e) => {
+                  setActivityTitle(e.target.value);
+                  if (e.target.value.trim()) setTitleError(false);
+                  setSessionEvaluatedIds({});
+                }}
+                placeholder={t.evaluate.activityTitlePlaceholder}
+                className={`w-full rounded-2xl border px-3.5 py-2.5 text-xs font-bold text-[#111A21] placeholder:text-slate-400 focus:outline-none transition-all duration-300 ${
+                  titleError
+                    ? 'border-[#E55353] bg-[#E55353]/10 ring-2 ring-[#E55353]/25'
+                    : 'border-transparent bg-[#F2F4F7] focus:border-[#00D09C] focus:bg-white'
+                }`}
+              />
+            </div>
+
+            {/* Delivery Date + Automatic Term Badge (1. Eb. / 2. Eb. / 3. Eb.) */}
+            <div className="sm:col-span-4">
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="flex items-center gap-1 text-[11px] font-bold text-slate-500">
+                  <Calendar className="h-3 w-3 text-[#00A87E]" />
+                  {t.evaluate.dateLabel}
+                </label>
+                <span
+                  className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${getTermBadgeClasses(
+                    currentTerm
+                  )}`}
+                >
+                  {getTermLabel(currentTerm, lang, true)}
+                </span>
+              </div>
+              <input
+                type="date"
+                value={deliveryDate}
+                onChange={(e) => {
+                  setDeliveryDate(e.target.value);
+                  setSessionEvaluatedIds({});
+                }}
+                className="w-full rounded-2xl border border-transparent bg-[#F2F4F7] px-3.5 py-2.5 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {titleError && (
+            <p className="panel-slide-down flex items-center gap-1.5 text-[11px] font-bold text-[#C93B3B]">
+              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+              {t.evaluate.titleRequiredError}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* PASO 5 — Modo de evaluación y subida/introducción — Revealed ONLY after Step 4 */}
+      {step4Done && (
+        <div
+          ref={step5Ref}
+          className={`panel-slide-down rounded-2xl border bg-white px-5 py-4 shadow-[0_2px_14px_rgba(17,26,33,0.05)] space-y-4 transition-all duration-300 ${
+            !step5HasWork
+              ? 'border-[#00D09C] ring-2 ring-[#00D09C]/25'
+              : 'border-[#111A21]/[0.06]'
+          }`}
+        >
+          <input
+            ref={refPhotoInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            onChange={(e) => {
+              void handleReferencePhotoFiles(e.target.files);
+              e.target.value = '';
+            }}
+            className="hidden"
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              {renderStepBadge(5, step5Done, !step5Done)}
+              <h3 className="text-xs font-extrabold text-[#111A21]">
+                5.{' '}
+                {isNonLanguage
+                  ? lang === 'eu'
+                    ? 'Ebaluazio-modua eta noten sarrera'
+                    : 'Modo de evaluación y carga'
+                  : t.evaluate.compactStep5}
+              </h3>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleSaveTestWithoutWork}
+                disabled={batchProcessing || evaluating}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#F2F4F7] px-3.5 py-1.5 text-[11px] font-bold text-[#111A21] hover:bg-[#E7ECF0] transition disabled:opacity-50"
+              >
+                <BookmarkPlus className="h-3.5 w-3.5 text-[#00A87E] shrink-0" />
+                <span>{t.evaluate.saveWithoutWorkBtn}</span>
+              </button>
+
+              {groupStudents.length > 0 && (!isNonLanguage || subjectEvalMode === 'ai_rubric') && (
+                <div className="inline-flex flex-wrap items-center gap-1 rounded-full bg-[#F2F4F7] p-1">
+                  <button
+                    type="button"
+                    onClick={() => setInputMode('photo_batch')}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-extrabold transition ${
+                      inputMode === 'photo_batch'
+                        ? 'bg-[#111A21] text-white shadow-2xs'
+                        : 'text-slate-600 hover:text-[#111A21]'
+                    }`}
+                  >
+                    <Images
+                      className={`h-3.5 w-3.5 ${inputMode === 'photo_batch' ? 'text-[#00D09C]' : ''}`}
+                    />
+                    <span>{t.evaluate.inputModePhotoBatch}</span>
+                    {batchPhotos.length > 0 && (
+                      <span
+                        className={`rounded-full px-1.5 text-[10px] font-extrabold tabular-nums ${
+                          inputMode === 'photo_batch'
+                            ? 'bg-[#00D09C] text-[#0B1F1A]'
+                            : 'bg-[#111A21] text-white'
+                        }`}
+                      >
+                        {batchPhotos.length}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInputMode('text')}
+                    className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                      inputMode === 'text'
+                        ? 'bg-white text-[#111A21] shadow-2xs'
+                        : 'text-slate-600 hover:text-[#111A21]'
+                    }`}
+                  >
+                    <FileText className="h-3 w-3" />
+                    {t.evaluate.inputModeText}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInputMode('image')}
+                    className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                      inputMode === 'image'
+                        ? 'bg-white text-[#111A21] shadow-2xs'
+                        : 'text-slate-600 hover:text-[#111A21]'
+                    }`}
+                  >
+                    <Camera className="h-3 w-3" />
+                    {t.evaluate.inputModePhoto}
+                    {(images.length > 0 || individualDocx) && (
+                      <span className="rounded-full bg-[#00D09C] px-1.5 text-[10px] font-extrabold text-[#0B1F1A]">
+                        {individualDocx ? 'DOCX' : images.length}
+                      </span>
+                    )}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Optional Reference Prompt / Enunciado Accordion (visible for Language subjects or AI Rubric mode) */}
+          {(!isNonLanguage || subjectEvalMode === 'ai_rubric') && (
+            <div className="rounded-2xl border border-[#111A21]/[0.06] bg-[#F4F6F8]/70 overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+                <button
+                  type="button"
+                  onClick={() => setContextOpen((v) => !v)}
+                  className="flex items-center gap-2 text-left min-w-0 flex-1"
+                >
+                  <FileText className="h-3.5 w-3.5 text-[#00A87E] shrink-0" />
+                  <span className="text-xs font-extrabold text-[#111A21]">
+                    {t.evaluate.compactStep4}
+                  </span>
+                  {contextSummaryBadge ? (
+                    <span className="rounded-full bg-[#00D09C]/15 px-2.5 py-0.5 text-[10px] font-extrabold text-[#008663]">
+                      {t.evaluate.compactContextReady} · {contextSummaryBadge}
+                    </span>
+                  ) : (
+                    <span className="text-[11px] text-slate-400 font-medium">
+                      {t.evaluate.compactContextEmpty}
+                    </span>
+                  )}
+                </button>
+
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={optimizingRefPhotos}
+                    onClick={() => setCameraModalTarget('reference')}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#00D09C] px-3 py-1 text-[11px] font-extrabold text-[#0B1F1A] hover:bg-[#00B588] transition disabled:opacity-50"
+                  >
+                    <Camera className="h-3 w-3" />
+                    <span>{t.evaluate.takePhotoBtn}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={optimizingRefPhotos}
+                    onClick={() => refPhotoInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#111A21] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#18222B] transition disabled:opacity-50"
+                  >
+                    {optimizingRefPhotos ? (
+                      <Loader2 className="h-3 w-3 animate-spin text-[#00D09C]" />
+                    ) : (
+                      <ImagePlus className="h-3 w-3 text-[#00D09C]" />
+                    )}
+                    <span className="hidden sm:inline">{t.evaluate.uploadRefPhotosBtn}</span>
+                    <span className="sm:hidden">Irudia</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setContextOpen((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-[#111A21] hover:bg-[#E7ECF0] transition"
+                  >
+                    {contextOpen ? t.evaluate.compactCloseAction : t.evaluate.compactOpenAction}
+                    {contextOpen ? (
+                      <ChevronUp className="h-3 w-3" />
+                    ) : (
+                      <ChevronDown className="h-3 w-3" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {contextOpen && (
+                <div className="panel-slide-down border-t border-slate-200/70 bg-white px-4 py-3 space-y-2.5">
+                  <GoogleDriveLinkInput
+                    disabled={optimizingRefPhotos}
+                    onImageLoaded={async (file) => {
+                      await handleReferencePhotoFiles([file]);
+                      onNotify(t.toasts.driveImageLoaded, 'success');
+                    }}
+                    t={t}
+                    compact
+                  />
+                  {referencePhotos.length > 0 && (
+                    <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+                      {referencePhotos.map((refImg, idx) => (
+                        <div
+                          key={refImg.id}
+                          className="group relative overflow-hidden rounded-lg border border-indigo-200/80 bg-white"
+                        >
+                          <div className="relative aspect-[4/3] w-full bg-slate-100">
+                            <img
+                              src={refImg.previewUrl}
+                              alt={refImg.fileName}
+                              className="h-full w-full object-cover"
+                            />
+                            <span className="absolute left-1 top-1 rounded bg-indigo-700/90 px-1 py-0.5 font-mono text-[9px] font-bold text-white">
+                              #{idx + 1} · {refImg.sizeKb} KB
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveReferencePhoto(refImg.id)}
+                              className="absolute right-1 top-1 rounded-full bg-slate-900/75 p-0.5 text-white hover:bg-rose-600 transition"
+                              aria-label="Remove reference image"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </div>
+                          <div className="flex items-center justify-between gap-1 px-1.5 py-0.5 text-[9px]">
+                            <span
+                              className="truncate font-medium text-slate-700"
+                              title={refImg.fileName}
+                            >
+                              {refImg.fileName}
+                            </span>
+                            <label className="shrink-0 cursor-pointer font-bold text-indigo-700 hover:underline">
+                              {t.evaluate.replaceRefPhotoBtn}
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={(e) => {
+                                  void handleReferencePhotoFiles(e.target.files, refImg.id);
+                                  e.target.value = '';
+                                }}
+                                className="hidden"
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <textarea
+                    ref={contextTextareaRef}
+                    value={exerciseContext}
+                    onChange={(e) => setExerciseContext(e.target.value)}
+                    rows={2}
+                    placeholder={
+                      skill === 'writing'
+                        ? t.evaluate.contextPlaceholderWriting
+                        : t.evaluate.contextPlaceholderReading
+                    }
+                    className="w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs leading-relaxed text-slate-800 placeholder:text-slate-400 focus:border-[#00D09C] focus:outline-none"
+                  />
+                </div>
+              )}
+            </div>
+          )}
 
         {groupStudents.length === 0 ? (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-xs text-amber-900">
@@ -3116,7 +3299,8 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
               )}
             </div>
         )}
-      </div>
+        </div>
+      )}
 
       {/* SECTION 3: Teacher Review & Editable Results Panel (Individual mode) */}
       {(!isNonLanguage || subjectEvalMode === 'ai_rubric') &&

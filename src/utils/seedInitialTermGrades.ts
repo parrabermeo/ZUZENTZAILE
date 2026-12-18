@@ -67,7 +67,7 @@ export const LH6B_TERM1_INGURUNE_GRADES: InguruneOfficialGradeRow[] = [
   { student: 'Chirilla Ochoa, Cristian', OJ: 'OO', OJE: 'OO', final: 'Oso ongi' },
   { student: 'Fernández Bárcena, Oihan', OJ: 'BI', OJE: 'BI', final: 'Bikain' },
   { student: 'Garcia Lopez, Leia', OJ: 'BI', OJE: 'BI', final: 'Bikain' },
-  { student: 'Gonzalez Lopez, Unai', OJ: 'BI', OJE: 'BI', final: 'Oso ongi' },
+  { student: 'Gonzalez Lopez, Unai', OJ: 'BI', OJE: 'BI', final: 'Bikain' },
   { student: 'Laburu Casal, Carlota', OJ: 'BI', OJE: 'BI', final: 'Bikain' },
   { student: 'Maestro Bascope, Hector Daniel', OJ: 'BI', OJE: 'BI', final: 'Bikain' },
   { student: 'Mardaras Rodriguez, Araien', OJ: 'BI', OJE: 'BI', final: 'Bikain' },
@@ -237,10 +237,36 @@ function buildInguruneOfficialEvaluation(
   };
 }
 
+function officialRecordNeedsSync(
+  existing: EvaluationRecord,
+  canonical: EvaluationRecord,
+): boolean {
+  if (existing.qualitativeFinal !== canonical.qualitativeFinal) return true;
+  if (existing.overallScore !== canonical.overallScore) return true;
+  if (Boolean(existing.isUngraded) !== Boolean(canonical.isUngraded)) return true;
+  if (existing.feedbackSummary !== canonical.feedbackSummary) return true;
+  const exInd = existing.officialIndicators || {};
+  const canInd = canonical.officialIndicators || {};
+  const keys: Array<keyof NonNullable<EvaluationRecord['officialIndicators']>> = [
+    'ZE',
+    'ENE',
+    'PE',
+    'OJ',
+    'OJE',
+  ];
+  for (const k of keys) {
+    if ((exInd[k] ?? null) !== (canInd[k] ?? null)) {
+      if (exInd[k] !== undefined || canInd[k] !== undefined) return true;
+    }
+  }
+  return false;
+}
+
 /**
- * Idempotently preloads official 1. Ebaluazioa qualitative grades for LH 6B
+ * Idempotently preloads & synchronizes official 1. Ebaluazioa qualitative grades for LH 6B
  * (Matematika & Ingurune, date 2026-12-18, source: 'official_term_grade', excluding JP).
- * Never duplicates existing records in Firestore or IndexedDB.
+ * Never duplicates existing records in Firestore or IndexedDB, and automatically overwrites
+ * stale official records when canonical seed values are corrected (e.g. Unai Gonzalez -> Bikain).
  */
 export function applyOfficialTermGradesSeed(
   groups: ClassGroup[],
@@ -253,59 +279,78 @@ export function applyOfficialTermGradesSeed(
     return { students, addedCount: 0 };
   }
 
-  let addedCount = 0;
+  let changedCount = 0;
   const nowIso = new Date().toISOString();
 
   const updatedStudents = students.map((student) => {
     if (!lh6bGroupIds.has(student.groupId)) return student;
 
-    const existingEvals = student.evaluations || [];
-    const additions: EvaluationRecord[] = [];
+    const existingEvals = [...(student.evaluations || [])];
+    let studentChanged = false;
 
     // 1. Matematika official 1. Ebaluazioa record
-    const mathId = `official-1eb-matematika-${student.id}`;
-    const hasMathOfficial = existingEvals.some(
-      (ev) =>
-        ev.id === mathId ||
-        (ev.source === 'official_term_grade' &&
-          ev.date === OFFICIAL_TERM_1_DATE &&
-          resolveEvaluationSubject(ev) === 'matematika'),
-    );
-    if (!hasMathOfficial) {
-      const mathRow = findRowForStudent(student, LH6B_TERM1_MATEMATIKA_GRADES);
-      if (mathRow) {
-        additions.push(buildMathOfficialEvaluation(student, mathRow));
+    const mathRow = findRowForStudent(student, LH6B_TERM1_MATEMATIKA_GRADES);
+    if (mathRow) {
+      const canonicalMath = buildMathOfficialEvaluation(student, mathRow);
+      const mathIdx = existingEvals.findIndex(
+        (ev) =>
+          ev.id === canonicalMath.id ||
+          (ev.source === 'official_term_grade' &&
+            ev.date === OFFICIAL_TERM_1_DATE &&
+            resolveEvaluationSubject(ev) === 'matematika'),
+      );
+      if (mathIdx === -1) {
+        existingEvals.push(canonicalMath);
+        changedCount += 1;
+        studentChanged = true;
+      } else if (officialRecordNeedsSync(existingEvals[mathIdx], canonicalMath)) {
+        existingEvals[mathIdx] = {
+          ...existingEvals[mathIdx],
+          ...canonicalMath,
+          id: existingEvals[mathIdx].id,
+        };
+        changedCount += 1;
+        studentChanged = true;
       }
     }
 
     // 2. Ingurune official 1. Ebaluazioa record
-    const inguruneId = `official-1eb-ingurune-${student.id}`;
-    const hasInguruneOfficial = existingEvals.some(
-      (ev) =>
-        ev.id === inguruneId ||
-        (ev.source === 'official_term_grade' &&
-          ev.date === OFFICIAL_TERM_1_DATE &&
-          resolveEvaluationSubject(ev) === 'ingurune'),
-    );
-    if (!hasInguruneOfficial) {
-      const inguruneRow = findRowForStudent(student, LH6B_TERM1_INGURUNE_GRADES);
-      if (inguruneRow) {
-        additions.push(buildInguruneOfficialEvaluation(student, inguruneRow));
+    const inguruneRow = findRowForStudent(student, LH6B_TERM1_INGURUNE_GRADES);
+    if (inguruneRow) {
+      const canonicalIng = buildInguruneOfficialEvaluation(student, inguruneRow);
+      const ingIdx = existingEvals.findIndex(
+        (ev) =>
+          ev.id === canonicalIng.id ||
+          (ev.source === 'official_term_grade' &&
+            ev.date === OFFICIAL_TERM_1_DATE &&
+            resolveEvaluationSubject(ev) === 'ingurune'),
+      );
+      if (ingIdx === -1) {
+        existingEvals.push(canonicalIng);
+        changedCount += 1;
+        studentChanged = true;
+      } else if (officialRecordNeedsSync(existingEvals[ingIdx], canonicalIng)) {
+        existingEvals[ingIdx] = {
+          ...existingEvals[ingIdx],
+          ...canonicalIng,
+          id: existingEvals[ingIdx].id,
+        };
+        changedCount += 1;
+        studentChanged = true;
       }
     }
 
-    if (additions.length === 0) return student;
+    if (!studentChanged) return student;
 
-    addedCount += additions.length;
     return {
       ...student,
-      evaluations: [...existingEvals, ...additions],
+      evaluations: existingEvals,
       updatedAt: nowIso,
     };
   });
 
   return {
-    students: addedCount > 0 ? updatedStudents : students,
-    addedCount,
+    students: changedCount > 0 ? updatedStudents : students,
+    addedCount: changedCount,
   };
 }

@@ -23,7 +23,7 @@ import {
   resolveGeminiApiKey,
   type StudentEvolutionReport,
 } from '../services/geminiService';
-import { getSubjectLabel, subjectToLanguage } from '../utils/subjects';
+import { getSubjectLabel, isLanguageSubject, subjectToLanguage } from '../utils/subjects';
 
 interface StudentEvolutionReportPanelProps {
   student: Student;
@@ -80,6 +80,7 @@ export const StudentEvolutionReportPanel: React.FC<StudentEvolutionReportPanelPr
   const hasApiKey = Boolean(resolveGeminiApiKey(settings.geminiApiKey));
   const hasEvaluations = subjectEvaluations.length > 0;
   const subjectName = getSubjectLabel(subject, uiLang);
+  const isLangSubj = isLanguageSubject(subject);
 
   const handleGenerate = async () => {
     if (!hasEvaluations) {
@@ -260,22 +261,26 @@ export const StudentEvolutionReportPanel: React.FC<StudentEvolutionReportPanelPr
                     {subjectAvg !== null ? `${subjectAvg.toFixed(1)}/10` : '—'}
                   </p>
                 </div>
-                <div className="rounded-2xl bg-[#F2F4F7] px-3.5 py-2">
-                  <p className="text-[9px] font-bold uppercase text-slate-500">
-                    {t.dossier.readingAvg}
-                  </p>
-                  <p className="text-sm font-extrabold text-[#111A21] tabular-nums">
-                    {readingAvg !== null ? `${readingAvg.toFixed(1)}/10` : '—'}
-                  </p>
-                </div>
-                <div className="rounded-2xl bg-[#00D09C]/15 px-3.5 py-2">
-                  <p className="text-[9px] font-bold uppercase text-[#008663]">
-                    {t.dossier.writingAvg}
-                  </p>
-                  <p className="text-sm font-extrabold text-[#0B5A46] tabular-nums">
-                    {writingAvg !== null ? `${writingAvg.toFixed(1)}/10` : '—'}
-                  </p>
-                </div>
+                {isLangSubj && (
+                  <>
+                    <div className="rounded-2xl bg-[#F2F4F7] px-3.5 py-2">
+                      <p className="text-[9px] font-bold uppercase text-slate-500">
+                        {t.dossier.readingAvg}
+                      </p>
+                      <p className="text-sm font-extrabold text-[#111A21] tabular-nums">
+                        {readingAvg !== null ? `${readingAvg.toFixed(1)}/10` : '—'}
+                      </p>
+                    </div>
+                    <div className="rounded-2xl bg-[#00D09C]/15 px-3.5 py-2">
+                      <p className="text-[9px] font-bold uppercase text-[#008663]">
+                        {t.dossier.writingAvg}
+                      </p>
+                      <p className="text-sm font-extrabold text-[#0B5A46] tabular-nums">
+                        {writingAvg !== null ? `${writingAvg.toFixed(1)}/10` : '—'}
+                      </p>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
 
@@ -283,7 +288,18 @@ export const StudentEvolutionReportPanel: React.FC<StudentEvolutionReportPanelPr
             {(
               [
                 ['temporalEvolution', t.dossier.aiReportSecTemporal],
-                ['modalityAndTypologyAnalysis', t.dossier.aiReportSecModality],
+                [
+                  'modalityAndTypologyAnalysis',
+                  isLangSubj
+                    ? t.dossier.aiReportSecModality
+                    : subject === 'ingurune'
+                      ? uiLang === 'eu'
+                        ? '2. Gai kurrikularren eta adierazleen (OJ / OJE) analisia'
+                        : '2. Análisis por temas curriculares e indicadores (OJ / OJE)'
+                      : uiLang === 'eu'
+                        ? '2. Liburuko blokeen eta ardatzen (ZE / ENE / PE) analisia'
+                        : '2. Análisis por bloques del libro y ejes (ZE / ENE / PE)',
+                ],
                 ['consolidatedStrengths', t.dossier.aiReportSecStrengths],
                 ['improvementObjectives', t.dossier.aiReportSecObjectives],
               ] as const

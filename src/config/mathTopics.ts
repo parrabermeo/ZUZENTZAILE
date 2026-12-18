@@ -309,11 +309,50 @@ export const MATH_TOPIC_BLOCKS: MathTopicBlock[] = [
   },
 ];
 
+export type MathBlockNumber = 1 | 2 | 3;
+
 export const ALL_MATH_TOPICS: MathTopicItem[] = MATH_TOPIC_BLOCKS.flatMap((b) => b.topics);
 
 export function getMathTopicById(id?: string | null): MathTopicItem | undefined {
   if (!id) return undefined;
   return ALL_MATH_TOPICS.find((item) => item.id === id);
+}
+
+export function getMathBlockByNumber(blockNumber: MathBlockNumber): MathTopicBlock {
+  return MATH_TOPIC_BLOCKS.find((b) => b.blockNumber === blockNumber) || MATH_TOPIC_BLOCKS[0];
+}
+
+export function getMathBlockShortLabel(blockNumber: MathBlockNumber): string {
+  return `${blockNumber}. Blokea`;
+}
+
+/**
+ * Resolves which of the 3 textbook blocks a Matematika evaluation/test belongs to:
+ * - Primary: exact block of `mathTopicId` (or matching `mathTopicTitle`)
+ * - Fallback: `zenbakikuntza` -> 1, `ene` -> 2, `problemak` -> 3
+ */
+export function resolveMathBlockNumber(record: {
+  mathTopicId?: string | null;
+  mathTopicTitle?: string | null;
+  mathAxis?: MathAxisId | null;
+}): MathBlockNumber {
+  if (record.mathTopicId) {
+    const topic = getMathTopicById(record.mathTopicId);
+    if (topic) return topic.blockNumber;
+  }
+  if (record.mathTopicTitle) {
+    const clean = record.mathTopicTitle.trim().toLowerCase();
+    const byTitle = ALL_MATH_TOPICS.find(
+      (t) =>
+        t.title.toLowerCase() === clean ||
+        t.fullLabel.toLowerCase() === clean ||
+        clean.includes(t.title.toLowerCase()),
+    );
+    if (byTitle) return byTitle.blockNumber;
+  }
+  if (record.mathAxis === 'ene') return 2;
+  if (record.mathAxis === 'problemak') return 3;
+  return 1;
 }
 
 export function getMathAxisMeta(axis?: MathAxisId | null): MathAxisMeta {

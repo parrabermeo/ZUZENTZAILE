@@ -24,6 +24,7 @@ export interface TimelinePoint {
   title: string;
   type: 'reading' | 'writing';
   typology?: TextTypologyId;
+  overallScore: number;
   readingScore: number | null;
   writingScore: number | null;
 }
@@ -118,6 +119,7 @@ export function computeStudentTimelineData(
     title: ev.title,
     type: ev.type,
     typology: ev.typology,
+    overallScore: Number(ev.overallScore) || 0,
     readingScore: ev.type === 'reading' ? ev.overallScore : null,
     writingScore: ev.type === 'writing' ? ev.overallScore : null,
   }));
