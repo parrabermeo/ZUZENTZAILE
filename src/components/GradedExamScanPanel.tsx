@@ -270,23 +270,13 @@ export const GradedExamScanPanel: React.FC<GradedExamScanPanelProps> = ({
       {/* Capture / Upload Bar */}
       <div className="rounded-2xl bg-[#F2F4F7] p-4 space-y-3 border border-[#111A21]/[0.06]">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="flex items-start gap-2.5">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#111A21] text-[#00D09C]">
-              <ScanLine className="h-4.5 w-4.5" />
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#111A21] text-[#00D09C]">
+              <ScanLine className="h-4 w-4" />
             </span>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h4 className="text-xs sm:text-sm font-extrabold text-[#111A21]">
-                  {t.subjects.evalModes.gradedScanTitle}
-                </h4>
-                <span className="rounded-full bg-[#00D09C]/20 px-2 py-0.5 text-[10px] font-extrabold text-[#008663]">
-                  {t.subjects.evalModes.gradedScanBadge}
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                {t.subjects.evalModes.gradedScanEmptyHint}
-              </p>
-            </div>
+            <h4 className="text-xs sm:text-sm font-extrabold text-[#111A21]">
+              {t.subjects.evalModes.gradedScanTitle}
+            </h4>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">

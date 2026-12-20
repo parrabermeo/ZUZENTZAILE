@@ -352,6 +352,7 @@ export interface AppSettings {
   language: Language;
   geminiModel: GeminiModelId;
   reasoningLevel?: ReasoningEffort;
+  executionMode?: ExecutionMode;
   geminiApiKey: string;
   imageQualityMode?: ImageQualityMode;
   firebaseConfig?: FirebaseRuntimeConfig;

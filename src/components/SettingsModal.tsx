@@ -8,10 +8,12 @@ import {
   Cloud,
   Camera,
   Globe,
+  Layers,
 } from 'lucide-react';
 import type {
   AppSettings,
   BackupPayload,
+  ExecutionMode,
   GeminiModelId,
   ImageQualityMode,
   Language,
@@ -57,6 +59,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [reasoningLevel, setReasoningLevel] = useState<ReasoningEffort>(
     settings.reasoningLevel === 'medium' ? 'medium' : 'low'
   );
+  const [executionMode, setExecutionMode] = useState<ExecutionMode>(
+    settings.executionMode === 'immediate' ? 'immediate' : 'batch'
+  );
   const [imageQualityMode, setImageQualityMode] = useState<ImageQualityMode>(
     settings.imageQualityMode || 'economy'
   );
@@ -66,6 +71,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setLanguage(settings.language);
     setModel(settings.geminiModel);
     setReasoningLevel(settings.reasoningLevel === 'medium' ? 'medium' : 'low');
+    setExecutionMode(settings.executionMode === 'immediate' ? 'immediate' : 'batch');
     setImageQualityMode(settings.imageQualityMode || 'economy');
   }, [open, settings]);
 
@@ -79,6 +85,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       language,
       geminiModel: model,
       reasoningLevel,
+      executionMode,
       imageQualityMode,
     });
     onClose();
@@ -170,67 +177,81 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <span>{t.settings.aiSection}</span>
             </div>
 
-            {/* Thinking / Reasoning Effort Selector (low default / medium) */}
-            <div className="space-y-2">
-              <label className="flex items-center gap-1.5 text-xs font-bold text-[#111A21]">
-                <Brain className="h-3.5 w-3.5 text-[#00A87E]" />
-                <span>
-                  {language === 'eu'
-                    ? 'Arrazoiketa-maila lehenetsia (Gemini 4 Helium)'
-                    : 'Nivel de pensamiento por defecto (Gemini 4 Helium)'}
-                </span>
-              </label>
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setReasoningLevel('low')}
-                  className={`flex flex-col items-start rounded-2xl border p-3 text-left transition-all ${
-                    reasoningLevel === 'low'
-                      ? 'border-[#00D09C] bg-[#00D09C]/12 ring-1 ring-[#00D09C]'
-                      : 'border-[#E5E9EF] bg-[#F2F4F7]/60 hover:bg-[#F2F4F7]'
-                  }`}
-                >
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-extrabold text-[#111A21]">Low</span>
-                    <span className="rounded-full bg-[#00D09C] px-2 py-0.5 text-[10px] font-extrabold text-[#0B1F1A]">
-                      {language === 'eu' ? 'Lehenetsia' : 'Por defecto'}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-[11px] text-slate-600">
-                    {language === 'eu'
-                      ? 'Azkarra eta ekonomikoa ohiko zuzenketetarako.'
-                      : 'Rápido y económico para correcciones diarias.'}
-                  </p>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setReasoningLevel('medium')}
-                  className={`flex flex-col items-start rounded-2xl border p-3 text-left transition-all ${
-                    reasoningLevel === 'medium'
-                      ? 'border-[#111A21] bg-[#111A21] text-white shadow-sm'
-                      : 'border-[#E5E9EF] bg-[#F2F4F7]/60 text-[#111A21] hover:bg-[#F2F4F7]'
-                  }`}
-                >
-                  <span className="text-xs font-extrabold">Medium</span>
-                  <p
-                    className={`mt-1 text-[11px] ${
-                      reasoningLevel === 'medium' ? 'text-slate-300' : 'text-slate-600'
+            {/* Execution Mode (Batch API default vs. Immediate) & Thinking Effort (low default / medium) */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="flex items-center gap-1.5 text-xs font-bold text-[#111A21]">
+                  <Layers className="h-3.5 w-3.5 text-[#00A87E]" />
+                  <span>{language === 'eu' ? 'Exekuzio modua' : 'Modo de ejecución'}</span>
+                </label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setExecutionMode('batch')}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-extrabold transition ${
+                      executionMode === 'batch'
+                        ? 'border-[#00D09C] bg-[#00D09C]/15 text-[#0B1F1A] ring-1 ring-[#00D09C]'
+                        : 'border-[#E5E9EF] bg-[#F2F4F7]/60 text-[#111A21] hover:bg-[#F2F4F7]'
                     }`}
                   >
-                    {language === 'eu'
-                      ? 'Analisi sakonagoa testu luze edo konplexuetarako.'
-                      : 'Análisis más profundo para textos largos o complejos.'}
-                  </p>
-                </button>
+                    <Layers className="h-3.5 w-3.5 shrink-0" />
+                    <span>Batch API</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setExecutionMode('immediate')}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-extrabold transition ${
+                      executionMode === 'immediate'
+                        ? 'border-[#111A21] bg-[#111A21] text-white shadow-xs'
+                        : 'border-[#E5E9EF] bg-[#F2F4F7]/60 text-[#111A21] hover:bg-[#F2F4F7]'
+                    }`}
+                  >
+                    <Zap className="h-3.5 w-3.5 shrink-0" />
+                    <span>{language === 'eu' ? 'Berehalakoa' : 'Inmediato'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="flex items-center gap-1.5 text-xs font-bold text-[#111A21]">
+                  <Brain className="h-3.5 w-3.5 text-[#00A87E]" />
+                  <span>{language === 'eu' ? 'Arrazoiketa-maila' : 'Nivel de pensamiento'}</span>
+                </label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setReasoningLevel('low')}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-extrabold transition ${
+                      reasoningLevel === 'low'
+                        ? 'border-[#00D09C] bg-[#00D09C]/15 text-[#0B1F1A] ring-1 ring-[#00D09C]'
+                        : 'border-[#E5E9EF] bg-[#F2F4F7]/60 text-[#111A21] hover:bg-[#F2F4F7]'
+                    }`}
+                  >
+                    <Zap className="h-3.5 w-3.5 shrink-0" />
+                    <span>Low</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReasoningLevel('medium')}
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-extrabold transition ${
+                      reasoningLevel === 'medium'
+                        ? 'border-[#111A21] bg-[#111A21] text-white shadow-xs'
+                        : 'border-[#E5E9EF] bg-[#F2F4F7]/60 text-[#111A21] hover:bg-[#F2F4F7]'
+                    }`}
+                  >
+                    <Brain className="h-3.5 w-3.5 shrink-0" />
+                    <span>Medium</span>
+                  </button>
+                </div>
               </div>
             </div>
 
-            {/* Model Selector */}
-            <div className="space-y-2">
+            {/* Compact Model Selector */}
+            <div className="space-y-1.5">
               <label className="block text-xs font-bold text-[#111A21]">
                 {t.settings.modelLabel}
               </label>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
                 {GEMINI_MODELS.map((opt) => {
                   const selected = model === opt.id;
                   const isHelium = opt.id === 'gemini-4-helium';
@@ -241,85 +262,54 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       key={opt.id}
                       type="button"
                       onClick={() => setModel(opt.id)}
-                      className={`flex flex-col items-start rounded-2xl border p-3 text-left transition-all ${
+                      className={`inline-flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-extrabold transition ${
                         selected
-                          ? 'border-[#111A21] bg-[#111A21] text-white shadow-sm'
+                          ? 'border-[#111A21] bg-[#111A21] text-white shadow-xs'
                           : 'border-[#E5E9EF] bg-[#F2F4F7]/70 text-[#111A21] hover:bg-[#F2F4F7]'
                       }`}
                     >
-                      <span className="flex items-center gap-1.5 text-xs font-extrabold">
-                        <Icon
-                          className={`h-3.5 w-3.5 shrink-0 ${selected ? 'text-[#00D09C]' : 'text-slate-500'}`}
-                        />
-                        {opt.name}
-                      </span>
-                      <code
-                        className={`mt-1 rounded-md px-1.5 py-0.5 text-[10px] font-mono ${
-                          selected ? 'bg-white/10 text-slate-200' : 'bg-white text-slate-600'
-                        }`}
-                      >
-                        {opt.id}
-                      </code>
+                      <Icon
+                        className={`h-3.5 w-3.5 shrink-0 ${selected ? 'text-[#00D09C]' : 'text-slate-500'}`}
+                      />
+                      <span className="truncate">{opt.name}</span>
                     </button>
                   );
                 })}
               </div>
-              <p className="text-[11px] text-slate-500">
-                {language === 'eu'
-                  ? 'Babes automatikoa: gemini-4-helium → gemini-4-hydrogen → gemini-3.8-flash.'
-                  : 'Respaldo automático: gemini-4-helium → gemini-4-hydrogen → gemini-3.8-flash.'}
-              </p>
             </div>
 
-            {/* Camera & Document Image Quality Mode */}
-            <div className="space-y-2">
+            {/* Compact Camera & Document Image Quality Mode */}
+            <div className="space-y-1.5">
               <label className="flex items-center gap-1.5 text-xs font-bold text-[#111A21]">
                 <Camera className="h-3.5 w-3.5 text-[#00A87E]" />
                 <span>{t.settings.imageQualityLabel}</span>
               </label>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 gap-1.5">
                 <button
                   type="button"
                   onClick={() => setImageQualityMode('economy')}
-                  className={`flex flex-col items-start rounded-2xl border p-3 text-left transition-all ${
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-extrabold transition ${
                     imageQualityMode === 'economy'
-                      ? 'border-[#00D09C] bg-[#00D09C]/12 ring-1 ring-[#00D09C]'
-                      : 'border-[#E5E9EF] bg-[#F2F4F7]/60 hover:bg-[#F2F4F7]'
+                      ? 'border-[#00D09C] bg-[#00D09C]/15 text-[#0B1F1A] ring-1 ring-[#00D09C]'
+                      : 'border-[#E5E9EF] bg-[#F2F4F7]/60 text-[#111A21] hover:bg-[#F2F4F7]'
                   }`}
                 >
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-xs font-extrabold text-[#111A21]">
-                      {t.settings.imageQualityEconomyTitle}
-                    </span>
-                    <span className="rounded-full bg-[#00D09C] px-2 py-0.5 text-[10px] font-extrabold text-[#0B1F1A]">
-                      {t.settings.imageQualityEconomyBadge}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-[11px] leading-relaxed text-slate-600">
-                    {t.settings.imageQualityEconomyDesc}
-                  </p>
+                  <Zap className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{t.settings.imageQualityEconomyTitle}</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setImageQualityMode('high')}
-                  className={`flex flex-col items-start rounded-2xl border p-3 text-left transition-all ${
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2.5 text-xs font-extrabold transition ${
                     imageQualityMode === 'high'
-                      ? 'border-[#111A21] bg-[#111A21] text-white shadow-sm'
+                      ? 'border-[#111A21] bg-[#111A21] text-white shadow-xs'
                       : 'border-[#E5E9EF] bg-[#F2F4F7]/60 text-[#111A21] hover:bg-[#F2F4F7]'
                   }`}
                 >
-                  <span className="text-xs font-extrabold">
-                    {t.settings.imageQualityHighTitle}
-                  </span>
-                  <p
-                    className={`mt-1 text-[11px] leading-relaxed ${
-                      imageQualityMode === 'high' ? 'text-slate-300' : 'text-slate-600'
-                    }`}
-                  >
-                    {t.settings.imageQualityHighDesc}
-                  </p>
+                  <Camera className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate">{t.settings.imageQualityHighTitle}</span>
                 </button>
               </div>
             </div>

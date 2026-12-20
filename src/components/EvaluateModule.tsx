@@ -348,7 +348,8 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
   const [reasoningLevel, setReasoningLevel] = useState<ReasoningEffort>(() =>
     settings.reasoningLevel === 'medium' ? 'medium' : 'low'
   );
-  const [executionMode, setExecutionMode] = useState<ExecutionMode>('batch');
+  const executionMode: ExecutionMode =
+    settings.executionMode === 'immediate' ? 'immediate' : 'batch';
 
   useEffect(() => {
     setReasoningLevel(settings.reasoningLevel === 'medium' ? 'medium' : 'low');
@@ -3116,168 +3117,116 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
             </button>
           </div>
         ) : (
-          <div className="space-y-4">
-            {/* 3 Evaluation Modes exclusively for Ingurune & Matematika (IA bidez zuzendu default first!) */}
-            {isNonLanguage && (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-                {(
-                  [
-                    {
-                      id: 'ai_rubric' as const,
-                      title: t.subjects.evalModes.aiRubricTitle,
-                      badge: t.subjects.evalModes.aiRubricBadge,
-                      desc: t.subjects.evalModes.aiRubricDesc,
-                      icon: Sparkles,
-                    },
-                    {
-                      id: 'graded_scan' as const,
-                      title: t.subjects.evalModes.gradedScanTitle,
-                      badge: t.subjects.evalModes.gradedScanBadge,
-                      desc: t.subjects.evalModes.gradedScanDesc,
-                      icon: ScanLine,
-                    },
-                    {
-                      id: 'manual' as const,
-                      title: t.subjects.evalModes.manualTitle,
-                      badge: t.subjects.evalModes.manualBadge,
-                      desc: t.subjects.evalModes.manualDesc,
-                      icon: ClipboardEdit,
-                    },
-                  ] as const
-                ).map((mode) => {
-                  const Icon = mode.icon;
-                  const active = subjectEvalMode === mode.id;
-                  return (
+          <div className="space-y-3">
+            {/* Compact single horizontal row: Evaluation Mode buttons + AI Reasoning toggle + quick photo/file upload triggers */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#F2F4F7] p-2 border border-[#111A21]/[0.06]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {isNonLanguage &&
+                  (
+                    [
+                      {
+                        id: 'ai_rubric' as const,
+                        title: t.subjects.evalModes.aiRubricTitle,
+                        icon: Sparkles,
+                      },
+                      {
+                        id: 'graded_scan' as const,
+                        title: t.subjects.evalModes.gradedScanTitle,
+                        icon: ScanLine,
+                      },
+                      {
+                        id: 'manual' as const,
+                        title: t.subjects.evalModes.manualTitle,
+                        icon: ClipboardEdit,
+                      },
+                    ] as const
+                  ).map((mode) => {
+                    const Icon = mode.icon;
+                    const active = subjectEvalMode === mode.id;
+                    return (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        onClick={() => setSubjectEvalMode(mode.id)}
+                        className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-extrabold transition min-h-[36px] ${
+                          active
+                            ? 'bg-[#111A21] text-white shadow-xs'
+                            : 'bg-white text-[#111A21] hover:bg-[#00D09C]/15 hover:text-[#0B1F1A]'
+                        }`}
+                      >
+                        <Icon
+                          className={`h-3.5 w-3.5 shrink-0 ${
+                            active ? 'text-[#00D09C]' : 'text-[#00A87E]'
+                          }`}
+                        />
+                        <span className="whitespace-nowrap">{mode.title}</span>
+                      </button>
+                    );
+                  })}
+
+                {/* Compact Gemini Reasoning Level Pill (low / medium) */}
+                {(!isNonLanguage || subjectEvalMode === 'ai_rubric') && (
+                  <div className="inline-flex items-center rounded-full bg-[#111A21] p-0.5 border border-[#111A21]">
                     <button
-                      key={mode.id}
                       type="button"
-                      onClick={() => setSubjectEvalMode(mode.id)}
-                      className={`flex flex-col items-start rounded-2xl border p-3.5 text-left transition-all ${
-                        active
-                          ? 'border-[#111A21] bg-[#111A21] text-white shadow-md'
-                          : 'border-[#111A21]/[0.06] bg-[#F2F4F7] text-[#111A21] hover:bg-white hover:border-[#00D09C]/50'
+                      onClick={() => setReasoningLevel('low')}
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-extrabold transition ${
+                        reasoningLevel === 'low'
+                          ? 'bg-[#00D09C] text-[#0B1F1A]'
+                          : 'text-slate-300 hover:text-white'
                       }`}
                     >
-                      <div className="flex w-full items-center justify-between gap-2">
-                        <span
-                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
-                            active ? 'bg-[#00D09C] text-[#0B1F1A]' : 'bg-white text-[#111A21]'
-                          }`}
-                        >
-                          <Icon className="h-4 w-4" />
-                        </span>
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
-                            active
-                              ? 'bg-[#00D09C]/20 text-[#00D09C]'
-                              : 'bg-white text-[#008663]'
-                          }`}
-                        >
-                          {mode.badge}
-                        </span>
-                      </div>
-                      <p className="mt-2.5 text-xs font-extrabold">{mode.title}</p>
-                      <p
-                        className={`mt-1 text-[11px] leading-relaxed ${
-                          active ? 'text-slate-300' : 'text-slate-500'
-                        }`}
-                      >
-                        {mode.desc}
-                      </p>
+                      <Zap className="h-3 w-3" />
+                      <span>Low</span>
                     </button>
-                  );
-                })}
+                    <button
+                      type="button"
+                      onClick={() => setReasoningLevel('medium')}
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-extrabold transition ${
+                        reasoningLevel === 'medium'
+                          ? 'bg-white text-[#111A21]'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      <Brain className="h-3 w-3" />
+                      <span>Medium</span>
+                    </button>
+                  </div>
+                )}
               </div>
-            )}
 
-            {/* AI Execution Mode (Batch API default vs. Immediate) & Effort Level (low default / medium) */}
-            {(!isNonLanguage || subjectEvalMode === 'ai_rubric') && (
-              <div className="rounded-2xl bg-[#111A21] p-3.5 sm:p-4 text-white space-y-3">
-                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                  {/* Execution Mode Selector */}
-                  <div className="space-y-1.5">
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                      {lang === 'eu' ? 'Exekuzio modua' : 'Modo de ejecución IA'}
-                    </span>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setExecutionMode('batch')}
-                        className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
-                          executionMode === 'batch'
-                            ? 'bg-[#00D09C] text-[#0B1F1A] shadow-xs'
-                            : 'bg-[#18222B] text-slate-300 hover:text-white'
-                        }`}
-                      >
-                        <Layers className="h-3.5 w-3.5" />
-                        <span>
-                          {lang === 'eu'
-                            ? 'Batch API (Merkeagoa)'
-                            : 'Batch API (Más económico)'}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setExecutionMode('immediate')}
-                        className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
-                          executionMode === 'immediate'
-                            ? 'bg-white text-[#111A21] shadow-xs'
-                            : 'bg-[#18222B] text-slate-300 hover:text-white'
-                        }`}
-                      >
-                        <Zap className="h-3.5 w-3.5" />
-                        <span>{lang === 'eu' ? 'Berehalakoa' : 'Inmediato'}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Gemini 4 Helium Thinking Effort Toggle (low / medium) */}
-                  <div className="space-y-1.5">
-                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                      {lang === 'eu'
-                        ? `Arrazoiketa (${settings.geminiModel})`
-                        : `Pensamiento (${settings.geminiModel})`}
-                    </span>
-                    <div className="inline-flex items-center rounded-full bg-[#18222B] p-1 border border-white/10">
-                      <button
-                        type="button"
-                        onClick={() => setReasoningLevel('low')}
-                        className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-extrabold transition ${
-                          reasoningLevel === 'low'
-                            ? 'bg-[#00D09C] text-[#0B1F1A]'
-                            : 'text-slate-300 hover:text-white'
-                        }`}
-                      >
-                        <Zap className="h-3 w-3" />
-                        <span>Low</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setReasoningLevel('medium')}
-                        className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-extrabold transition ${
-                          reasoningLevel === 'medium'
-                            ? 'bg-white text-[#111A21]'
-                            : 'text-slate-300 hover:text-white'
-                        }`}
-                      >
-                        <Brain className="h-3 w-3" />
-                        <span>Medium</span>
-                      </button>
-                    </div>
-                  </div>
+              {/* Right side of SAME horizontal row: Compact Camera & File Upload Triggers */}
+              {(!isNonLanguage || subjectEvalMode === 'ai_rubric') && inputMode === 'photo_batch' && (
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={batchProcessing}
+                    onClick={() => setCameraModalTarget('batch')}
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#111A21] px-3.5 py-2 text-xs font-bold text-white shadow-2xs hover:bg-[#18222B] transition disabled:opacity-50 min-h-[36px]"
+                  >
+                    <Camera className="h-3.5 w-3.5 text-[#00D09C]" />
+                    <span>{t.evaluate.takePhotoBtn}</span>
+                  </button>
+                  <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-full bg-white border border-[#111A21]/10 px-3.5 py-2 text-xs font-bold text-[#111A21] shadow-2xs hover:border-[#00D09C] transition min-h-[36px]">
+                    <ImagePlus className="h-3.5 w-3.5 text-[#00A87E]" />
+                    <span>{t.evaluate.batchPhotos.selectBtn}</span>
+                    <input
+                      type="file"
+                      accept={STUDENT_UPLOAD_ACCEPT}
+                      multiple
+                      disabled={batchProcessing}
+                      onChange={(e) => {
+                        if (e.target.files && e.target.files.length > 0) {
+                          void handleAddBatchPhotos(e.target.files);
+                        }
+                        e.target.value = '';
+                      }}
+                      className="hidden"
+                    />
+                  </label>
                 </div>
-
-                <p className="text-[11px] text-slate-300 leading-relaxed">
-                  {executionMode === 'batch'
-                    ? lang === 'eu'
-                      ? 'Batch API aktibatuta: lanak atzeko planoan bidaltzen dira (-%50 merkeagoa), Proben Historialean "Batch zain" gisa agertuko dira eta amaitutakoan goiko kanpaian abisatuko zaitu.'
-                      : 'Modo Batch API activo: las entregas se envían en segundo plano (50% más económico), aparecerán en Historial como "Batch en proceso" y te avisaremos en la campana superior al terminar.'
-                    : lang === 'eu'
-                      ? 'Berehalako modua: emaitzak zuzenean pantailan sortuko dira unean bertan (gemini-4-helium → gemini-4-hydrogen → gemini-3.8-flash babesarekin).'
-                      : 'Modo inmediato: los resultados se generan en directo ahora mismo (con respaldo automático gemini-4-helium → gemini-4-hydrogen → gemini-3.8-flash).'}
-                </p>
-              </div>
-            )}
+              )}
+            </div>
 
             {isNonLanguage && subjectEvalMode === 'manual' ? (
               <ManualGradeEntryPanel

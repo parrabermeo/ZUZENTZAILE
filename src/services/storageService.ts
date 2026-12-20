@@ -152,6 +152,7 @@ export function loadSettings(): AppSettings {
         language: parsed.language === 'es' ? 'es' : 'eu',
         geminiModel: resolvedModel,
         reasoningLevel: resolvedReasoning,
+        executionMode: parsed.executionMode === 'immediate' ? 'immediate' : 'batch',
         geminiApiKey: typeof parsed.geminiApiKey === 'string' ? parsed.geminiApiKey : '',
         imageQualityMode: parsed.imageQualityMode === 'high' ? 'high' : 'economy',
         firebaseConfig: parsed.firebaseConfig,

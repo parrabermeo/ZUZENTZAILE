@@ -259,18 +259,13 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
                   : 'border-[#111A21]/15 bg-[#F2F4F7]/70 hover:border-[#00D09C] hover:bg-[#00D09C]/[0.05]'
               }`}
             >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#111A21] text-[#00D09C] shadow-xs">
-                  <Images className="h-5 w-5" />
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#111A21] text-[#00D09C] shadow-xs">
+                  <Images className="h-4 w-4" />
                 </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-extrabold text-[#111A21] truncate">
-                    {t.evaluate.batchPhotos.dropTitle}
-                  </p>
-                  <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">
-                    {t.evaluate.cleanStartHint}
-                  </p>
-                </div>
+                <p className="text-xs font-extrabold text-[#111A21] truncate">
+                  {t.evaluate.batchPhotos.dropTitle}
+                </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">

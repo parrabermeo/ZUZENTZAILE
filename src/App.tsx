@@ -8,8 +8,6 @@ import {
   CheckCircle2,
   Loader2,
   ShieldAlert,
-  Database,
-  Cloud,
 } from 'lucide-react';
 import {
   getRedirectResult,
@@ -1668,30 +1666,7 @@ export function App() {
                 <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
                 <span className="hidden sm:inline">PC !</span>
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(true)}
-                className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-[#18222B] px-3 py-1.5 text-[11px] font-semibold text-slate-300 hover:border-[#00D09C]/40 hover:text-white transition"
-                title={
-                  storageMode === 'firestore'
-                    ? t.auth.cloudSyncedShort
-                    : t.settings.pcFileUnlinkedHint
-                }
-              >
-                {storageMode === 'firestore' ? (
-                  <>
-                    <Cloud className="h-3.5 w-3.5 text-[#00D09C] shrink-0" />
-                    <span>Firestore</span>
-                  </>
-                ) : (
-                  <>
-                    <Database className="h-3.5 w-3.5 text-[#00D09C] shrink-0" />
-                    <span>IndexedDB</span>
-                  </>
-                )}
-              </button>
-            )}
+            ) : null}
 
             {/* Pending Evaluation Emails & Completed Batches Bell Popover */}
             <PendingEmailsBellPopover
