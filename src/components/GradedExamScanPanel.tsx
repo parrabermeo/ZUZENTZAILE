@@ -56,6 +56,7 @@ interface GradedExamScanPanelProps {
   t: Translations;
   onOpenSettings: () => void;
   onSaveScannedGrades: (items: GradedScanSavePayload[]) => boolean;
+  onSaveWithoutPhotos?: () => void;
   onNotify: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
 }
 
@@ -77,6 +78,7 @@ export const GradedExamScanPanel: React.FC<GradedExamScanPanelProps> = ({
   t,
   onOpenSettings,
   onSaveScannedGrades,
+  onSaveWithoutPhotos,
   onNotify,
 }) => {
   const galleryInputRef = useRef<HTMLInputElement>(null);
@@ -306,6 +308,19 @@ export const GradedExamScanPanel: React.FC<GradedExamScanPanelProps> = ({
               <ImagePlus className="h-3.5 w-3.5 text-[#00A87E]" />
               <span>{t.subjects.evalModes.gradedScanUploadBtn}</span>
             </button>
+            {onSaveWithoutPhotos && photos.length === 0 && (
+              <button
+                type="button"
+                disabled={processing}
+                onClick={onSaveWithoutPhotos}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#00D09C]/50 bg-[#00D09C]/15 px-3.5 py-2 text-xs font-extrabold text-[#0B5A46] hover:bg-[#00D09C]/25 transition disabled:opacity-50"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>
+                  {lang === 'eu' ? 'Gorde orain, argazkiak gero igo' : 'Guardar ahora, subir fotos después'}
+                </span>
+              </button>
+            )}
           </div>
         </div>
 

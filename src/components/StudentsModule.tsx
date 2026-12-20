@@ -198,13 +198,18 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
   onLoadSampleClassroom,
   onOpenStudentDossier,
 }) => {
-  // Active subject filter for multi-subject classes (e.g. LH 6B: Euskara / Ingurune / Matematika)
+  // Local in-view subject filter ("all" shows both classes; choosing a subject focuses that subject & its assigned class)
+  const [localSubjectFilter, setLocalSubjectFilter] = useState<SubjectId | 'all'>(
+    activeSubjectFilter
+  );
+  // Active subject for multi-subject classes when viewing "all"
   const [activeSubject, setActiveSubject] = useState<SubjectId>(() => {
     if (activeSubjectFilter !== 'all') return activeSubjectFilter;
     return 'euskera';
   });
 
   useEffect(() => {
+    setLocalSubjectFilter(activeSubjectFilter);
     if (activeSubjectFilter !== 'all') {
       setActiveSubject(activeSubjectFilter);
     }
@@ -215,14 +220,14 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
     [teacherEmail, groups]
   );
 
-  // When Sidebar focuses Ingurune or Matematika (or a specific subject), restrict visible classes automatically
+  // When a specific subject is selected in-view, restrict visible classes automatically
   const visibleGroups = useMemo(() => {
-    if (activeSubjectFilter !== 'all') {
-      const restricted = getAllowedGroupsForSubject(teacherEmail, groups, activeSubjectFilter);
+    if (localSubjectFilter !== 'all') {
+      const restricted = getAllowedGroupsForSubject(teacherEmail, groups, localSubjectFilter);
       return restricted.length > 0 ? restricted : groups;
     }
     return groups;
-  }, [groups, teacherEmail, activeSubjectFilter]);
+  }, [groups, teacherEmail, localSubjectFilter]);
 
   // Independent per-class accordion state — ALL collapsed initially by default
   const [expandedGroupIds, setExpandedGroupIds] = useState<Record<string, boolean>>({});
@@ -284,19 +289,6 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
     }
     return map;
   }, [groups, teacherEmail, activeSubject]);
-
-  const multiSubjectOptions = useMemo(() => {
-    const set = new Set<SubjectId>();
-    for (const g of visibleGroups) {
-      const allowed = getAllowedSubjectsForClass(teacherEmail, g.name);
-      if (allowed.length > 1) {
-        allowed.forEach((s) => set.add(s));
-      }
-    }
-    return allowedSubjects.filter((s) => set.has(s));
-  }, [visibleGroups, teacherEmail, allowedSubjects]);
-
-  const hasAnyMultiSubjectGroup = multiSubjectOptions.length > 1;
 
   const metricsByStudentId = useMemo(() => {
     const map = new Map<string, StudentMetricsSummary>();
@@ -509,14 +501,25 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
       {students.length > 0 && (
         <div className="space-y-2.5">
           <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-            {hasAnyMultiSubjectGroup ? (
+            {allowedSubjects.length > 1 ? (
               <div
                 className="inline-flex flex-wrap items-center gap-1 rounded-2xl sm:rounded-full bg-white p-1 shadow-[0_1px_8px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.06] self-start"
                 role="group"
                 aria-label={t.subjects.label}
               >
-                {multiSubjectOptions.map((subj) => {
-                  const selected = activeSubject === subj;
+                <button
+                  type="button"
+                  onClick={() => setLocalSubjectFilter('all')}
+                  className={`rounded-full px-3 py-1.5 text-xs font-extrabold transition ${
+                    localSubjectFilter === 'all'
+                      ? 'bg-[#111A21] text-[#00D09C] shadow-2xs'
+                      : 'text-slate-600 hover:text-[#111A21]'
+                  }`}
+                >
+                  {t.subjects.sidebarAll}
+                </button>
+                {allowedSubjects.map((subj) => {
+                  const selected = localSubjectFilter === subj;
                   const Icon =
                     subj === 'ingurune'
                       ? Leaf
@@ -529,7 +532,10 @@ export const StudentsModule: React.FC<StudentsModuleProps> = ({
                     <button
                       key={subj}
                       type="button"
-                      onClick={() => setActiveSubject(subj)}
+                      onClick={() => {
+                        setLocalSubjectFilter(subj);
+                        setActiveSubject(subj);
+                      }}
                       className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
                         selected
                           ? subj === 'castellano'

@@ -6,10 +6,6 @@ import {
   History,
   BarChart3,
   BookOpenCheck,
-  BookOpen,
-  Languages,
-  Leaf,
-  Calculator,
   X,
 } from 'lucide-react';
 import type { Language, NavTab, SubjectId } from '../types';
@@ -19,9 +15,9 @@ import { SECTION_THEMES } from '../utils/sectionThemes';
 interface SidebarProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
-  activeSubjectFilter: SubjectId | 'all';
-  allowedSubjects: SubjectId[];
-  onChangeSubjectFilter: (subject: SubjectId | 'all') => void;
+  activeSubjectFilter?: SubjectId | 'all';
+  allowedSubjects?: SubjectId[];
+  onChangeSubjectFilter?: (subject: SubjectId | 'all') => void;
   language: Language;
   onChangeLanguage: (lang: Language) => void;
   studentCount: number;
@@ -34,9 +30,6 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
   onSelectTab,
-  activeSubjectFilter,
-  allowedSubjects,
-  onChangeSubjectFilter,
   language,
   onChangeLanguage,
   studentCount,
@@ -45,18 +38,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   mobileOpen,
   onCloseMobile,
 }) => {
-  const subjectEntries: Array<{
-    id: SubjectId;
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-  }> = (
-    [
-      { id: 'euskera' as const, label: t.subjects.euskeraShort, icon: Languages },
-      { id: 'castellano' as const, label: t.subjects.castellanoShort, icon: BookOpen },
-      { id: 'ingurune' as const, label: t.subjects.inguruneShort, icon: Leaf },
-      { id: 'matematika' as const, label: t.subjects.matematikaShort, icon: Calculator },
-    ] as const
-  ).filter((entry) => allowedSubjects.includes(entry.id));
   const navItems: Array<{
     id: NavTab;
     label: string;
@@ -199,58 +180,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             );
           })}
         </nav>
-
-        {/* Subject Selector (Euskara, Gaztelania, Ingurune, Matematika — filtered by teacher permissions) */}
-        {subjectEntries.length > 0 && (
-          <div className="border-t border-white/[0.07] pt-4 px-1 space-y-2">
-            <div className="flex items-center justify-between px-2">
-              <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                {t.subjects.sidebarTitle}
-              </span>
-              {activeSubjectFilter !== 'all' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onChangeSubjectFilter('all');
-                    onCloseMobile();
-                  }}
-                  className="text-[10px] font-bold text-[#00D09C] hover:underline"
-                >
-                  {t.subjects.sidebarAll}
-                </button>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 gap-1.5">
-              {subjectEntries.map((subj) => {
-                const Icon = subj.icon;
-                const selected = activeSubjectFilter === subj.id;
-                return (
-                  <button
-                    key={subj.id}
-                    type="button"
-                    onClick={() => {
-                      onChangeSubjectFilter(selected ? 'all' : subj.id);
-                      onCloseMobile();
-                    }}
-                    className={`flex items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-bold transition-all ${
-                      selected
-                        ? 'bg-[#00D09C] text-[#0B1F1A] shadow-sm shadow-[#00D09C]/25'
-                        : 'bg-[#18222B] text-slate-300 hover:bg-[#22303C] hover:text-white'
-                    }`}
-                  >
-                    <Icon
-                      className={`h-3.5 w-3.5 shrink-0 ${
-                        selected ? 'text-[#0B1F1A]' : 'text-[#00D09C]'
-                      }`}
-                    />
-                    <span className="truncate">{subj.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );

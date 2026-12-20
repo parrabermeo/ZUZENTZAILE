@@ -24,7 +24,7 @@ import {
   Loader2,
   BookOpen,
   PenTool,
-  GraduationCap,
+  Languages,
   Mail,
   MailCheck,
   Send,
@@ -35,10 +35,10 @@ import {
 } from 'lucide-react';
 import type {
   AppSettings,
+  AxisIndicatorId,
   ClassGroup,
   EvaluationRecord,
   EvaluationSource,
-  GroupColor,
   InguruneTopicId,
   Language,
   MathAxisId,
@@ -65,6 +65,7 @@ import {
   MATH_TOPIC_BLOCKS,
   getMathAxisLabel,
   getMathBlockShortLabel,
+  getMathTopicById,
   resolveMathBlockNumber,
 } from '../config/mathTopics';
 import {
@@ -79,6 +80,7 @@ import {
   canTeacherViewClassSubject,
   getAllowedGroupsForSubject,
   getAllowedSubjectsForTeacher,
+  getAssignedGroupForSubject,
 } from '../config/teacherPermissions';
 import { compareStudentsBySurname } from '../utils/studentSort';
 import {
@@ -119,9 +121,13 @@ export interface GroupedTestSession {
   inguruneTopicId?: InguruneTopicId;
   inguruneTopicTitle?: string;
   mathAxis?: MathAxisId;
+  evaluatedAxes?: AxisIndicatorId[];
   mathTopicId?: string;
   mathTopicTitle?: string;
   source?: EvaluationSource;
+  preferredEvalMode?: 'ai_rubric' | 'graded_scan' | 'manual';
+  uploadStatus?: 'pending_uploads' | 'ready';
+  photosPending?: boolean;
   language: Language;
   rubricId?: string;
   rubricTitle?: string;
@@ -172,9 +178,13 @@ export function buildTestSessions(
         inguruneTopicId: def.inguruneTopicId,
         inguruneTopicTitle: def.inguruneTopicTitle,
         mathAxis: def.mathAxis,
+        evaluatedAxes: def.evaluatedAxes,
         mathTopicId: def.mathTopicId,
         mathTopicTitle: def.mathTopicTitle,
         source: def.source,
+        preferredEvalMode: def.preferredEvalMode,
+        uploadStatus: def.uploadStatus,
+        photosPending: def.photosPending,
         language: def.language,
         rubricId: def.rubricId,
         rubricTitle: def.rubricTitle,
@@ -221,6 +231,7 @@ export function buildTestSessions(
           inguruneTopicId: ev.inguruneTopicId,
           inguruneTopicTitle: ev.inguruneTopicTitle,
           mathAxis: ev.mathAxis,
+          evaluatedAxes: ev.evaluatedAxes,
           mathTopicId: ev.mathTopicId,
           mathTopicTitle: ev.mathTopicTitle,
           source: ev.source,
@@ -245,6 +256,9 @@ export function buildTestSessions(
       }
       if (!session.mathAxis && ev.mathAxis) {
         session.mathAxis = ev.mathAxis;
+      }
+      if (!session.evaluatedAxes && ev.evaluatedAxes && ev.evaluatedAxes.length > 0) {
+        session.evaluatedAxes = ev.evaluatedAxes;
       }
       if (!session.mathTopicId && ev.mathTopicId) {
         session.mathTopicId = ev.mathTopicId;
@@ -336,14 +350,43 @@ interface TestHistoryModuleProps {
   onNotify: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
 }
 
-const GROUP_DOT_CLASSES: Record<GroupColor, string> = {
-  teal: 'bg-teal-500',
-  indigo: 'bg-indigo-500',
-  emerald: 'bg-emerald-500',
-  amber: 'bg-amber-500',
-  sky: 'bg-sky-500',
-  rose: 'bg-rose-500',
-};
+const SUBJECT_HISTORY_ORDER: SubjectId[] = [
+  'euskera',
+  'castellano',
+  'ingurune',
+  'matematika',
+];
+
+function resolveSessionSublevelKey(session: {
+  asignatura: SubjectId;
+  type: SkillMode;
+  source?: EvaluationSource;
+  inguruneTopicId?: InguruneTopicId;
+  mathTopicId?: string;
+  mathAxis?: MathAxisId;
+}): string {
+  if (session.asignatura === 'ingurune') {
+    return `ing:${session.inguruneTopicId || 'europa_migrazioak'}`;
+  }
+  if (session.asignatura === 'matematika') {
+    if (session.source === 'official_term_grade') return 'mat:official';
+    return `mat:block-${resolveMathBlockNumber(session)}`;
+  }
+  return session.type === 'writing' ? 'writing' : 'reading';
+}
+
+function getSubjectHistoryIcon(subject: SubjectId): React.ComponentType<{ className?: string }> {
+  switch (subject) {
+    case 'euskera':
+      return Languages;
+    case 'castellano':
+      return BookOpen;
+    case 'ingurune':
+      return Leaf;
+    case 'matematika':
+      return Calculator;
+  }
+}
 
 export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
   groups,
@@ -404,9 +447,9 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
     [teacherEmail, groups]
   );
   const [searchQuery, setSearchQuery] = useState<string>('');
-  // 3-Level Hierarchical Accordion States (ALL collapsed initially by default)
-  const [expandedClassIds, setExpandedClassIds] = useState<Record<string, boolean>>({});
-  const [expandedModalityKeys, setExpandedModalityKeys] = useState<Record<string, boolean>>({});
+  // 3-Level Hierarchical Accordion States: Level 1 (Subject) -> Level 2 (Sublevel) -> Level 3 (Tests)
+  const [expandedSubjectIds, setExpandedSubjectIds] = useState<Record<string, boolean>>({});
+  const [expandedSublevelKeys, setExpandedSublevelKeys] = useState<Record<string, boolean>>({});
   const [expandedSessions, setExpandedSessions] = useState<Record<string, boolean>>({});
   const [editingSession, setEditingSession] = useState<GroupedTestSession | null>(null);
   // Strict single-test submission detail view (NEVER redirects to global StudentDossierView)
@@ -414,35 +457,25 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
     studentId: string;
     evaluationId: string;
     sessionKey: string;
-    groupId: string;
-    skill: SkillMode;
+    subject: SubjectId;
+    sublevelKey: string;
   } | null>(null);
 
-  // When navigated from the top-bar Bell popover, auto-expand the target test's class, modality/topic/block, and student list
+  // When navigated from the top-bar Bell popover, auto-expand the target test's subject, sublevel, and student list
   useEffect(() => {
     if (!focusTarget) return;
     setSelectedSubmissionRef(null);
-    setExpandedClassIds((prev) => ({ ...prev, [focusTarget.groupId]: true }));
     const targetSession = buildTestSessions(groups, students, savedTests).find(
       (s) => s.key === focusTarget.sessionKey
     );
-    const modalityKeysToOpen: string[] = [`${focusTarget.groupId}::${focusTarget.type}`];
-    if (targetSession?.asignatura === 'ingurune') {
-      modalityKeysToOpen.push(
-        `${focusTarget.groupId}::ing:${targetSession.inguruneTopicId || 'europa_migrazioak'}`
-      );
-    } else if (targetSession?.asignatura === 'matematika') {
-      modalityKeysToOpen.push(
-        `${focusTarget.groupId}::mat:block-${resolveMathBlockNumber(targetSession)}`
-      );
+    if (targetSession) {
+      const subKey = resolveSessionSublevelKey(targetSession);
+      setExpandedSubjectIds((prev) => ({ ...prev, [targetSession.asignatura]: true }));
+      setExpandedSublevelKeys((prev) => ({
+        ...prev,
+        [`${targetSession.asignatura}::${subKey}`]: true,
+      }));
     }
-    setExpandedModalityKeys((prev) => {
-      const next = { ...prev };
-      for (const mk of modalityKeysToOpen) {
-        next[mk] = true;
-      }
-      return next;
-    });
     setExpandedSessions((prev) => ({ ...prev, [focusTarget.sessionKey]: true }));
   }, [focusTarget, groups, students, savedTests]);
 
@@ -626,16 +659,16 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
     return count > 0 ? Number((sum / count).toFixed(1)) : null;
   }, [filteredSessions]);
 
-  const toggleClassExpanded = (groupId: string) => {
-    setExpandedClassIds((prev) => ({
+  const toggleSubjectExpanded = (subject: SubjectId) => {
+    setExpandedSubjectIds((prev) => ({
       ...prev,
-      [groupId]: !prev[groupId],
+      [subject]: !prev[subject],
     }));
   };
 
-  const toggleModalityExpanded = (groupId: string, bucketKey: string) => {
-    const key = `${groupId}::${bucketKey}`;
-    setExpandedModalityKeys((prev) => ({
+  const toggleSublevelExpanded = (subject: SubjectId, bucketKey: string) => {
+    const key = `${subject}::${bucketKey}`;
+    setExpandedSublevelKeys((prev) => ({
       ...prev,
       [key]: !prev[key],
     }));
@@ -655,40 +688,50 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
     modalityFilter !== 'all' ||
     termFilter !== 'all';
 
-  // Organize filtered test sessions by Class -> Level 2 groups (Irakurmena/Idazmena, Ingurune Topics, or Matematika Axes)
-  const classBuckets = useMemo(() => {
-    const buckets: Array<{
-      group: ClassGroup;
-      sessions: GroupedTestSession[];
-      total: number;
-    }> = [];
-
-    const byGroup = new Map<string, GroupedTestSession[]>();
+  // Organize filtered test sessions by Level 1 (Subject) -> Level 2 (Blocks/Topics/Skills) -> Level 3 (Tests)
+  const subjectBuckets = useMemo(() => {
+    const bySubject = new Map<SubjectId, GroupedTestSession[]>();
     for (const s of filteredSessions) {
-      const list = byGroup.get(s.groupId) || [];
+      const list = bySubject.get(s.asignatura) || [];
       list.push(s);
-      byGroup.set(s.groupId, list);
+      bySubject.set(s.asignatura, list);
     }
 
-    const allowedGroups =
-      subjectFilter !== 'all'
-        ? getAllowedGroupsForSubject(teacherEmail, groups, subjectFilter)
-        : groups;
+    const orderedAllowed = SUBJECT_HISTORY_ORDER.filter((subj) =>
+      allowedSubjects.includes(subj)
+    );
 
-    for (const grp of allowedGroups) {
-      if (groupFilter !== 'all' && grp.id !== groupFilter) continue;
-      const list = byGroup.get(grp.id) || [];
-      if (hasActiveHistoryFilter && list.length === 0) continue;
+    const buckets: Array<{
+      subject: SubjectId;
+      assignedGroupName: string | null;
+      sessions: GroupedTestSession[];
+      total: number;
+      pendingUploadCount: number;
+    }> = [];
+
+    for (const subj of orderedAllowed) {
+      if (subjectFilter !== 'all' && subjectFilter !== subj) continue;
+      const list = bySubject.get(subj) || [];
+      if (hasActiveHistoryFilter && subjectFilter === 'all' && list.length === 0) continue;
+
+      const assignedGrp = getAssignedGroupForSubject(teacherEmail, groups, subj);
+      const pendingUploadCount = list.filter(
+        (s) =>
+          Boolean(s.photosPending || s.uploadStatus === 'pending_uploads') &&
+          s.entries.length === 0
+      ).length;
 
       buckets.push({
-        group: grp,
+        subject: subj,
+        assignedGroupName: assignedGrp?.name || list[0]?.groupName || null,
         sessions: list,
         total: list.length,
+        pendingUploadCount,
       });
     }
 
     return buckets;
-  }, [groups, filteredSessions, groupFilter, subjectFilter, teacherEmail, hasActiveHistoryFilter]);
+  }, [allowedSubjects, filteredSessions, subjectFilter, teacherEmail, groups, hasActiveHistoryFilter]);
 
   const handleStartEditSession = (
     e: React.MouseEvent<HTMLButtonElement>,
@@ -705,14 +748,22 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
     onUpdateTestSession(session, payload);
     setEditingSession(null);
 
-    // Keep the destination class and skill expanded so the user immediately sees the updated/moved test
-    setExpandedClassIds((prev) => ({
+    // Keep the destination subject and sublevel expanded so the user immediately sees the updated/moved test
+    const nextSubKey = resolveSessionSublevelKey({
+      asignatura: payload.asignatura,
+      type: payload.type,
+      source: session.source,
+      inguruneTopicId: session.inguruneTopicId,
+      mathTopicId: session.mathTopicId,
+      mathAxis: session.mathAxis,
+    });
+    setExpandedSubjectIds((prev) => ({
       ...prev,
-      [payload.groupId]: true,
+      [payload.asignatura]: true,
     }));
-    setExpandedModalityKeys((prev) => ({
+    setExpandedSublevelKeys((prev) => ({
       ...prev,
-      [`${payload.groupId}::${payload.type}`]: true,
+      [`${payload.asignatura}::${nextSubKey}`]: true,
     }));
   };
 
@@ -934,10 +985,10 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
           const ref = selectedSubmissionRef;
           setSelectedSubmissionRef(null);
           // Ensure the teacher returns directly to the expanded student list of that exact test
-          setExpandedClassIds((prev) => ({ ...prev, [ref.groupId]: true }));
-          setExpandedModalityKeys((prev) => ({
+          setExpandedSubjectIds((prev) => ({ ...prev, [ref.subject]: true }));
+          setExpandedSublevelKeys((prev) => ({
             ...prev,
-            [`${ref.groupId}::${ref.skill}`]: true,
+            [`${ref.subject}::${ref.sublevelKey}`]: true,
           }));
           setExpandedSessions((prev) => ({ ...prev, [ref.sessionKey]: true }));
         }}
@@ -1309,142 +1360,101 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
           </button>
         </div>
       ) : (
-        /* 3-Level Hierarchical Accordion: Level 1 (Classes) -> Level 2 (Irakurmena / Idazmena) -> Level 3 (Tests) */
+        /* 3-Level Hierarchical Accordion: Level 1 (Subject) -> Level 2 (Blocks/Topics/Skills) -> Level 3 (Tests) */
         <div className="space-y-3">
           {!hasActiveHistoryFilter && (
-            <p className="text-xs font-medium text-slate-500 px-1">{t.history.hierarchyHint}</p>
+            <p className="text-xs font-medium text-slate-500 px-1">
+              {lang === 'eu'
+                ? 'Ireki arlo bat (Euskara, Gaztelania, Ingurune edo Matematika) bloke, gai eta probak ikusteko.'
+                : 'Despliega una asignatura (Euskara, Castellano, Ingurune o Matematika) para ver sus bloques, temas y pruebas.'}
+            </p>
           )}
 
-          {classBuckets.map(({ group, sessions: groupSessions, total }) => {
-            const isClassExpanded = hasActiveHistoryFilter
-              ? true
-              : Boolean(expandedClassIds[group.id]);
+          {subjectBuckets.map(
+            ({ subject, assignedGroupName, sessions: subjectSessions, total, pendingUploadCount }) => {
+              const isSubjectExpanded = hasActiveHistoryFilter
+                ? true
+                : Boolean(expandedSubjectIds[subject]);
+              const SubjectIcon = getSubjectHistoryIcon(subject);
 
-            const langSessions = groupSessions.filter((s) => isLanguageSubject(s.asignatura));
-            const inguruneSessions = groupSessions.filter((s) => s.asignatura === 'ingurune');
-            const mathSessions = groupSessions.filter((s) => s.asignatura === 'matematika');
+              const sublevels: Array<{
+                key: string;
+                skillFilter?: SkillMode;
+                title: string;
+                mathBlockNumber?: 1 | 2 | 3;
+                sessions: GroupedTestSession[];
+                icon: React.ComponentType<{ className?: string }>;
+                iconClasses: string;
+              }> = [];
 
-            const modalities: Array<{
-              key: string;
-              skillFilter?: SkillMode;
-              title: string;
-              sessions: GroupedTestSession[];
-              icon: React.ComponentType<{ className?: string }>;
-              iconClasses: string;
-            }> = [];
-
-            if (subjectFilter === 'ingurune') {
-              for (const topic of INGURUNE_TOPICS) {
-                modalities.push({
-                  key: `ing:${topic.id}`,
-                  title: topic.title,
-                  sessions: inguruneSessions.filter(
-                    (s) => (s.inguruneTopicId || 'europa_migrazioak') === topic.id
-                  ),
-                  icon: Leaf,
-                  iconClasses: 'bg-[#00D09C] text-[#0B1F1A]',
-                });
-              }
-            } else if (subjectFilter === 'matematika') {
-              const officialMath = mathSessions.filter(
-                (s) => s.source === 'official_term_grade'
-              );
-              if (officialMath.length > 0) {
-                modalities.push({
-                  key: 'mat:official',
-                  title: t.subjects.sourceBadges.officialTermGrade,
-                  sessions: officialMath,
-                  icon: Award,
-                  iconClasses: 'bg-[#00D09C] text-[#0B1F1A]',
-                });
-              }
-              for (const block of MATH_TOPIC_BLOCKS) {
-                modalities.push({
-                  key: `mat:block-${block.blockNumber}`,
-                  title: block.label,
-                  sessions: mathSessions.filter(
-                    (s) =>
-                      s.source !== 'official_term_grade' &&
-                      resolveMathBlockNumber(s) === block.blockNumber
-                  ),
-                  icon: Calculator,
-                  iconClasses: 'bg-[#111A21] text-[#00D09C]',
-                });
-              }
-            } else {
-              modalities.push(
-                {
-                  key: 'reading',
-                  skillFilter: 'reading',
-                  title: t.rubrics.readingCardTitle,
-                  sessions: langSessions.filter((s) => s.type === 'reading'),
-                  icon: BookOpen,
-                  iconClasses: 'bg-[#111A21] text-white',
-                },
-                {
-                  key: 'writing',
-                  skillFilter: 'writing',
-                  title: t.rubrics.writingCardTitle,
-                  sessions: langSessions.filter((s) => s.type === 'writing'),
-                  icon: PenTool,
-                  iconClasses: 'bg-[#00D09C] text-[#0B1F1A]',
-                }
-              );
-
-              if (subjectFilter === 'all' && inguruneSessions.length > 0) {
+              if (subject === 'ingurune') {
                 for (const topic of INGURUNE_TOPICS) {
-                  const topicList = inguruneSessions.filter(
-                    (s) => (s.inguruneTopicId || 'europa_migrazioak') === topic.id
-                  );
-                  if (topicList.length > 0) {
-                    modalities.push({
-                      key: `ing:${topic.id}`,
-                      title: `${t.subjects.inguruneShort} · ${topic.title}`,
-                      sessions: topicList,
-                      icon: Leaf,
-                      iconClasses: 'bg-emerald-100 text-emerald-800',
-                    });
-                  }
+                  sublevels.push({
+                    key: `ing:${topic.id}`,
+                    title: topic.title,
+                    sessions: subjectSessions.filter(
+                      (s) => (s.inguruneTopicId || 'europa_migrazioak') === topic.id
+                    ),
+                    icon: Leaf,
+                    iconClasses: 'bg-[#00D09C] text-[#0B1F1A]',
+                  });
                 }
-              }
-
-              if (subjectFilter === 'all' && mathSessions.length > 0) {
-                const officialMath = mathSessions.filter(
+              } else if (subject === 'matematika') {
+                const officialMath = subjectSessions.filter(
                   (s) => s.source === 'official_term_grade'
                 );
                 if (officialMath.length > 0) {
-                  modalities.push({
+                  sublevels.push({
                     key: 'mat:official',
-                    title: `${t.subjects.matematikaShort} · ${t.subjects.sourceBadges.officialTermGrade}`,
+                    title: t.subjects.sourceBadges.officialTermGrade,
                     sessions: officialMath,
                     icon: Award,
-                    iconClasses: 'bg-[#00D09C]/20 text-[#007D5E]',
+                    iconClasses: 'bg-[#00D09C] text-[#0B1F1A]',
                   });
                 }
                 for (const block of MATH_TOPIC_BLOCKS) {
-                  const blockList = mathSessions.filter(
-                    (s) =>
-                      s.source !== 'official_term_grade' &&
-                      resolveMathBlockNumber(s) === block.blockNumber
-                  );
-                  if (blockList.length > 0) {
-                    modalities.push({
-                      key: `mat:block-${block.blockNumber}`,
-                      title: `${t.subjects.matematikaShort} · ${block.label}`,
-                      sessions: blockList,
-                      icon: Calculator,
-                      iconClasses: 'bg-amber-100 text-amber-900',
-                    });
-                  }
+                  sublevels.push({
+                    key: `mat:block-${block.blockNumber}`,
+                    title: block.label,
+                    mathBlockNumber: block.blockNumber,
+                    sessions: subjectSessions.filter(
+                      (s) =>
+                        s.source !== 'official_term_grade' &&
+                        resolveMathBlockNumber(s) === block.blockNumber
+                    ),
+                    icon: Calculator,
+                    iconClasses: 'bg-[#111A21] text-[#00D09C]',
+                  });
                 }
+              } else {
+                sublevels.push(
+                  {
+                    key: 'writing',
+                    skillFilter: 'writing',
+                    title: t.rubrics.writingCardTitle,
+                    sessions: subjectSessions.filter((s) => s.type === 'writing'),
+                    icon: PenTool,
+                    iconClasses: 'bg-[#00D09C] text-[#0B1F1A]',
+                  },
+                  {
+                    key: 'reading',
+                    skillFilter: 'reading',
+                    title: t.rubrics.readingCardTitle,
+                    sessions: subjectSessions.filter((s) => s.type === 'reading'),
+                    icon: BookOpen,
+                    iconClasses: 'bg-[#111A21] text-white',
+                  }
+                );
               }
-            }
 
-            const renderSessionCard = (session: GroupedTestSession) => {
-              const isExpanded = Boolean(expandedSessions[session.key]);
-              const typologyMeta = session.typology
-                ? TEXT_TYPOLOGIES.find((item) => item.id === session.typology)
-                : undefined;
+              const renderSessionCard = (session: GroupedTestSession) => {
+                const isExpanded = Boolean(expandedSessions[session.key]);
+                const isPhotosPending =
+                  Boolean(session.photosPending || session.uploadStatus === 'pending_uploads') &&
+                  session.entries.length === 0;
+                const typologyMeta = session.typology
+                  ? TEXT_TYPOLOGIES.find((item) => item.id === session.typology)
+                  : undefined;
 
               return (
                 <div
@@ -1548,6 +1558,9 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                       {/* Test Metadata */}
                       <div className="min-w-0 flex-1 space-y-1.5">
                         <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                          <span className="rounded-full bg-[#111A21] px-2.5 py-0.5 text-[10px] font-extrabold text-white">
+                            {session.groupName}
+                          </span>
                           <span
                             className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${getSubjectBadgeClasses(
                               session.asignatura
@@ -1693,12 +1706,26 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                       </div>
                     </div>
 
-                    {/* Right side: Group Average + Add Work & Evaluate + Edit + Expand + Delete */}
+                    {/* Right side: Group Average + Add Work / Upload Photos + Edit + Expand + Delete */}
                     <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2 shrink-0">
                       {session.entries.length === 0 ? (
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] font-extrabold text-amber-800">
-                          <Sparkles className="h-3.5 w-3.5 text-amber-600" />
-                          {t.history.zeroEvaluatedBadge}
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-extrabold ${
+                            isPhotosPending
+                              ? 'border-amber-300 bg-amber-50 text-amber-900'
+                              : 'border-amber-200 bg-amber-50 text-amber-800'
+                          }`}
+                        >
+                          {isPhotosPending ? (
+                            <Camera className="h-3.5 w-3.5 text-amber-600" />
+                          ) : (
+                            <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+                          )}
+                          {isPhotosPending
+                            ? lang === 'eu'
+                              ? 'Argazkiak igotzeko zain'
+                              : 'Pendiente de subir fotos'
+                            : t.history.zeroEvaluatedBadge}
                         </span>
                       ) : (
                         <div
@@ -1718,10 +1745,24 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                       <button
                         type="button"
                         onClick={() => setLateSubmissionSessionKey(session.key)}
-                        className="inline-flex items-center gap-1.5 rounded-full bg-[#111A21] px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#18222B] transition"
+                        className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-extrabold shadow-xs transition ${
+                          isPhotosPending
+                            ? 'bg-[#00D09C] text-[#0B1F1A] hover:bg-[#00B588]'
+                            : 'bg-[#111A21] text-white hover:bg-[#18222B]'
+                        }`}
                       >
-                        <UserPlus className="h-3.5 w-3.5 text-[#00D09C]" />
-                        <span>{t.history.addLateStudentBtn}</span>
+                        {isPhotosPending ? (
+                          <Camera className="h-3.5 w-3.5" />
+                        ) : (
+                          <UserPlus className="h-3.5 w-3.5 text-[#00D09C]" />
+                        )}
+                        <span>
+                          {isPhotosPending
+                            ? lang === 'eu'
+                              ? 'Argazkiak igo'
+                              : 'Subir pruebas'
+                            : t.history.addLateStudentBtn}
+                        </span>
                       </button>
 
                       <button
@@ -1779,8 +1820,8 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                                 studentId: entry.student.id,
                                 evaluationId: entry.evaluation.id,
                                 sessionKey: session.key,
-                                groupId: session.groupId,
-                                skill: session.type,
+                                subject: session.asignatura,
+                                sublevelKey: resolveSessionSublevelKey(session),
                               });
                               window.scrollTo({ top: 0, behavior: 'smooth' });
                             }}
@@ -1791,8 +1832,8 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                                   studentId: entry.student.id,
                                   evaluationId: entry.evaluation.id,
                                   sessionKey: session.key,
-                                  groupId: session.groupId,
-                                  skill: session.type,
+                                  subject: session.asignatura,
+                                  sublevelKey: resolveSessionSublevelKey(session),
                                 });
                                 window.scrollTo({ top: 0, behavior: 'smooth' });
                               }
@@ -1885,152 +1926,227 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
               );
             };
 
-            return (
-              <section
-                key={group.id}
-                className="rounded-3xl bg-white shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05] overflow-hidden transition-all duration-200"
-              >
-                {/* LEVEL 1: Class Header */}
-                <button
-                  type="button"
-                  aria-expanded={isClassExpanded}
-                  onClick={() => toggleClassExpanded(group.id)}
-                  className={`flex w-full items-center justify-between gap-3 px-4 py-4 sm:px-6 text-left transition-colors ${
-                    isClassExpanded
-                      ? 'bg-[#111A21] text-white'
-                      : 'bg-white hover:bg-[#F2F4F7]/70 text-[#111A21]'
-                  }`}
+              return (
+                <section
+                  key={subject}
+                  className="rounded-3xl bg-white shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05] overflow-hidden transition-all duration-200"
                 >
-                  <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-                    <span
-                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-                        isClassExpanded
-                          ? 'bg-[#00D09C] text-[#0B1F1A]'
-                          : 'bg-[#111A21] text-[#00D09C]'
-                      }`}
-                    >
-                      <GraduationCap className="h-4.5 w-4.5" />
-                    </span>
-                    <span
-                      className={`h-2.5 w-2.5 shrink-0 rounded-full ${GROUP_DOT_CLASSES[group.color]}`}
-                    />
-                    <span className="text-base font-extrabold truncate">{group.name}</span>
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${
-                        isClassExpanded
-                          ? 'bg-[#18222B] text-slate-300'
-                          : 'bg-[#F2F4F7] text-slate-600'
-                      }`}
-                    >
-                      {group.academicYear}
-                    </span>
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
-                        isClassExpanded
-                          ? 'bg-[#00D09C]/20 text-[#00D09C]'
-                          : 'bg-[#00D09C]/15 text-[#008663]'
-                      }`}
-                    >
-                      {t.history.testsCountBadge(total)}
-                    </span>
-                  </div>
-
-                  <span
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition ${
-                      isClassExpanded
-                        ? 'bg-[#18222B] text-[#00D09C]'
-                        : 'bg-[#F2F4F7] text-[#111A21]'
+                  {/* LEVEL 1: Subject Header (Euskara / Gaztelania / Ingurune / Matematika) */}
+                  <button
+                    type="button"
+                    aria-expanded={isSubjectExpanded}
+                    onClick={() => toggleSubjectExpanded(subject)}
+                    className={`flex w-full items-center justify-between gap-3 px-4 py-4 sm:px-6 text-left transition-colors ${
+                      isSubjectExpanded
+                        ? 'bg-[#111A21] text-white'
+                        : 'bg-white hover:bg-[#F2F4F7]/70 text-[#111A21]'
                     }`}
                   >
-                    {isClassExpanded ? (
-                      <ChevronUp className="h-4 w-4" />
-                    ) : (
-                      <ChevronDown className="h-4 w-4" />
-                    )}
-                  </span>
-                </button>
-
-                {/* LEVEL 2: Skill / Modality (Irakurmena & Idazmena) */}
-                {isClassExpanded && (
-                  <div className="panel-slide-down p-3.5 sm:p-5 space-y-2.5 bg-[#F4F6F8]/60">
-                    {modalities.map((mod) => {
-                      if (
-                        modalityFilter !== 'all' &&
-                        mod.skillFilter &&
-                        modalityFilter !== mod.skillFilter
-                      ) {
-                        return null;
-                      }
-                      const modKey = `${group.id}::${mod.key}`;
-                      const isModExpanded = hasActiveHistoryFilter
-                        ? mod.sessions.length > 0
-                        : Boolean(expandedModalityKeys[modKey]);
-                      const ModIcon = mod.icon;
-
-                      return (
-                        <div
-                          key={modKey}
-                          className={`rounded-2xl overflow-hidden transition-all border ${
-                            isModExpanded
-                              ? 'border-[#00D09C]/35 bg-white shadow-xs'
-                              : 'border-transparent bg-[#F2F4F7] hover:bg-white hover:border-[#111A21]/10'
+                    <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                      <span
+                        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                          isSubjectExpanded
+                            ? 'bg-[#00D09C] text-[#0B1F1A]'
+                            : 'bg-[#111A21] text-[#00D09C]'
+                        }`}
+                      >
+                        <SubjectIcon className="h-4.5 w-4.5" />
+                      </span>
+                      <span className="text-base font-extrabold truncate">
+                        {getSubjectLabel(subject, lang)}
+                      </span>
+                      {assignedGroupName && (
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold tabular-nums ${
+                            isSubjectExpanded
+                              ? 'bg-[#18222B] text-slate-300'
+                              : 'bg-[#F2F4F7] text-slate-600'
                           }`}
                         >
-                          <button
-                            type="button"
-                            aria-expanded={isModExpanded}
-                            onClick={() => toggleModalityExpanded(group.id, mod.key)}
-                            className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition min-h-[52px]"
+                          {assignedGroupName}
+                        </span>
+                      )}
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
+                          isSubjectExpanded
+                            ? 'bg-[#00D09C]/20 text-[#00D09C]'
+                            : 'bg-[#00D09C]/15 text-[#008663]'
+                        }`}
+                      >
+                        {t.history.testsCountBadge(total)}
+                      </span>
+                      {pendingUploadCount > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 border border-amber-400/40 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-600 tabular-nums">
+                          <Camera className="h-3 w-3" />
+                          {lang === 'eu'
+                            ? `${pendingUploadCount} argazki zain`
+                            : `${pendingUploadCount} sin fotos`}
+                        </span>
+                      )}
+                    </div>
+
+                    <span
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition ${
+                        isSubjectExpanded
+                          ? 'bg-[#18222B] text-[#00D09C]'
+                          : 'bg-[#F2F4F7] text-[#111A21]'
+                      }`}
+                    >
+                      {isSubjectExpanded ? (
+                        <ChevronUp className="h-4 w-4" />
+                      ) : (
+                        <ChevronDown className="h-4 w-4" />
+                      )}
+                    </span>
+                  </button>
+
+                  {/* LEVEL 2: Sublevels (Math Blocks+Topics / Ingurune 4 Topics / Idazmena & Irakurmena) */}
+                  {isSubjectExpanded && (
+                    <div className="panel-slide-down p-3.5 sm:p-5 space-y-2.5 bg-[#F4F6F8]/60">
+                      {sublevels.map((mod) => {
+                        if (
+                          modalityFilter !== 'all' &&
+                          mod.skillFilter &&
+                          modalityFilter !== mod.skillFilter
+                        ) {
+                          return null;
+                        }
+                        const modKey = `${subject}::${mod.key}`;
+                        const isModExpanded = hasActiveHistoryFilter
+                          ? mod.sessions.length > 0
+                          : Boolean(expandedSublevelKeys[modKey]);
+                        const ModIcon = mod.icon;
+
+                        // For Matematika blocks, group sessions cleanly by topic for crystal-clear hierarchy
+                        const mathTopicGroups =
+                          mod.mathBlockNumber && mod.sessions.length > 0
+                            ? (() => {
+                                const blockDef = MATH_TOPIC_BLOCKS.find(
+                                  (b) => b.blockNumber === mod.mathBlockNumber
+                                );
+                                const grouped = new Map<
+                                  string,
+                                  { label: string; sessions: GroupedTestSession[] }
+                                >();
+                                for (const s of mod.sessions) {
+                                  const topicMeta = getMathTopicById(s.mathTopicId);
+                                  const topicId = topicMeta?.id || s.mathTopicId || '__other__';
+                                  const topicLabel =
+                                    topicMeta?.fullLabel ||
+                                    s.mathTopicTitle ||
+                                    (lang === 'eu' ? 'Gai orokorra' : 'Tema general');
+                                  const existing = grouped.get(topicId);
+                                  if (existing) {
+                                    existing.sessions.push(s);
+                                  } else {
+                                    grouped.set(topicId, { label: topicLabel, sessions: [s] });
+                                  }
+                                }
+                                const ordered: Array<{
+                                  id: string;
+                                  label: string;
+                                  sessions: GroupedTestSession[];
+                                }> = [];
+                                if (blockDef) {
+                                  for (const tDef of blockDef.topics) {
+                                    const entry = grouped.get(tDef.id);
+                                    if (entry) {
+                                      ordered.push({ id: tDef.id, ...entry });
+                                      grouped.delete(tDef.id);
+                                    }
+                                  }
+                                }
+                                for (const [id, entry] of grouped.entries()) {
+                                  ordered.push({ id, ...entry });
+                                }
+                                return ordered;
+                              })()
+                            : null;
+
+                        return (
+                          <div
+                            key={modKey}
+                            className={`rounded-2xl overflow-hidden transition-all border ${
+                              isModExpanded
+                                ? 'border-[#00D09C]/35 bg-white shadow-xs'
+                                : 'border-transparent bg-[#F2F4F7] hover:bg-white hover:border-[#111A21]/10'
+                            }`}
                           >
-                            <div className="flex items-center gap-3 min-w-0">
-                              <span
-                                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${mod.iconClasses}`}
-                              >
-                                <ModIcon className="h-4 w-4" />
-                              </span>
-                              <span className="text-sm font-extrabold text-[#111A21] truncate">
-                                {mod.title}
-                              </span>
-                              <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-[#111A21] tabular-nums shadow-2xs shrink-0">
-                                {t.history.testsCountBadge(mod.sessions.length)}
-                              </span>
-                            </div>
-
-                            <span
-                              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition ${
-                                isModExpanded
-                                  ? 'bg-[#111A21] text-[#00D09C]'
-                                  : 'bg-white text-slate-500'
-                              }`}
+                            <button
+                              type="button"
+                              aria-expanded={isModExpanded}
+                              onClick={() => toggleSublevelExpanded(subject, mod.key)}
+                              className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition min-h-[52px]"
                             >
-                              {isModExpanded ? (
-                                <ChevronUp className="h-4 w-4" />
-                              ) : (
-                                <ChevronDown className="h-4 w-4" />
-                              )}
-                            </span>
-                          </button>
+                              <div className="flex items-center gap-3 min-w-0">
+                                <span
+                                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${mod.iconClasses}`}
+                                >
+                                  <ModIcon className="h-4 w-4" />
+                                </span>
+                                <span className="text-sm font-extrabold text-[#111A21] truncate">
+                                  {mod.title}
+                                </span>
+                                <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-[#111A21] tabular-nums shadow-2xs shrink-0">
+                                  {t.history.testsCountBadge(mod.sessions.length)}
+                                </span>
+                              </div>
 
-                          {/* LEVEL 3: Saved Tests for this Class + Modality */}
-                          {isModExpanded && (
-                            <div className="panel-slide-down border-t border-slate-100 bg-[#F4F6F8]/60 p-3 sm:p-4 space-y-3">
-                              {mod.sessions.length === 0 ? (
-                                <p className="text-xs text-slate-500 py-2 px-1">
-                                  {t.history.noTestsInModality}
-                                </p>
-                              ) : (
-                                mod.sessions.map((session) => renderSessionCard(session))
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
-            );
-          })}
+                              <span
+                                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition ${
+                                  isModExpanded
+                                    ? 'bg-[#111A21] text-[#00D09C]'
+                                    : 'bg-white text-slate-500'
+                                }`}
+                              >
+                                {isModExpanded ? (
+                                  <ChevronUp className="h-4 w-4" />
+                                ) : (
+                                  <ChevronDown className="h-4 w-4" />
+                                )}
+                              </span>
+                            </button>
+
+                            {/* LEVEL 3: Saved Tests for this Subject + Sublevel */}
+                            {isModExpanded && (
+                              <div className="panel-slide-down border-t border-slate-100 bg-[#F4F6F8]/60 p-3 sm:p-4 space-y-3">
+                                {mod.sessions.length === 0 ? (
+                                  <p className="text-xs text-slate-500 py-2 px-1">
+                                    {t.history.noTestsInModality}
+                                  </p>
+                                ) : mathTopicGroups ? (
+                                  <div className="space-y-3.5">
+                                    {mathTopicGroups.map((tg) => (
+                                      <div key={tg.id} className="space-y-2">
+                                        <div className="flex items-center gap-2 px-1">
+                                          <span className="h-1.5 w-1.5 rounded-full bg-[#00D09C]" />
+                                          <span className="text-[11px] font-extrabold uppercase tracking-wide text-slate-600">
+                                            {tg.label}
+                                          </span>
+                                          <span className="rounded-full bg-white border border-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-500 tabular-nums">
+                                            {tg.sessions.length}
+                                          </span>
+                                        </div>
+                                        <div className="space-y-2.5">
+                                          {tg.sessions.map((session) => renderSessionCard(session))}
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  mod.sessions.map((session) => renderSessionCard(session))
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              );
+            }
+          )}
         </div>
       )}
 

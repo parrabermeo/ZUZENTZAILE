@@ -704,6 +704,37 @@ export function App() {
     pushToast(t.toasts.rubricDeleted(target.title), 'info');
   };
 
+  const markSavedTestsUploadedForRecords = useCallback((records: EvaluationRecord[]) => {
+    if (records.length === 0) return;
+    const keys = new Set(
+      records.map(
+        (r) =>
+          `${r.groupId || ''}::${resolveEvaluationSubject(r)}::${r.date}::${r.title
+            .trim()
+            .toLowerCase()}`
+      )
+    );
+    const nowIso = new Date().toISOString();
+    setSavedTests((prev) => {
+      let changed = false;
+      const next = prev.map((def) => {
+        if (!def.photosPending && def.uploadStatus !== 'pending_uploads') return def;
+        const defKey = `${def.groupId}::${def.asignatura}::${def.date}::${def.title
+          .trim()
+          .toLowerCase()}`;
+        if (!keys.has(defKey)) return def;
+        changed = true;
+        return {
+          ...def,
+          photosPending: false,
+          uploadStatus: 'ready' as const,
+          updatedAt: nowIso,
+        };
+      });
+      return changed ? next : prev;
+    });
+  }, []);
+
   // Save Evaluation into Student's Dossier (Module 3)
   const handleSaveEvaluation = (studentId: string, rawRecord: EvaluationRecord) => {
     const record = normalizeEvaluationRecord({
@@ -733,6 +764,7 @@ export function App() {
         };
       })
     );
+    markSavedTestsUploadedForRecords([record]);
     if (targetStudent) {
       pushToast(t.toasts.evaluationSaved(targetStudent.fullName, record.overallScore));
     }
@@ -773,6 +805,7 @@ export function App() {
         };
       })
     );
+    markSavedTestsUploadedForRecords(Array.from(byStudentId.values()));
 
     pushToast(t.toasts.batchPdfSaved(entries.length));
   };
@@ -895,6 +928,7 @@ export function App() {
               return { ...s, evaluations: nextEvals, updatedAt: nowIso };
             })
           );
+          markSavedTestsUploadedForRecords(Array.from(byStudentId.values()));
         }
 
         setPendingBatches((prev) =>
@@ -1084,7 +1118,9 @@ export function App() {
           ? {
               ...s,
               evaluations: s.evaluations.map((ev) =>
-                ev.id === evaluationId ? { ...ev, emailSentAt: sentAtIso } : ev
+                ev.id === evaluationId
+                  ? { ...ev, emailSentAt: sentAtIso, emailNotificationDismissed: true }
+                  : ev
               ),
               updatedAt: now,
             }
@@ -1092,6 +1128,49 @@ export function App() {
       )
     );
   };
+
+  // Dismiss pending email bell notifications WITHOUT deleting any evaluation or grade
+  const handleDismissPendingEmailNotifications = useCallback(
+    (targets: Array<{ studentId: string; evaluationId: string }>, isBulkClear = false) => {
+      if (targets.length === 0) return;
+      const idsByStudent = new Map<string, Set<string>>();
+      for (const item of targets) {
+        let set = idsByStudent.get(item.studentId);
+        if (!set) {
+          set = new Set();
+          idsByStudent.set(item.studentId, set);
+        }
+        set.add(item.evaluationId);
+      }
+
+      const now = new Date().toISOString();
+      setStudents((prev) =>
+        prev.map((s) => {
+          const toDismiss = idsByStudent.get(s.id);
+          if (!toDismiss) return s;
+          return {
+            ...s,
+            evaluations: s.evaluations.map((ev) =>
+              toDismiss.has(ev.id) ? { ...ev, emailNotificationDismissed: true } : ev
+            ),
+            updatedAt: now,
+          };
+        })
+      );
+
+      pushToast(
+        settingsRef.current.language === 'eu'
+          ? isBulkClear
+            ? 'Bidali gabeko korreo jakinarazpen guztiak ezabatu dira.'
+            : 'Korreo jakinarazpena baztertu da (ebaluazioak gordeta jarraitzen du).'
+          : isBulkClear
+            ? 'Se han borrado todas las notificaciones de correos pendientes.'
+            : 'Notificación descartada (las evaluaciones y notas siguen intactas).',
+        'info'
+      );
+    },
+    [pushToast]
+  );
 
   // Cascade delete all evaluations (and any saved test definition) belonging to a grouped test session
   const handleDeleteTestSession = (
@@ -1623,6 +1702,7 @@ export function App() {
               lang={lang}
               t={t}
               onMarkEvaluationEmailSent={handleMarkEvaluationEmailSent}
+              onDismissEmailNotifications={handleDismissPendingEmailNotifications}
               onOpenTestInHistory={(session) => {
                 setActiveDossierStudentId(null);
                 setActiveTab('history');

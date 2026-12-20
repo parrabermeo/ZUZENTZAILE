@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
   UserPlus,
@@ -15,10 +15,13 @@ import {
   Images,
   ChevronDown,
   ChevronUp,
+  ScanLine,
+  ClipboardEdit,
 } from 'lucide-react';
 import type {
   AiEvaluationDraft,
   AppSettings,
+  AxisIndicatorId,
   BatchEvaluationItem,
   EvaluationRecord,
   FailedBatchPhoto,
@@ -36,6 +39,7 @@ import {
   getMathBaseRubric,
 } from '../data/defaultRubrics';
 import {
+  buildAxisScoresFromEvaluation,
   calculateWeightedScore,
   evaluateBatchDocxWithAI,
   evaluateBatchPhotoWithAI,
@@ -60,6 +64,7 @@ import {
 import {
   getSubjectBadgeClasses,
   getSubjectLabel,
+  isLanguageSubject,
   skillToModalityEs,
   subjectToLanguage,
 } from '../utils/subjects';
@@ -70,6 +75,14 @@ import {
   type BatchPhotoItem,
   type BatchPhotoProgressState,
 } from './BatchPhotosReviewPanel';
+import {
+  GradedExamScanPanel,
+  type GradedScanSavePayload,
+} from './GradedExamScanPanel';
+import {
+  ManualGradeEntryPanel,
+  type ManualGradeSubmissionItem,
+} from './ManualGradeEntryPanel';
 import {
   ContinuousCameraModal,
   type CapturedCameraPhoto,
@@ -221,8 +234,19 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
   const batchAbortRef = useRef<AbortController | null>(null);
   const optimizedCacheRef = useRef<Map<string, OptimizedJpegResult>>(new Map());
 
-  const [evalMode, setEvalMode] = useState<'batch' | 'individual'>('batch');
+  const [evalMode, setEvalMode] = useState<'batch' | 'graded_scan' | 'manual' | 'individual'>('batch');
   const [cameraModalTarget, setCameraModalTarget] = useState<'batch' | 'individual' | null>(null);
+
+  useEffect(() => {
+    if (!session) return;
+    if (session.preferredEvalMode === 'graded_scan' || session.source === 'teacher_graded_scan') {
+      setEvalMode('graded_scan');
+    } else if (session.preferredEvalMode === 'manual' || session.source === 'manual') {
+      setEvalMode('manual');
+    } else {
+      setEvalMode('batch');
+    }
+  }, [session?.key, session?.preferredEvalMode, session?.source]);
 
   // Batch Multi-JPG State
   const [batchPhotos, setBatchPhotos] = useState<BatchPhotoItem[]>([]);
@@ -270,6 +294,20 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
 
   const evalLang = subjectToLanguage(session.asignatura);
   const subjectLabel = getSubjectLabel(session.asignatura, lang);
+  const isNonLanguageSession = !isLanguageSubject(session.asignatura);
+  const effectiveEvaluatedAxes: AxisIndicatorId[] = (() => {
+    if (session.evaluatedAxes && session.evaluatedAxes.length > 0) {
+      return session.evaluatedAxes;
+    }
+    if (session.asignatura === 'ingurune') return ['OJ', 'OJE'];
+    if (session.asignatura === 'matematika') {
+      if (session.mathAxis === 'ene') return ['ENE'];
+      if (session.mathAxis === 'problemak') return ['PE'];
+      return ['ZE'];
+    }
+    return [];
+  })();
+  const activeReasoningLevel = settings.reasoningLevel || 'low';
   const typologyMeta =
     session.type === 'writing' && session.typology
       ? TEXT_TYPOLOGIES.find((item) => item.id === session.typology)
@@ -461,7 +499,7 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
         percent: Math.max(4, Math.round((i / entriesToRun.length) * 100)),
         detectedSoFar: detectedCount,
         activeAttempt: 1,
-        activeModelName: 'gemini-4-hydrogen',
+        activeModelName: settings.geminiModel,
       });
 
       try {
@@ -480,6 +518,8 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
 
           returnedItems = await evaluateBatchDocxWithAI({
             userApiKey: settings.geminiApiKey,
+            model: settings.geminiModel,
+            reasoningLevel: activeReasoningLevel,
             itemNumber: photoNumber,
             totalItems: totalPhotosCount,
             fileName: photo.name,
@@ -490,6 +530,7 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
             skill: session.type,
             typologyLabel: typologyMeta ? typologyMeta.title[evalLang] : undefined,
             activityTitle: session.title,
+            deliveryDate: session.date,
             exerciseContext: session.context,
             referenceImages: reusedRefImages.length > 0 ? reusedRefImages : undefined,
             rubric: activeRubric,
@@ -531,6 +572,8 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
 
           const rawReturned = await evaluateBatchPhotoWithAI({
             userApiKey: settings.geminiApiKey,
+            model: settings.geminiModel,
+            reasoningLevel: activeReasoningLevel,
             photoNumber,
             totalPhotos: totalPhotosCount,
             base64Data: optimized.base64Data,
@@ -540,6 +583,7 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
             skill: session.type,
             typologyLabel: typologyMeta ? typologyMeta.title[evalLang] : undefined,
             activityTitle: session.title,
+            deliveryDate: session.date,
             exerciseContext: session.context,
             referenceImages: reusedRefImages.length > 0 ? reusedRefImages : undefined,
             rubric: activeRubric,
@@ -731,6 +775,13 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
           ? `eval-${crypto.randomUUID()}`
           : `eval-${Date.now()}-${idx}`;
 
+      const computedAxisScores = buildAxisScoresFromEvaluation(
+        session.asignatura,
+        effectiveEvaluatedAxes.length > 0 ? effectiveEvaluatedAxes : undefined,
+        item.draft.criteria,
+        item.draft.finalScore
+      );
+
       const record: EvaluationRecord = {
         id: recordId,
         studentId,
@@ -743,6 +794,8 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
         inguruneTopicId: session.inguruneTopicId,
         inguruneTopicTitle: session.inguruneTopicTitle,
         mathAxis: session.mathAxis,
+        ...(effectiveEvaluatedAxes.length > 0 ? { evaluatedAxes: effectiveEvaluatedAxes } : {}),
+        ...(computedAxisScores ? { axisScores: computedAxisScores } : {}),
         mathTopicId: session.mathTopicId,
         mathTopicTitle: session.mathTopicTitle,
         source: 'ai_rubric',
@@ -779,7 +832,8 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
           : {}),
         ...(item.draft.emailSentAt ? { emailSentAt: item.draft.emailSentAt } : {}),
         modelUsed: settings.geminiModel,
-        reasoningLevel: 'low',
+        actualModelUsed: item.actualModelUsed || item.draft.actualModelUsed || settings.geminiModel,
+        reasoningLevel: activeReasoningLevel,
         createdAt: now,
       };
       return { studentId, record };
@@ -788,6 +842,133 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
     onSaveBatchEvaluations(entries);
     handleClearBatchPhotos();
     onClose();
+  };
+
+  // ---------- Teacher-Graded Scan (Late Photo Upload) & Manual Grade Handlers ----------
+  const handleSaveLateGradedScans = (items: GradedScanSavePayload[]): boolean => {
+    if (items.length === 0) return false;
+    const now = new Date().toISOString();
+
+    const entries = items.map((item, idx) => {
+      const recordId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? `eval-${crypto.randomUUID()}`
+          : `eval-gscan-${Date.now()}-${idx}`;
+      const scannedAxisScores = buildAxisScoresFromEvaluation(
+        session.asignatura,
+        effectiveEvaluatedAxes.length > 0 ? effectiveEvaluatedAxes : undefined,
+        [],
+        item.score
+      );
+
+      const record: EvaluationRecord = {
+        id: recordId,
+        studentId: item.studentId,
+        groupId: session.groupId,
+        date: session.date,
+        asignatura: session.asignatura,
+        modalidad: skillToModalityEs(session.type),
+        type: session.type,
+        typology: session.type === 'writing' ? session.typology : undefined,
+        inguruneTopicId: session.inguruneTopicId,
+        inguruneTopicTitle: session.inguruneTopicTitle,
+        mathAxis: session.mathAxis,
+        ...(effectiveEvaluatedAxes.length > 0 ? { evaluatedAxes: effectiveEvaluatedAxes } : {}),
+        ...(scannedAxisScores ? { axisScores: scannedAxisScores } : {}),
+        mathTopicId: session.mathTopicId,
+        mathTopicTitle: session.mathTopicTitle,
+        source: 'teacher_graded_scan',
+        teacherNote: item.note || undefined,
+        rubricId: activeRubric.id,
+        rubricTitle: activeRubric.title,
+        language: evalLang,
+        title: session.title,
+        context: session.context,
+        pruebaImagenes: session.pruebaImagenes,
+        studentImages: [item.studentImage],
+        inputMode: 'teacher_graded_scan',
+        transcription: '',
+        overallScore: item.score,
+        criteriaScores: {},
+        criteriaResults: [],
+        strengths: [],
+        improvements: [],
+        linguisticCorrections: [],
+        feedbackSummary: item.note || '',
+        modelUsed: settings.geminiModel,
+        actualModelUsed: item.modelUsed || settings.geminiModel,
+        createdAt: now,
+      };
+      return { studentId: item.studentId, record };
+    });
+
+    onSaveBatchEvaluations(entries);
+    onNotify(t.subjects.evalModes.manualSavedToast(entries.length), 'success');
+    onClose();
+    return true;
+  };
+
+  const handleSaveLateManualGrades = (items: ManualGradeSubmissionItem[]): boolean => {
+    if (items.length === 0) return false;
+    const now = new Date().toISOString();
+
+    const entries = items.map((item, idx) => {
+      const recordId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? `eval-${crypto.randomUUID()}`
+          : `eval-manual-${Date.now()}-${idx}`;
+      const manualAxisScores =
+        item.axisScores ||
+        buildAxisScoresFromEvaluation(
+          session.asignatura,
+          effectiveEvaluatedAxes.length > 0 ? effectiveEvaluatedAxes : undefined,
+          [],
+          item.score
+        );
+
+      const record: EvaluationRecord = {
+        id: recordId,
+        studentId: item.studentId,
+        groupId: session.groupId,
+        date: session.date,
+        asignatura: session.asignatura,
+        modalidad: skillToModalityEs(session.type),
+        type: session.type,
+        typology: session.type === 'writing' ? session.typology : undefined,
+        inguruneTopicId: session.inguruneTopicId,
+        inguruneTopicTitle: session.inguruneTopicTitle,
+        mathAxis: session.mathAxis,
+        ...(effectiveEvaluatedAxes.length > 0 ? { evaluatedAxes: effectiveEvaluatedAxes } : {}),
+        ...(manualAxisScores ? { axisScores: manualAxisScores } : {}),
+        mathTopicId: session.mathTopicId,
+        mathTopicTitle: session.mathTopicTitle,
+        source: 'manual',
+        teacherNote: item.note || undefined,
+        rubricId: activeRubric.id,
+        rubricTitle: activeRubric.title,
+        language: evalLang,
+        title: session.title,
+        context: session.context,
+        pruebaImagenes: session.pruebaImagenes,
+        inputMode: 'manual',
+        transcription: '',
+        overallScore: item.score,
+        criteriaScores: {},
+        criteriaResults: [],
+        strengths: [],
+        improvements: [],
+        linguisticCorrections: [],
+        feedbackSummary: item.note || '',
+        modelUsed: settings.geminiModel,
+        createdAt: now,
+      };
+      return { studentId: item.studentId, record };
+    });
+
+    onSaveBatchEvaluations(entries);
+    onNotify(t.subjects.evalModes.manualSavedToast(entries.length), 'success');
+    onClose();
+    return true;
   };
 
   // ---------- Individual Student Handlers (Images + Word .docx) ----------
@@ -922,11 +1103,12 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
       const result = await evaluateStudentWorkWithAI({
         userApiKey: settings.geminiApiKey,
         model: settings.geminiModel,
-        reasoningLevel: 'medium',
+        reasoningLevel: activeReasoningLevel,
         evalLanguage: evalLang,
         skill: session.type,
         typologyLabel: typologyMeta ? typologyMeta.title[evalLang] : undefined,
         activityTitle: session.title,
+        deliveryDate: session.date,
         exerciseContext: session.context,
         referenceImages: reusedRefImages.length > 0 ? reusedRefImages : undefined,
         rubric: activeRubric,
@@ -972,6 +1154,12 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
         : `eval-${Date.now()}`;
 
     const isDocxSubmission = inputMode === 'image' && individualDocx !== null;
+    const computedAxisScores = buildAxisScoresFromEvaluation(
+      session.asignatura,
+      effectiveEvaluatedAxes.length > 0 ? effectiveEvaluatedAxes : undefined,
+      draft.criteria,
+      draft.finalScore
+    );
 
     const record: EvaluationRecord = {
       id: recordId,
@@ -982,6 +1170,14 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
       modalidad: skillToModalityEs(session.type),
       type: session.type,
       typology: session.type === 'writing' ? session.typology : undefined,
+      inguruneTopicId: session.inguruneTopicId,
+      inguruneTopicTitle: session.inguruneTopicTitle,
+      mathAxis: session.mathAxis,
+      ...(effectiveEvaluatedAxes.length > 0 ? { evaluatedAxes: effectiveEvaluatedAxes } : {}),
+      ...(computedAxisScores ? { axisScores: computedAxisScores } : {}),
+      mathTopicId: session.mathTopicId,
+      mathTopicTitle: session.mathTopicTitle,
+      source: 'ai_rubric',
       rubricId: activeRubric.id,
       rubricTitle: activeRubric.title,
       language: evalLang,
@@ -1015,7 +1211,8 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
         : {}),
       ...(draft.emailSentAt ? { emailSentAt: draft.emailSentAt } : {}),
       modelUsed: settings.geminiModel,
-      reasoningLevel: 'medium',
+      actualModelUsed: draft.actualModelUsed || settings.geminiModel,
+      reasoningLevel: activeReasoningLevel,
       createdAt: new Date().toISOString(),
     };
 
@@ -1123,7 +1320,7 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
             )}
           </div>
 
-          {/* Evaluation Mode Tabs: Batch Multi-JPG Photos vs Individual Student */}
+          {/* Evaluation Mode Tabs: AI Batch, Teacher-Graded Scan, Manual Grades, and Individual */}
           <div className="flex flex-wrap items-center gap-2 border-b border-[#E5E9EF] pb-3.5">
             <button
               type="button"
@@ -1138,6 +1335,34 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
               <Images className={`h-4 w-4 ${evalMode === 'batch' ? 'text-[#00D09C]' : 'text-slate-500'}`} />
               {t.history.lateModal.batchTab}
             </button>
+            <button
+              type="button"
+              disabled={batchProcessing || evaluating}
+              onClick={() => setEvalMode('graded_scan')}
+              className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-extrabold transition ${
+                evalMode === 'graded_scan'
+                  ? 'bg-[#111A21] text-white shadow-sm'
+                  : 'bg-[#F2F4F7] text-slate-700 hover:bg-slate-200/70'
+              }`}
+            >
+              <ScanLine className={`h-4 w-4 ${evalMode === 'graded_scan' ? 'text-[#00D09C]' : 'text-slate-500'}`} />
+              {t.subjects.evalModes.gradedScanTitle}
+            </button>
+            {isNonLanguageSession && (
+              <button
+                type="button"
+                disabled={batchProcessing || evaluating}
+                onClick={() => setEvalMode('manual')}
+                className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-extrabold transition ${
+                  evalMode === 'manual'
+                    ? 'bg-[#111A21] text-white shadow-sm'
+                    : 'bg-[#F2F4F7] text-slate-700 hover:bg-slate-200/70'
+                }`}
+              >
+                <ClipboardEdit className={`h-4 w-4 ${evalMode === 'manual' ? 'text-[#00D09C]' : 'text-slate-500'}`} />
+                {t.subjects.evalModes.manualTitle}
+              </button>
+            )}
             <button
               type="button"
               disabled={batchProcessing || evaluating}
@@ -1181,6 +1406,27 @@ export const AddLateSubmissionModal: React.FC<AddLateSubmissionModalProps> = ({
               testTitle={session.title}
               onNotify={onNotify}
               t={t}
+            />
+          ) : evalMode === 'graded_scan' ? (
+            <GradedExamScanPanel
+              groupStudents={groupStudents}
+              userApiKey={settings.geminiApiKey}
+              hasApiKey={hasApiKey}
+              qualityMode={settings.imageQualityMode || 'economy'}
+              evalLanguage={evalLang}
+              lang={lang}
+              t={t}
+              onOpenSettings={onOpenSettings}
+              onSaveScannedGrades={handleSaveLateGradedScans}
+              onNotify={onNotify}
+            />
+          ) : evalMode === 'manual' ? (
+            <ManualGradeEntryPanel
+              groupStudents={groupStudents}
+              evaluatedAxes={effectiveEvaluatedAxes}
+              lang={lang}
+              t={t}
+              onSaveManualGrades={handleSaveLateManualGrades}
             />
           ) : (
             <div className="space-y-4">

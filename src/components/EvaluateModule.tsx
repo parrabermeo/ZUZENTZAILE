@@ -80,6 +80,7 @@ import {
   getAllowedGroupsForSubject,
   getAllowedSubjectsForClass,
   getAllowedSubjectsForTeacher,
+  getAssignedGroupForSubject,
 } from '../config/teacherPermissions';
 import {
   buildAxisScoresFromEvaluation,
@@ -291,7 +292,6 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const refPhotoInputRef = useRef<HTMLInputElement>(null);
   const step1Ref = useRef<HTMLDivElement>(null);
-  const step2Ref = useRef<HTMLDivElement>(null);
   const step3Ref = useRef<HTMLDivElement>(null);
   const step4Ref = useRef<HTMLDivElement>(null);
   const step5Ref = useRef<HTMLDivElement>(null);
@@ -312,8 +312,9 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
   const [selectedMathAxis, setSelectedMathAxis] = useState<MathAxisId>('zenbakikuntza');
   const [selectedMathAxes, setSelectedMathAxes] = useState<MathIndicatorId[]>(['ZE']);
   const [selectedMathTopicId, setSelectedMathTopicId] = useState<string>('');
+  // Default to "IA bidez zuzendu" (Corregir con IA) while keeping Zuzendutako proba irakurri & Nota eskuz sartu accessible
   const [subjectEvalMode, setSubjectEvalMode] = useState<'manual' | 'graded_scan' | 'ai_rubric'>(
-    'manual'
+    'ai_rubric'
   );
   const [deliveryDate, setDeliveryDate] = useState<string>(() => getTodayIsoDate());
   const [typology, setTypology] = useState<TextTypologyId>('narrative');
@@ -443,22 +444,17 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
 
   const isNonLanguage = selectedSubject !== null && !isLanguageSubject(selectedSubject);
 
-  const visibleGroupsForStep2 = useMemo(() => {
-    if (!selectedSubject) return [];
-    const allowed = getAllowedGroupsForSubject(teacherEmail, groups, selectedSubject);
-    return allowed.length > 0 ? allowed : groups;
-  }, [groups, teacherEmail, selectedSubject]);
-
   const selectedGroupObj = useMemo(
     () => groups.find((g) => g.id === selectedGroupId),
     [groups, selectedGroupId]
   );
 
-  // Step 1 change -> reset Steps 2, 3, 4, 5 to guarantee consistent progressive selection
+  // Step 1 change -> auto-assign the teacher's unique Talde/group for that subject and reset Steps 2-4
   const handleSelectSubjectStep1 = (subject: SubjectId) => {
     if (selectedSubject === subject) return;
+    const assignedGroup = getAssignedGroupForSubject(teacherEmail, groups, subject);
     setSelectedSubject(subject);
-    setSelectedGroupId('');
+    setSelectedGroupId(assignedGroup?.id || '');
     setSelectedSkill(null);
     setSelectedInguruneTopic(null);
     setSelectedInguruneAxes(['OJ', 'OJE']);
@@ -466,6 +462,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
     setSelectedMathTopicId('');
     setSelectedMathAxis('zenbakikuntza');
     setSelectedMathAxes(['ZE']);
+    setSubjectEvalMode('ai_rubric');
     setActivityTitle('');
     setTitleError(false);
     setSelectedRubricId('base');
@@ -478,27 +475,16 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
     handleClearBatchPhotos();
   };
 
-  // Step 2 change -> reset Steps 3, 4, 5
-  const handleSelectGroupStep2 = (nextGroupId: string) => {
-    if (selectedGroupId === nextGroupId) return;
-    setSelectedGroupId(nextGroupId);
-    setSelectedSkill(null);
-    setSelectedInguruneTopic(null);
-    setSelectedInguruneAxes(['OJ', 'OJE']);
-    setSelectedMathBlock(null);
-    setSelectedMathTopicId('');
-    setSelectedMathAxis('zenbakikuntza');
-    setSelectedMathAxes(['ZE']);
-    setActivityTitle('');
-    setTitleError(false);
-    setSelectedRubricId('base');
-    setRubricOpen(false);
-    setSelectedStudentId('');
-    setSessionEvaluatedIds({});
-    setDraft(null);
-    clearWorkForNextStudent();
-    handleClearBatchPhotos();
-  };
+  // Ensure group stays synced if groups hydrate asynchronously after subject is selected
+  useEffect(() => {
+    if (!selectedSubject) return;
+    if (!selectedGroupId || !groups.some((g) => g.id === selectedGroupId)) {
+      const assignedGroup = getAssignedGroupForSubject(teacherEmail, groups, selectedSubject);
+      if (assignedGroup) {
+        setSelectedGroupId(assignedGroup.id);
+      }
+    }
+  }, [selectedSubject, selectedGroupId, groups, teacherEmail]);
 
   const groupStudents = useMemo(
     () =>
@@ -801,7 +787,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
     }
     if (isLanguageSubject(selectedSubject) && !selectedSkill) {
       onNotify(t.evaluate.chooseSkillFirst, 'warning');
-      step2Ref.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      step3Ref.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return false;
     }
     if (!activityTitle.trim()) {
@@ -831,6 +817,16 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
     const mathTopicMeta =
       activeSubject === 'matematika' ? getMathTopicById(selectedMathTopicId) : undefined;
 
+    const effectiveEvalMode: 'ai_rubric' | 'graded_scan' | 'manual' = isNonLanguage
+      ? subjectEvalMode
+      : 'ai_rubric';
+    const testSource =
+      effectiveEvalMode === 'graded_scan'
+        ? 'teacher_graded_scan'
+        : effectiveEvalMode === 'manual'
+          ? 'manual'
+          : 'ai_rubric';
+
     const testDef: SavedTestDefinition = {
       id,
       groupId: selectedGroupId,
@@ -845,6 +841,10 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
       ...(activeEvaluatedAxes.length > 0 ? { evaluatedAxes: activeEvaluatedAxes } : {}),
       mathTopicId: mathTopicMeta?.id,
       mathTopicTitle: mathTopicMeta?.fullLabel,
+      source: testSource,
+      preferredEvalMode: effectiveEvalMode,
+      uploadStatus: 'pending_uploads',
+      photosPending: true,
       language: evalLang,
       title: activityTitle.trim(),
       rubricId: activeRubric.id,
@@ -984,7 +984,14 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
         evalLanguage: evalLang,
         skill,
         typologyLabel: typologyMeta ? typologyMeta.title[evalLang] : undefined,
+        topicOrBlockDesc:
+          activeSubject === 'ingurune'
+            ? getInguruneTopicById(effectiveInguruneTopic)?.title
+            : activeSubject === 'matematika'
+              ? getMathTopicById(selectedMathTopicId)?.fullLabel
+              : undefined,
         activityTitle: effectiveTitle,
+        deliveryDate,
         exerciseContext,
         referenceImages: referencePhotos.length > 0 ? referencePhotos : undefined,
         rubric: activeRubric,
@@ -1422,7 +1429,14 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
             evalLanguage: evalLang,
             skill,
             typologyLabel: typologyMeta ? typologyMeta.title[evalLang] : undefined,
+            topicOrBlockDesc:
+              activeSubject === 'ingurune'
+                ? getInguruneTopicById(effectiveInguruneTopic)?.title
+                : activeSubject === 'matematika'
+                  ? getMathTopicById(selectedMathTopicId)?.fullLabel
+                  : undefined,
             activityTitle: effectiveTitle,
+            deliveryDate,
             exerciseContext,
             referenceImages: referencePhotos.length > 0 ? referencePhotos : undefined,
             rubric: activeRubric,
@@ -1496,7 +1510,14 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
             evalLanguage: evalLang,
             skill,
             typologyLabel: typologyMeta ? typologyMeta.title[evalLang] : undefined,
+            topicOrBlockDesc:
+              activeSubject === 'ingurune'
+                ? getInguruneTopicById(effectiveInguruneTopic)?.title
+                : activeSubject === 'matematika'
+                  ? getMathTopicById(selectedMathTopicId)?.fullLabel
+                  : undefined,
             activityTitle: effectiveTitle,
+            deliveryDate,
             exerciseContext,
             referenceImages: referencePhotos.length > 0 ? referencePhotos : undefined,
             rubric: activeRubric,
@@ -2024,12 +2045,11 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
     return true;
   };
 
-  // Progressive 5-step wizard completion states:
-  // Step 1: Subject -> Step 2: Class -> Step 3: Skill / Ingurune Topic / Math Block+Topic -> Step 4: Title & Date -> Step 5: Mode & Upload
-  const step1Done = selectedSubject !== null;
-  const step2Done = step1Done && selectedGroupId !== '';
+  // Progressive 4-step wizard completion states (Talde is auto-assigned from Step 1):
+  // Step 1: Subject (auto Talde) -> Step 2: Skill / Ingurune Topic / Math Block+Topic -> Step 3: Title & Date -> Step 4: Mode & Upload
+  const step1Done = selectedSubject !== null && selectedGroupId !== '';
   const step3Done =
-    step2Done &&
+    step1Done &&
     (selectedSubject === 'ingurune'
       ? selectedInguruneTopic !== null
       : selectedSubject === 'matematika'
@@ -2047,23 +2067,20 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
       ? batchItems.length > 0 && batchItems.every((i) => i.saved)
       : savedForCurrentStudent;
 
-  const activeStep: 1 | 2 | 3 | 4 | 5 = !step1Done
+  const activeStep: 1 | 2 | 3 | 4 = !step1Done
     ? 1
-    : !step2Done
+    : !step3Done
       ? 2
-      : !step3Done
+      : !step4Done
         ? 3
-        : !step4Done
-          ? 4
-          : 5;
+        : 4;
 
-  const scrollToStep = (num: 1 | 2 | 3 | 4 | 5) => {
+  const scrollToStep = (num: 1 | 2 | 3 | 4) => {
     const map = {
       1: step1Ref,
-      2: step2Ref,
-      3: step3Ref,
-      4: step4Ref,
-      5: step5Ref,
+      2: step3Ref,
+      3: step4Ref,
+      4: step5Ref,
     } as const;
     map[num].current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
@@ -2077,12 +2094,6 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
     },
     {
       num: 2 as const,
-      label: lang === 'eu' ? 'Gela' : 'Clase',
-      done: step2Done,
-      reachable: step1Done,
-    },
-    {
-      num: 3 as const,
       label:
         selectedSubject === 'matematika'
           ? lang === 'eu'
@@ -2096,16 +2107,16 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
               ? 'Trebetasuna'
               : 'Destreza',
       done: step3Done,
-      reachable: step2Done,
+      reachable: step1Done,
     },
     {
-      num: 4 as const,
+      num: 3 as const,
       label: lang === 'eu' ? 'Izenburua / Data' : 'Título / Fecha',
       done: step4Done,
       reachable: step3Done,
     },
     {
-      num: 5 as const,
+      num: 4 as const,
       label: lang === 'eu' ? 'Ebaluazioa' : 'Evaluación',
       done: step5Done,
       reachable: step4Done,
@@ -2156,7 +2167,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
             {t.nav.evaluate}
           </h2>
           <span className="inline-flex items-center rounded-full bg-[#111A21] px-2.5 py-0.5 text-[11px] font-extrabold text-[#00D09C] tabular-nums shrink-0">
-            {activeStep} / 5
+            {activeStep} / 4
           </span>
           {step4Done && groupStudents.length > 0 && evaluatedMap.size > 0 && (
             <span className="rounded-full bg-[#00D09C]/15 border border-[#00D09C]/30 px-2.5 py-0.5 text-[11px] font-extrabold text-[#008663] tabular-nums shrink-0">
@@ -2224,9 +2235,17 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
           <div className="flex items-center gap-2.5">
             {renderStepBadge(1, step1Done, !step1Done)}
             <div>
-              <h3 className="text-xs font-extrabold text-[#111A21]">
-                1. {t.subjects.label}
-              </h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-xs font-extrabold text-[#111A21]">
+                  1. {t.subjects.label}
+                </h3>
+                {step1Done && selectedGroupObj && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#111A21] px-2.5 py-0.5 text-[10px] font-extrabold text-[#00D09C]">
+                    <Users className="h-3 w-3 shrink-0" />
+                    <span>{selectedGroupObj.name}</span>
+                  </span>
+                )}
+              </div>
               {!step1Done && (
                 <p className="text-[11px] text-[#008663] font-semibold">{t.evaluate.step1Hint}</p>
               )}
@@ -2292,73 +2311,8 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
         </div>
       </div>
 
-      {/* PASO 2 — Clase / Grupo (Gela) — Revealed ONLY after Step 1 */}
+      {/* PASO 2 — Destreza (Euskara/Castellano) | Gaia (Ingurune) | Blokea -> Gaia (Matematika) — Revealed directly after Step 1 (Talde auto-assigned) */}
       {step1Done && (
-        <div
-          ref={step2Ref}
-          className={`panel-slide-down rounded-2xl border bg-white px-5 py-4 shadow-[0_2px_14px_rgba(17,26,33,0.05)] transition-all duration-300 ${
-            !step2Done
-              ? 'border-[#00D09C] ring-2 ring-[#00D09C]/25'
-              : 'border-[#111A21]/[0.06]'
-          }`}
-        >
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-2.5">
-              {renderStepBadge(2, step2Done, !step2Done)}
-              <div>
-                <h3 className="text-xs font-extrabold text-[#111A21]">
-                  2. {t.evaluate.groupLabel}
-                </h3>
-                {!step2Done && (
-                  <p className="text-[11px] text-[#008663] font-semibold">
-                    {lang === 'eu'
-                      ? 'Hautatu zein gelatan egingo den proba'
-                      : 'Selecciona la clase / grupo para esta prueba'}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {visibleGroupsForStep2.map((g) => {
-                const selected = selectedGroupId === g.id;
-                const count = students.filter((s) => s.groupId === g.id).length;
-                return (
-                  <button
-                    key={g.id}
-                    type="button"
-                    onClick={() => handleSelectGroupStep2(g.id)}
-                    className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-extrabold transition-all duration-200 ${
-                      selected
-                        ? 'border-[#111A21] bg-[#111A21] text-white shadow-xs'
-                        : 'border-transparent bg-[#F2F4F7] text-[#111A21] hover:bg-[#E7ECF0]'
-                    }`}
-                  >
-                    <Users
-                      className={`h-3.5 w-3.5 shrink-0 ${
-                        selected ? 'text-[#00D09C]' : 'text-[#00A87E]'
-                      }`}
-                    />
-                    <span>{g.name}</span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ${
-                        selected
-                          ? 'bg-[#00D09C]/20 text-[#00D09C]'
-                          : 'bg-white text-slate-600'
-                      }`}
-                    >
-                      {t.students.studentCount(count)}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* PASO 3 — Destreza (Euskara/Castellano) | Gaia (Ingurune) | Blokea -> Gaia (Matematika) — Revealed ONLY after Step 2 */}
-      {step2Done && (
         <div
           ref={step3Ref}
           className={`panel-slide-down rounded-2xl border bg-white px-5 py-4 shadow-[0_2px_14px_rgba(17,26,33,0.05)] space-y-3.5 transition-all duration-300 ${
@@ -2370,10 +2324,10 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
           {selectedSubject === 'ingurune' ? (
             <div className="space-y-3">
               <div className="flex items-center gap-2.5">
-                {renderStepBadge(3, step3Done, !step3Done)}
+                {renderStepBadge(2, step3Done, !step3Done)}
                 <div>
                   <h3 className="text-xs font-extrabold text-[#111A21]">
-                    3. {t.subjects.inguruneTopicLabel}
+                    2. {t.subjects.inguruneTopicLabel}
                   </h3>
                   {!step3Done && (
                     <p className="text-[11px] text-[#008663] font-semibold">
@@ -2480,10 +2434,10 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
           ) : selectedSubject === 'matematika' ? (
             <div className="space-y-3.5">
               <div className="flex items-center gap-2.5">
-                {renderStepBadge(3, step3Done, !step3Done)}
+                {renderStepBadge(2, step3Done, !step3Done)}
                 <div>
                   <h3 className="text-xs font-extrabold text-[#111A21]">
-                    3.{' '}
+                    2.{' '}
                     {lang === 'eu'
                       ? 'Liburuko Blokea eta Gaia (Matematika)'
                       : 'Bloque y Tema del libro (Matematika)'}
@@ -2631,10 +2585,10 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
             <>
               <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-2.5">
-                  {renderStepBadge(3, step3Done, !step3Done)}
+                  {renderStepBadge(2, step3Done, !step3Done)}
                   <div>
                     <h3 className="text-xs font-extrabold text-[#111A21]">
-                      3. {t.evaluate.compactStep2}
+                      2. {t.evaluate.compactStep2}
                     </h3>
                     {!step3Done && (
                       <p className="text-[11px] text-[#008663] font-semibold">
@@ -2791,10 +2745,10 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              {renderStepBadge(4, step4Done, !step4Done)}
+              {renderStepBadge(3, step4Done, !step4Done)}
               <div>
                 <h3 className="text-xs font-extrabold text-[#111A21]">
-                  4.{' '}
+                  3.{' '}
                   {lang === 'eu'
                     ? 'Probaren datuak (Izenburua eta Data)'
                     : 'Datos de la prueba (Título y Fecha)'}
@@ -2918,9 +2872,9 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              {renderStepBadge(5, step5Done, !step5Done)}
+              {renderStepBadge(4, step5Done, !step5Done)}
               <h3 className="text-xs font-extrabold text-[#111A21]">
-                5.{' '}
+                4.{' '}
                 {isNonLanguage
                   ? lang === 'eu'
                     ? 'Ebaluazio-modua eta noten sarrera'
@@ -2934,10 +2888,14 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                 type="button"
                 onClick={handleSaveTestWithoutWork}
                 disabled={batchProcessing || evaluating}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[#F2F4F7] px-3.5 py-1.5 text-[11px] font-bold text-[#111A21] hover:bg-[#E7ECF0] transition disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#00D09C]/40 bg-[#00D09C]/12 px-3.5 py-1.5 text-[11px] font-extrabold text-[#0B5A46] hover:bg-[#00D09C]/22 transition disabled:opacity-50"
               >
                 <BookmarkPlus className="h-3.5 w-3.5 text-[#00A87E] shrink-0" />
-                <span>{t.evaluate.saveWithoutWorkBtn}</span>
+                <span>
+                  {lang === 'eu'
+                    ? 'Gorde proba argazkirik gabe (gero igotzeko)'
+                    : 'Guardar prueba sin fotos (subir después)'}
+                </span>
               </button>
 
               {groupStudents.length > 0 && (!isNonLanguage || subjectEvalMode === 'ai_rubric') && (
@@ -3159,17 +3117,17 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
           </div>
         ) : (
           <div className="space-y-4">
-            {/* 3 Evaluation Modes exclusively for Ingurune & Matematika */}
+            {/* 3 Evaluation Modes exclusively for Ingurune & Matematika (IA bidez zuzendu default first!) */}
             {isNonLanguage && (
               <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                 {(
                   [
                     {
-                      id: 'manual' as const,
-                      title: t.subjects.evalModes.manualTitle,
-                      badge: t.subjects.evalModes.manualBadge,
-                      desc: t.subjects.evalModes.manualDesc,
-                      icon: ClipboardEdit,
+                      id: 'ai_rubric' as const,
+                      title: t.subjects.evalModes.aiRubricTitle,
+                      badge: t.subjects.evalModes.aiRubricBadge,
+                      desc: t.subjects.evalModes.aiRubricDesc,
+                      icon: Sparkles,
                     },
                     {
                       id: 'graded_scan' as const,
@@ -3179,11 +3137,11 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                       icon: ScanLine,
                     },
                     {
-                      id: 'ai_rubric' as const,
-                      title: t.subjects.evalModes.aiRubricTitle,
-                      badge: t.subjects.evalModes.aiRubricBadge,
-                      desc: t.subjects.evalModes.aiRubricDesc,
-                      icon: Sparkles,
+                      id: 'manual' as const,
+                      title: t.subjects.evalModes.manualTitle,
+                      badge: t.subjects.evalModes.manualBadge,
+                      desc: t.subjects.evalModes.manualDesc,
+                      icon: ClipboardEdit,
                     },
                   ] as const
                 ).map((mode) => {
@@ -3340,6 +3298,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                 t={t}
                 onOpenSettings={onOpenSettings}
                 onSaveScannedGrades={handleSaveGradedScans}
+                onSaveWithoutPhotos={handleSaveTestWithoutWork}
                 onNotify={onNotify}
               />
             ) : inputMode === 'photo_batch' ? (

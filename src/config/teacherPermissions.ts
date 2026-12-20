@@ -10,8 +10,9 @@ const ALL_SUBJECTS: SubjectId[] = ['euskera', 'castellano', 'ingurune', 'matemat
 
 /**
  * Per-teacher visibility and authoring permissions by normalized class key.
+ * Each teacher has a unique class assigned per subject:
  * - parra.ander@ignacioaldekoa.net: LH 6A -> Castellano, LH 6B -> Euskera, Ingurune, Matematika
- * - oguiza.aritz@ignacioaldekoa.net: LH 6A -> Euskera, LH 6B -> Castellano
+ * - oguiza.aritz@ignacioaldekoa.net: LH 6A -> Euskera, Ingurune, Matematika, LH 6B -> Castellano
  */
 const TEACHER_CLASS_SUBJECT_PERMISSIONS: Record<string, Record<string, SubjectId[]>> = {
   'parra.ander@ignacioaldekoa.net': {
@@ -19,7 +20,7 @@ const TEACHER_CLASS_SUBJECT_PERMISSIONS: Record<string, Record<string, SubjectId
     lh6b: ['euskera', 'ingurune', 'matematika'],
   },
   'oguiza.aritz@ignacioaldekoa.net': {
-    lh6a: ['euskera'],
+    lh6a: ['euskera', 'ingurune', 'matematika'],
     lh6b: ['castellano'],
   },
 };
@@ -125,6 +126,21 @@ export function getAllowedGroupsForSubject(
   subject: SubjectId
 ): ClassGroup[] {
   return groups.filter((g) => canTeacherViewClassSubject(teacherEmail, g.name, subject));
+}
+
+/**
+ * Resolves the single automatically-assigned ClassGroup for a teacher + subject pair:
+ * - Ander: LH 6B -> Euskara/Ingurune/Matematika; LH 6A -> Castellano
+ * - Aritz: LH 6A -> Euskara/Ingurune/Matematika; LH 6B -> Castellano
+ */
+export function getAssignedGroupForSubject(
+  teacherEmail: string | null | undefined,
+  groups: ClassGroup[],
+  subject: SubjectId
+): ClassGroup | null {
+  const allowed = getAllowedGroupsForSubject(teacherEmail, groups, subject);
+  if (allowed.length > 0) return allowed[0];
+  return groups[0] || null;
 }
 
 /**

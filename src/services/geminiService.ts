@@ -128,6 +128,7 @@ function isRetryableGeminiError(err: unknown): boolean {
 
 export interface ResilientGeminiCallParams {
   ai: GoogleGenAI;
+  systemInstruction?: string;
   contents: Array<{ role: string; parts: Part[] }> | string;
   responseSchema?: Schema;
   responseMimeType?: string;
@@ -196,6 +197,7 @@ export async function callGeminiWithResilience(params: ResilientGeminiCallParams
 
     try {
       const baseConfig: Record<string, unknown> = {
+        ...(params.systemInstruction ? { systemInstruction: params.systemInstruction } : {}),
         ...(params.responseMimeType || params.responseSchema
           ? { responseMimeType: params.responseMimeType || 'application/json' }
           : {}),
@@ -836,7 +838,9 @@ export interface EvaluateStudentWorkParams {
   evalLanguage: Language;
   skill: SkillMode;
   typologyLabel?: string;
+  topicOrBlockDesc?: string;
   activityTitle: string;
+  deliveryDate?: string;
   exerciseContext?: string;
   referenceImages?: UploadedImageInput[];
   rubric: Rubric;
@@ -860,28 +864,34 @@ const CONCISE_JSON_RULES = `REGLAS DE CONCISIÓN (OBLIGATORIAS):
 - correccionLinguistica: lista SOLO errores reales detectados ("original" -> "correccion"), con explicacion ultra-breve (máx. 6 palabras), sin párrafos largos.
 - feedbackAlumno: 2-3 frases cercanas y claras dirigidas al alumno.`;
 
-export async function evaluateStudentWorkWithAI(
-  params: EvaluateStudentWorkParams
-): Promise<AiEvaluationDraft> {
-  const ai = createGeminiClient(params.userApiKey);
-  const isDigitalDocx = Boolean(params.isDigitalDocx);
-  const isReusedTranscription = Boolean(params.reusedTranscription && params.studentText?.trim());
-  // Never send image inlineData for digital Word (.docx) or when reusing saved transcription
-  const hasImages =
-    !isDigitalDocx && !isReusedTranscription && Boolean(params.images && params.images.length > 0);
-  const hasReferenceImages = Boolean(params.referenceImages && params.referenceImages.length > 0);
-  const hasReferenceText = Boolean(params.exerciseContext?.trim());
-  const langName = params.evalLanguage === 'eu' ? 'Euskara (Batua)' : 'Castellano';
+interface StaticEvaluationPrefixParams {
+  evalLanguage: Language;
+  subject: SubjectId;
+  skill: SkillMode;
+  typologyLabel?: string;
+  topicOrBlockDesc?: string;
+  activityTitle: string;
+  exerciseContext?: string;
+  referenceImagesCount: number;
+  rubric: Rubric;
+  schemaMode: 'single' | 'batch_roster';
+  roster?: Student[];
+}
 
-  const rubricBlock = params.rubric.criteria
-    .map(
-      (c) =>
-        `- id:"${c.id}" [${c.code}] ${c.name} (${c.weight}pt) | N1:${c.levels[1]} | N2:${c.levels[2]} | N3:${c.levels[3]} | N4:${c.levels[4]}`
-    )
-    .join('\n');
+/**
+ * Builds a 100% STATIC, byte-identical `systemInstruction` prefix for Gemini implicit prompt caching.
+ * Contains ONLY fixed context shared across all requests in a batch:
+ * - Evaluator role, output language, strict JSON rules, full unabridged rubric + topic/block description,
+ *   fixed reference statement, and (for batch roster mode) deterministic sorted classroom roster.
+ * NEVER includes variable per-student data (no student name, no photo index, no timestamp, no unique IDs).
+ */
+function buildStaticEvaluationSystemInstruction(params: StaticEvaluationPrefixParams): string {
+  const langName =
+    params.evalLanguage === 'eu' ? 'Euskara (Batua, hezkuntza-erregistroa)' : 'Castellano';
+  const safeCriteria = Array.isArray(params.rubric?.criteria) ? params.rubric.criteria : [];
+  const effectiveSubject = params.subject;
+  const isLangSubj = effectiveSubject === 'euskera' || effectiveSubject === 'castellano';
 
-  const effectiveSubject: SubjectId =
-    params.rubric.asignatura || (params.evalLanguage === 'es' ? 'castellano' : 'euskera');
   const subjectLabel =
     effectiveSubject === 'ingurune'
       ? 'Ingurune (Ciencias de la Naturaleza · LH6)'
@@ -890,9 +900,10 @@ export async function evaluateStudentWorkWithAI(
         : params.evalLanguage === 'eu'
           ? 'Euskara'
           : 'Lengua Castellana';
+
   const modalityLabel =
     effectiveSubject === 'ingurune' || effectiveSubject === 'matematika'
-      ? params.rubric.topic || params.rubric.title
+      ? params.topicOrBlockDesc || params.rubric.topic || params.rubric.title
       : params.skill === 'writing'
         ? `Idazmena (${params.typologyLabel || 'Expresión Escrita'})`
         : 'Irakurmena (Comprensión Escrita)';
@@ -906,16 +917,152 @@ export async function evaluateStudentWorkWithAI(
           ? 'Foco lingüístico Euskara LH6: ortografia (h, s/z/x, ts/tz/tx, puntuazioa), deklinabidea (ergatiboa -k), aditza, hiztegia.'
           : 'Foco lingüístico Castellano 6º EP: tildes, ortografía (b/v, h, g/j, puntuación), concordancia, léxico.';
 
+  const rubricBlock = safeCriteria
+    .map(
+      (c) =>
+        `- id:"${c.id}" [${c.code}] ${c.name} (${c.weight}pt) | N1:${c.levels[1]} | N2:${c.levels[2]} | N3:${c.levels[3]} | N4:${c.levels[4]}`
+    )
+    .join('\n');
+
+  const hasReferenceText = Boolean(params.exerciseContext?.trim());
+  const hasReferenceImages = params.referenceImagesCount > 0;
   const referenceDirectiveBlock =
     hasReferenceText || hasReferenceImages
-      ? `\nREFERENCIA: ${REFERENCE_TRUTH_DIRECTIVE}${
-          hasReferenceImages ? ` (${params.referenceImages!.length} img adjunta(s)).` : ''
+      ? `\nREFERENCIA DE LA PRUEBA: ${REFERENCE_TRUTH_DIRECTIVE}${
+          hasReferenceImages
+            ? ` (${params.referenceImagesCount} imagen(es) de referencia adjuntas antes de la entrega del alumno).`
+            : ''
         }`
       : '';
 
   const contextSection = hasReferenceText
-    ? `\nENUNCIADO:\n"""\n${params.exerciseContext!.trim()}\n"""`
+    ? `\nENUNCIADO / TEXTO BASE:\n"""\n${params.exerciseContext!.trim()}\n"""`
     : '';
+
+  let rosterSection = '';
+  let batchRules = '';
+  if (params.schemaMode === 'batch_roster') {
+    const sortedRoster = [...(Array.isArray(params.roster) ? params.roster : [])].sort((a, b) =>
+      a.id.localeCompare(b.id)
+    );
+    const rosterBlock = sortedRoster
+      .map((s) => {
+        const pendingForSubject = !isLangSubj
+          ? null
+          : params.evalLanguage === 'eu'
+            ? s.pendingSubjects?.euskera ?? null
+            : s.pendingSubjects?.lengua ?? null;
+        return `- studentId: "${s.id}" | Código: ${s.code} | Nombre completo: "${s.fullName}"${
+          s.tags.length > 0 ? ` | Etiquetas: ${s.tags.join(', ')}` : ''
+        }${
+          pendingForSubject
+            ? ` | ASIGNATURA PENDIENTE DE CURSO ANTERIOR: ${
+                params.evalLanguage === 'eu' ? 'Euskera' : 'Lengua Castellana'
+              } ${pendingForSubject}`
+            : ''
+        }`;
+      })
+      .join('\n');
+
+    const hasAnyPending =
+      isLangSubj &&
+      sortedRoster.some((s) =>
+        params.evalLanguage === 'eu'
+          ? Boolean(s.pendingSubjects?.euskera)
+          : Boolean(s.pendingSubjects?.lengua)
+      );
+
+    rosterSection = `\n\nALUMNADO DEL GRUPO:\n${rosterBlock || '(Sin alumnos)'}`;
+    batchRules = `
+REGLAS DEL FORMATO LOTE JSON:
+1. Devuelve SOLO JSON válido con la clave raíz "evaluacionesLote" conteniendo el elemento de la entrega recibida (o [] si la hoja está completamente en blanco).
+2. Empareja el nombre del alumno (de la cabecera, archivo o indicación) con su exacto "studentId" de ALUMNADO DEL GRUPO (o "" y "unmatched" si no coincide).
+3. Evalúa estrictamente los ${safeCriteria.length} criterios usando su exacto "criterionId" (nivel 1-4) y calcula "notaFinal" ponderada sobre 10 (1 decimal).
+4. Para entregas digitales Word (.docx) o texto ya transcrito, deja "transcripcion": "" (ya conservamos el texto exacto). Para fotos manuscritas, transcribe fielmente en "transcripcion" manteniendo errores reales.
+5. ${linguisticFocus}${
+      hasAnyPending
+        ? `\n6. Si el alumno emparejado tiene ASIGNATURA PENDIENTE (LH4/LH5), incluye "valoracionPendiente" ({ cursoPendiente, suficiente, justificacion en ${langName} }).`
+        : ''
+    }`;
+  } else {
+    batchRules = `
+REGLAS DE EVALUACIÓN JSON:
+1. Devuelve SOLO JSON válido conforme al esquema solicitado.
+2. Evalúa estrictamente los ${safeCriteria.length} criterios usando su exacto "criterionId" (nivel 1-4) y calcula "notaFinal" ponderada sobre 10 (1 decimal).
+3. Para entregas digitales Word (.docx) o texto ya transcrito, deja "transcripcion": "". Para fotos manuscritas, transcribe fielmente en "transcripcion" manteniendo los errores reales del alumno.
+4. ${linguisticFocus}`;
+  }
+
+  return `Eres un docente evaluador especialista de 6º de Educación Primaria (LH6, Decreto 77/2023 CAPV).
+Evalúa ESTRICTAMENTE aplicando todos los criterios y descriptores de la rúbrica activa con rigor pedagógico.
+Idioma obligatorio de respuesta: ${langName}.
+Área: ${subjectLabel}
+Destreza / Tema / Bloque: ${modalityLabel}
+Actividad: ${params.activityTitle.trim() || 'LH6'}${referenceDirectiveBlock}${contextSection}
+
+RÚBRICA ACTIVA COMPLETA (escala 1-4, ponderada sobre 10):
+${rubricBlock}${rosterSection}
+${batchRules}
+${CONCISE_JSON_RULES}`;
+}
+
+function appendStaticReferenceImageParts(
+  parts: Part[],
+  referenceImages?: UploadedImageInput[]
+): void {
+  if (!referenceImages || referenceImages.length === 0) return;
+  referenceImages.forEach((refImg, idx) => {
+    parts.push({
+      text: `--- REFERENCIA DE LA PRUEBA (IMAGEN ${idx + 1} DE ${referenceImages.length}) ---`,
+    });
+    parts.push({
+      inlineData: {
+        mimeType: refImg.mimeType,
+        data: refImg.base64Data,
+      },
+    });
+  });
+}
+
+export async function evaluateStudentWorkWithAI(
+  params: EvaluateStudentWorkParams
+): Promise<AiEvaluationDraft> {
+  const ai = createGeminiClient(params.userApiKey);
+  const isDigitalDocx = Boolean(params.isDigitalDocx);
+  const isReusedTranscription = Boolean(params.reusedTranscription && params.studentText?.trim());
+  // Never send image inlineData for digital Word (.docx) or when reusing saved transcription
+  const hasImages =
+    !isDigitalDocx && !isReusedTranscription && Boolean(params.images && params.images.length > 0);
+  const langName = params.evalLanguage === 'eu' ? 'Euskara (Batua)' : 'Castellano';
+  const effectiveSubject: SubjectId =
+    params.rubric.asignatura || (params.evalLanguage === 'es' ? 'castellano' : 'euskera');
+
+  // 1. STATIC PREFIX (100% identical across evaluations of the same test -> maximizes prompt caching)
+  const systemInstruction = buildStaticEvaluationSystemInstruction({
+    evalLanguage: params.evalLanguage,
+    subject: effectiveSubject,
+    skill: params.skill,
+    typologyLabel: params.typologyLabel,
+    topicOrBlockDesc: params.topicOrBlockDesc,
+    activityTitle: params.activityTitle,
+    exerciseContext: params.exerciseContext,
+    referenceImagesCount: params.referenceImages?.length || 0,
+    rubric: params.rubric,
+    schemaMode: 'single',
+  });
+
+  // 2. Shared reference images first (static prefix), followed strictly by variable student payload at the end
+  const parts: Part[] = [];
+  appendStaticReferenceImageParts(parts, params.referenceImages);
+
+  const subjectLabel =
+    effectiveSubject === 'ingurune'
+      ? 'Ingurune'
+      : effectiveSubject === 'matematika'
+        ? 'Matematika'
+        : params.evalLanguage === 'eu'
+          ? 'Euskara'
+          : 'Lengua Castellana';
 
   const tagsNote =
     params.studentTags && params.studentTags.length > 0
@@ -934,55 +1081,39 @@ export async function evaluateStudentWorkWithAI(
       ? `\nPENDIENTE ${pendingGradeLabel} (${subjectLabel}): incluye "valoracionPendiente" ({ cursoPendiente:"${params.pendingCourse}", suficiente:boolean, justificacion:"2 frases en ${langName}" }).`
       : '';
 
-  const inputInstruction = isDigitalDocx
-    ? `ENTREGA WORD DIGITAL (.docx${params.sourceFileName ? `: ${params.sourceFileName}` : ''}, sin OCR):
+  const dateLine = params.deliveryDate ? `\nFecha de entrega: ${params.deliveryDate}` : '';
+
+  const variableHeader = `--- ENTREGA DEL ALUMNO ---
+Alumno: ${params.studentName}${dateLine}${tagsNote}${pendingSubjectDirective}`;
+
+  if (isDigitalDocx) {
+    parts.push({
+      text: `${variableHeader}
+Formato: Documento Word digital (.docx${params.sourceFileName ? `: ${params.sourceFileName}` : ''}, sin OCR). Deja "transcripcion": "".
+CONTENIDO DEL EXAMEN:
 """
 ${params.studentText?.trim() || ''}
-"""
-Evalúa ortografía, puntuación, coherencia y rúbrica con total precisión. Deja "transcripcion": "" (ya conservamos el texto exacto).`
-    : isReusedTranscription
-      ? `ENTREGA (transcripción guardada, reevaluación sin imagen):
-"""
-${params.studentText?.trim() || ''}
-"""
-Deja "transcripcion": "" (ya conservamos el texto guardado).`
-      : hasImages
-        ? `ENTREGA MANUSCRITA (${params.images!.length} foto(s)): transcribe fielmente en "transcripcion" manteniendo errores reales.${
-            params.studentText?.trim() ? `\nNota auxiliar: """${params.studentText.trim()}"""` : ''
-          }`
-        : `ENTREGA TEXTO:\n"""\n${params.studentText?.trim() || ''}\n"""\nDeja "transcripcion": "" (ya conservamos el texto).`;
-
-  const promptText = `Docente LH6 (Decreto 77/2023). Evalúa ESTRICTAMENTE con la rúbrica activa. Idioma respuesta: ${langName}.
-Área: ${subjectLabel} | Destreza: ${modalityLabel} | Alumno: ${params.studentName} | Actividad: ${params.activityTitle || 'LH6'}${referenceDirectiveBlock}${contextSection}${tagsNote}${pendingSubjectDirective}
-
-RÚBRICA ACTIVA (1-4, sobre 10):
-${rubricBlock}
-
-${inputInstruction}
-
-INSTRUCCIONES:
-1. Evalúa los ${params.rubric.criteria.length} criterios usando su exacto "criterionId" (nivel 1-4) y calcula "notaFinal" (1 decimal).
-2. ${linguisticFocus}
-${CONCISE_JSON_RULES}`;
-
-  const parts: Part[] = [{ text: promptText }];
-  if (hasReferenceImages) {
-    params.referenceImages!.forEach((refImg, idx) => {
-      parts.push({
-        text: `--- PRUEBA / LECTURA DE REFERENCIA (IMAGEN ${idx + 1} de ${params.referenceImages!.length}) ---`,
-      });
-      parts.push({
-        inlineData: {
-          mimeType: refImg.mimeType,
-          data: refImg.base64Data,
-        },
-      });
+"""`,
     });
-  }
-  if (hasImages) {
+  } else if (isReusedTranscription) {
+    parts.push({
+      text: `${variableHeader}
+Formato: Transcripción guardada (reevaluación sin imagen). Deja "transcripcion": "".
+CONTENIDO DEL EXAMEN:
+"""
+${params.studentText?.trim() || ''}
+"""`,
+    });
+  } else if (hasImages) {
+    parts.push({
+      text: `${variableHeader}
+Formato: Entrega manuscrita (${params.images!.length} imagen(es)). Transcribe fielmente en "transcripcion" manteniendo errores reales.${
+        params.studentText?.trim() ? `\nNota auxiliar: """${params.studentText.trim()}"""` : ''
+      }`,
+    });
     params.images!.forEach((img, idx) => {
       parts.push({
-        text: `--- HOJA / TRABAJO DEL ALUMNO (IMAGEN ${idx + 1} de ${params.images!.length}) ---`,
+        text: `--- HOJA DEL ALUMNO (${idx + 1}/${params.images!.length}) ---`,
       });
       parts.push({
         inlineData: {
@@ -991,11 +1122,21 @@ ${CONCISE_JSON_RULES}`;
         },
       });
     });
+  } else {
+    parts.push({
+      text: `${variableHeader}
+Formato: Texto escrito. Deja "transcripcion": "".
+CONTENIDO DEL EXAMEN:
+"""
+${params.studentText?.trim() || ''}
+"""`,
+    });
   }
 
   const evalModel = params.model || DEFAULT_GEMINI_MODEL;
   const { response, modelUsed } = await callGeminiWithResilience({
     ai,
+    systemInstruction,
     contents: [{ role: 'user', parts }],
     responseSchema: EVALUATION_RESPONSE_SCHEMA,
     preferredModel: evalModel,
@@ -1215,7 +1356,9 @@ export interface EvaluateBatchPhotoParams {
   evalLanguage: Language;
   skill: SkillMode;
   typologyLabel?: string;
+  topicOrBlockDesc?: string;
   activityTitle: string;
+  deliveryDate?: string;
   exerciseContext?: string;
   referenceImages?: UploadedImageInput[];
   rubric: Rubric;
@@ -1228,132 +1371,40 @@ export async function evaluateBatchPhotoWithAI(
   params: EvaluateBatchPhotoParams
 ): Promise<BatchEvaluationItem[]> {
   const ai = createGeminiClient(params.userApiKey);
-  const langName =
-    params.evalLanguage === 'eu' ? 'Euskara (Batua, hezkuntza-erregistroa)' : 'Castellano';
-
   const safeRoster = Array.isArray(params.roster) ? params.roster : [];
   const safeRubricCriteria = Array.isArray(params.rubric?.criteria) ? params.rubric.criteria : [];
-  const hasReferenceImages = Boolean(params.referenceImages && params.referenceImages.length > 0);
-  const hasReferenceText = Boolean(params.exerciseContext?.trim());
-
   const effectiveSubject: SubjectId =
     params.rubric.asignatura || (params.evalLanguage === 'es' ? 'castellano' : 'euskera');
-  const isLangSubj = effectiveSubject === 'euskera' || effectiveSubject === 'castellano';
 
-  const rosterBlock = safeRoster
-    .map((s) => {
-      const pendingForSubject = !isLangSubj
-        ? null
-        : params.evalLanguage === 'eu'
-          ? s.pendingSubjects?.euskera ?? null
-          : s.pendingSubjects?.lengua ?? null;
-      return `- studentId: "${s.id}" | Código: ${s.code} | Nombre completo: "${s.fullName}"${
-        s.tags.length > 0 ? ` | Etiquetas: ${s.tags.join(', ')}` : ''
-      }${
-        pendingForSubject
-          ? ` | ASIGNATURA PENDIENTE DE CURSO ANTERIOR: ${
-              params.evalLanguage === 'eu' ? 'Euskera' : 'Lengua Castellana'
-            } ${pendingForSubject}`
-          : ''
-      }`;
-    })
-    .join('\n');
+  // 1. STATIC PREFIX (100% identical for EVERY photo in the same classroom batch -> implicit caching)
+  const systemInstruction = buildStaticEvaluationSystemInstruction({
+    evalLanguage: params.evalLanguage,
+    subject: effectiveSubject,
+    skill: params.skill,
+    typologyLabel: params.typologyLabel,
+    topicOrBlockDesc: params.topicOrBlockDesc,
+    activityTitle: params.activityTitle,
+    exerciseContext: params.exerciseContext,
+    referenceImagesCount: params.referenceImages?.length || 0,
+    rubric: params.rubric,
+    schemaMode: 'batch_roster',
+    roster: safeRoster,
+  });
 
-  const hasAnyPendingInRoster =
-    isLangSubj &&
-    safeRoster.some((s) =>
-      params.evalLanguage === 'eu'
-        ? Boolean(s.pendingSubjects?.euskera)
-        : Boolean(s.pendingSubjects?.lengua)
-    );
-
-  const rubricBlock = safeRubricCriteria
-    .map(
-      (c) =>
-        `- id:"${c.id}" [${c.code}] ${c.name} (${c.weight}pt) | N1:${c.levels[1]} | N2:${c.levels[2]} | N3:${c.levels[3]} | N4:${c.levels[4]}`
-    )
-    .join('\n');
-
-  const subjectLabel =
-    effectiveSubject === 'ingurune'
-      ? 'Ingurune (Ciencias de la Naturaleza · LH6)'
-      : effectiveSubject === 'matematika'
-        ? 'Matematika (LH6)'
-        : params.evalLanguage === 'eu'
-          ? 'Euskara'
-          : 'Lengua Castellana';
-  const modalityLabel =
-    effectiveSubject === 'ingurune' || effectiveSubject === 'matematika'
-      ? params.rubric.topic || params.rubric.title
-      : params.skill === 'writing'
-        ? `Idazmena (${params.typologyLabel || 'Expresión Escrita'})`
-        : 'Irakurmena (Comprensión Escrita)';
-
-  const linguisticFocus =
-    effectiveSubject === 'ingurune'
-      ? 'Foco Ingurune LH6 (Decreto 77/2023): rigor científico/histórico, conceptos clave, mapas/esquemas y terminología en euskera.'
-      : effectiveSubject === 'matematika'
-        ? 'Foco Matematika LH6 (Decreto 77/2023): exactitud del cálculo, estrategias de resolución, unidades de medida y claridad del procedimiento.'
-        : params.evalLanguage === 'eu'
-          ? 'Foco lingüístico Euskara LH6: ortografia (h, s/z/x, ts/tz/tx, puntuazioa), deklinabidea (ergatiboa -k), aditza, hiztegia.'
-          : 'Foco lingüístico Castellano 6º EP: tildes, ortografía (b/v, h, g/j, puntuación), concordancia, léxico.';
-
-  const referenceDirectiveBlock =
-    hasReferenceText || hasReferenceImages
-      ? `\nREFERENCIA: ${REFERENCE_TRUTH_DIRECTIVE}${
-          hasReferenceImages
-            ? ` (${params.referenceImages!.length} img de referencia adjuntas ANTES de la hoja del alumno).`
-            : ''
-        }`
-      : '';
-
-  const contextSection = hasReferenceText
-    ? `\nENUNCIADO:\n"""\n${params.exerciseContext!.trim()}\n"""`
-    : '';
+  // 2. Shared reference images first, then ONLY variable per-sheet payload at the very end
+  const parts: Part[] = [];
+  appendStaticReferenceImageParts(parts, params.referenceImages);
 
   const photoLabel = String(params.photoNumber);
+  const dateLine = params.deliveryDate ? `\nFecha de entrega: ${params.deliveryDate}` : '';
+  const continuityLine = params.previousStudentHint
+    ? `\nContinuidad: la hoja anterior correspondía a "${params.previousStudentHint}". Marca "continuacionAlumnoAnterior": true SOLO si esta hoja NO tiene nombre nuevo y continúa claramente la anterior; si no, false.`
+    : `\nContinuidad: "continuacionAlumnoAnterior": false.`;
 
-  const prevHintSection = params.previousStudentHint
-    ? `\nCONTINUIDAD: foto anterior (${params.photoNumber - 1}) = "${params.previousStudentHint}". Marca "continuacionAlumnoAnterior": true SOLO si esta hoja NO tiene nombre nuevo y continúa claramente la anterior; si no, false.`
-    : `\nPrimera foto: "continuacionAlumnoAnterior": false.`;
-
-  const promptText = `Docente LH6 (Decreto 77/2023). Evalúa la foto ${photoLabel}/${params.totalPhotos}. Idioma respuesta: ${langName}.
-Área: ${subjectLabel} | Destreza: ${modalityLabel} | Actividad: ${params.activityTitle || 'LH6'}${referenceDirectiveBlock}${contextSection}${prevHintSection}
-
-ALUMNADO:
-${rosterBlock || '(Sin alumnos)'}
-
-RÚBRICA ACTIVA (1-4, sobre 10):
-${rubricBlock}
-
-INSTRUCCIONES:
-1. Devuelve en "evaluacionesLote" solo el alumno de esta hoja (o [] si está en blanco). "paginas": "${photoLabel}".
-2. Empareja el nombre manuscrito con su "studentId" de ALUMNADO (o "" + "unmatched" si no coincide).
-3. Transcribe fielmente en "transcripcion" conservando errores reales.
-4. Evalúa los ${safeRubricCriteria.length} criterios por "criterionId" (1-4) y calcula "notaFinal" (1 decimal).
-5. ${linguisticFocus}
-${CONCISE_JSON_RULES}${
-    hasAnyPendingInRoster
-      ? `\n- Si el alumno tiene ASIGNATURA PENDIENTE (LH4/LH5), incluye "valoracionPendiente" ({ cursoPendiente, suficiente, justificacion en ${langName} }).`
-      : ''
-  }
-Devuelve SOLO JSON válido con "evaluacionesLote".`;
-
-  const parts: Part[] = [{ text: promptText }];
-  if (hasReferenceImages) {
-    params.referenceImages!.forEach((refImg, idx) => {
-      parts.push({
-        text: `--- PRUEBA / LECTURA DE REFERENCIA (IMAGEN ${idx + 1} de ${params.referenceImages!.length}) ---`,
-      });
-      parts.push({
-        inlineData: {
-          mimeType: refImg.mimeType,
-          data: refImg.base64Data,
-        },
-      });
-    });
-  }
-  parts.push({ text: `--- HOJA DEL ALUMNO · FOTO ${photoLabel} DE ${params.totalPhotos} ---` });
+  parts.push({
+    text: `--- ENTREGA MANUSCRITA (HOJA ${photoLabel}/${params.totalPhotos}) ---${dateLine}${continuityLine}
+Asigna "paginas": "${photoLabel}". Evalúa la hoja adjunta:`,
+  });
   parts.push({
     inlineData: {
       mimeType: params.mimeType,
@@ -1363,6 +1414,7 @@ Devuelve SOLO JSON válido con "evaluacionesLote".`;
 
   const { response, modelUsed } = await callGeminiWithResilience({
     ai,
+    systemInstruction,
     contents: [{ role: 'user', parts }],
     responseSchema: BATCH_PDF_RESPONSE_SCHEMA,
     preferredModel: params.model || DEFAULT_GEMINI_MODEL,
@@ -1560,7 +1612,9 @@ export interface EvaluateBatchDocxParams {
   evalLanguage: Language;
   skill: SkillMode;
   typologyLabel?: string;
+  topicOrBlockDesc?: string;
   activityTitle: string;
+  deliveryDate?: string;
   exerciseContext?: string;
   referenceImages?: UploadedImageInput[];
   rubric: Rubric;
@@ -1571,144 +1625,56 @@ export interface EvaluateBatchDocxParams {
 
 /**
  * Evaluates a single digital Word (.docx) submission inside a classroom batch.
- * NEVER sends image inlineData for the student's work — sends the extracted text
- * directly inside the prompt using the same resilient Gemini cascade.
+ * Uses the exact same static `systemInstruction` prefix across every file in the batch
+ * and NEVER sends student image inlineData.
  */
 export async function evaluateBatchDocxWithAI(
   params: EvaluateBatchDocxParams
 ): Promise<BatchEvaluationItem[]> {
   const ai = createGeminiClient(params.userApiKey);
-  const langName =
-    params.evalLanguage === 'eu' ? 'Euskara (Batua, hezkuntza-erregistroa)' : 'Castellano';
-
   const safeRoster = Array.isArray(params.roster) ? params.roster : [];
   const safeRubricCriteria = Array.isArray(params.rubric?.criteria) ? params.rubric.criteria : [];
-  const hasReferenceImages = Boolean(params.referenceImages && params.referenceImages.length > 0);
-  const hasReferenceText = Boolean(params.exerciseContext?.trim());
   const cleanExtractedText = params.extractedText.trim();
-
   const effectiveSubject: SubjectId =
     params.rubric.asignatura || (params.evalLanguage === 'es' ? 'castellano' : 'euskera');
-  const isLangSubj = effectiveSubject === 'euskera' || effectiveSubject === 'castellano';
 
-  const rosterBlock = safeRoster
-    .map((s) => {
-      const pendingForSubject = !isLangSubj
-        ? null
-        : params.evalLanguage === 'eu'
-          ? s.pendingSubjects?.euskera ?? null
-          : s.pendingSubjects?.lengua ?? null;
-      return `- studentId: "${s.id}" | Código: ${s.code} | Nombre completo: "${s.fullName}"${
-        s.tags.length > 0 ? ` | Etiquetas: ${s.tags.join(', ')}` : ''
-      }${
-        pendingForSubject
-          ? ` | ASIGNATURA PENDIENTE DE CURSO ANTERIOR: ${
-              params.evalLanguage === 'eu' ? 'Euskera' : 'Lengua Castellana'
-            } ${pendingForSubject}`
-          : ''
-      }`;
-    })
-    .join('\n');
+  // 1. STATIC PREFIX (100% identical across all .docx submissions in the batch -> implicit caching)
+  const systemInstruction = buildStaticEvaluationSystemInstruction({
+    evalLanguage: params.evalLanguage,
+    subject: effectiveSubject,
+    skill: params.skill,
+    typologyLabel: params.typologyLabel,
+    topicOrBlockDesc: params.topicOrBlockDesc,
+    activityTitle: params.activityTitle,
+    exerciseContext: params.exerciseContext,
+    referenceImagesCount: params.referenceImages?.length || 0,
+    rubric: params.rubric,
+    schemaMode: 'batch_roster',
+    roster: safeRoster,
+  });
 
-  const hasAnyPendingInRoster =
-    isLangSubj &&
-    safeRoster.some((s) =>
-      params.evalLanguage === 'eu'
-        ? Boolean(s.pendingSubjects?.euskera)
-        : Boolean(s.pendingSubjects?.lengua)
-    );
-
-  const rubricBlock = safeRubricCriteria
-    .map(
-      (c) =>
-        `- id:"${c.id}" [${c.code}] ${c.name} (${c.weight}pt) | N1:${c.levels[1]} | N2:${c.levels[2]} | N3:${c.levels[3]} | N4:${c.levels[4]}`
-    )
-    .join('\n');
-
-  const subjectLabel =
-    effectiveSubject === 'ingurune'
-      ? 'Ingurune (Ciencias de la Naturaleza · LH6)'
-      : effectiveSubject === 'matematika'
-        ? 'Matematika (LH6)'
-        : params.evalLanguage === 'eu'
-          ? 'Euskara'
-          : 'Lengua Castellana';
-  const modalityLabel =
-    effectiveSubject === 'ingurune' || effectiveSubject === 'matematika'
-      ? params.rubric.topic || params.rubric.title
-      : params.skill === 'writing'
-        ? `Idazmena (${params.typologyLabel || 'Expresión Escrita'})`
-        : 'Irakurmena (Comprensión Escrita)';
-
-  const linguisticFocus =
-    effectiveSubject === 'ingurune'
-      ? 'Foco Ingurune LH6 (Decreto 77/2023): rigor científico/histórico, conceptos clave, mapas/esquemas y terminología en euskera.'
-      : effectiveSubject === 'matematika'
-        ? 'Foco Matematika LH6 (Decreto 77/2023): exactitud del cálculo, estrategias de resolución, unidades de medida y claridad del procedimiento.'
-        : params.evalLanguage === 'eu'
-          ? 'Foco lingüístico Euskara LH6: ortografia (h, s/z/x, ts/tz/tx, puntuazioa), deklinabidea (ergatiboa -k), aditza, hiztegia.'
-          : 'Foco lingüístico Castellano 6º EP: tildes, ortografía (b/v, h, g/j, puntuación), concordancia, léxico.';
-
-  const referenceDirectiveBlock =
-    hasReferenceText || hasReferenceImages
-      ? `\nREFERENCIA: ${REFERENCE_TRUTH_DIRECTIVE}${
-          hasReferenceImages ? ` (${params.referenceImages!.length} img adjunta(s)).` : ''
-        }`
-      : '';
-
-  const contextSection = hasReferenceText
-    ? `\nENUNCIADO:\n"""\n${params.exerciseContext!.trim()}\n"""`
-    : '';
+  // 2. Shared reference images first (if any), then ONLY variable student .docx content at the end
+  const parts: Part[] = [];
+  appendStaticReferenceImageParts(parts, params.referenceImages);
 
   const itemLabel = String(params.itemNumber);
-  const preMatchHint = params.preMatchedStudent
-    ? `\nALUMNO POR NOMBRE DE ARCHIVO ("${params.fileName}"): studentId="${params.preMatchedStudent.id}", nombre="${params.preMatchedStudent.fullName}".`
-    : `\nARCHIVO WORD: "${params.fileName}". Identifica el alumno en ALUMNADO por archivo o cabecera (si no coincide: studentId="" y "unmatched").`;
+  const dateLine = params.deliveryDate ? `\nFecha de entrega: ${params.deliveryDate}` : '';
+  const studentHintLine = params.preMatchedStudent
+    ? `\nAlumno preemparejado por archivo: "${params.preMatchedStudent.fullName}" (studentId: "${params.preMatchedStudent.id}").`
+    : `\nArchivo: "${params.fileName}". Identifica el alumno en ALUMNADO DEL GRUPO.`;
 
-  const promptText = `Docente LH6 (Decreto 77/2023). Evalúa Word digital (.docx) ${itemLabel}/${params.totalItems}. Idioma respuesta: ${langName}.
-Área: ${subjectLabel} | Destreza: ${modalityLabel} | Actividad: ${params.activityTitle || 'LH6'}${referenceDirectiveBlock}${contextSection}${preMatchHint}
-
-ALUMNADO:
-${rosterBlock || '(Sin alumnos)'}
-
-RÚBRICA ACTIVA (1-4, sobre 10):
-${rubricBlock}
-
-TEXTO DIGITAL WORD (.docx, sin OCR):
+  parts.push({
+    text: `--- ENTREGA WORD DIGITAL (.docx · ${itemLabel}/${params.totalItems}) ---${dateLine}${studentHintLine}
+Asigna "paginas": "${itemLabel}", "continuacionAlumnoAnterior": false, "transcripcion": "".
+CONTENIDO DEL EXAMEN:
 """
 ${cleanExtractedText}
-"""
-
-INSTRUCCIONES:
-1. Devuelve en "evaluacionesLote" exactamente 1 elemento. "paginas": "${itemLabel}", "continuacionAlumnoAnterior": false.
-2. Deja "transcripcion": "" (ya conservamos el texto exacto).
-3. Evalúa los ${safeRubricCriteria.length} criterios por "criterionId" (1-4) y calcula "notaFinal" (1 decimal).
-4. ${linguisticFocus}
-${CONCISE_JSON_RULES}${
-    hasAnyPendingInRoster
-      ? `\n- Si el alumno tiene ASIGNATURA PENDIENTE (LH4/LH5), incluye "valoracionPendiente" ({ cursoPendiente, suficiente, justificacion en ${langName} }).`
-      : ''
-  }
-Devuelve SOLO JSON válido con "evaluacionesLote".`;
-
-  const parts: Part[] = [{ text: promptText }];
-  // Only optional reference test images (Step 4) are attached; NEVER student image inlineData
-  if (hasReferenceImages) {
-    params.referenceImages!.forEach((refImg, idx) => {
-      parts.push({
-        text: `--- PRUEBA / LECTURA DE REFERENCIA (IMAGEN ${idx + 1} de ${params.referenceImages!.length}) ---`,
-      });
-      parts.push({
-        inlineData: {
-          mimeType: refImg.mimeType,
-          data: refImg.base64Data,
-        },
-      });
-    });
-  }
+"""`,
+  });
 
   const { response, modelUsed } = await callGeminiWithResilience({
     ai,
+    systemInstruction,
     contents: [{ role: 'user', parts }],
     responseSchema: BATCH_PDF_RESPONSE_SCHEMA,
     preferredModel: params.model || DEFAULT_GEMINI_MODEL,
@@ -2195,12 +2161,14 @@ export async function readGradedExamPhoto(
   const safeRoster = Array.isArray(params.roster) ? params.roster : [];
   const noteLang = params.evalLanguage === 'eu' ? 'Euskara' : 'Castellano';
 
-  const rosterLines = safeRoster
+  const sortedRoster = [...safeRoster].sort((a, b) => a.id.localeCompare(b.id));
+  const rosterLines = sortedRoster
     .map((s) => `- "${s.id}": ${s.fullName}`)
     .join('\n');
 
-  const prompt = `NO vuelvas a corregir ni evaluar este examen. Este examen YA está corregido a mano por el profesor.
-Tu ÚNICA tarea es leer y devolver JSON:
+  // 1. STATIC PREFIX (identical for every teacher-graded exam sheet in the stack -> prompt caching)
+  const systemInstruction = `NO vuelvas a corregir ni evaluar este examen. Este examen YA está corregido a mano por el profesor.
+Tu ÚNICA tarea es leer y devolver SOLO JSON válido:
 1. "nombreDetectado": nombre del alumno escrito en la hoja y emparejarlo con "studentId" de la lista.
 2. "notaNumerica": nota numérica exacta (0 a 10, ej. 8.5) escrita a mano por el profesor (respétala literalmente; si no aparece, devuelve -1).
 3. "notaBreve": opcional, 1 frase corta (máx. 20 palabras, en ${noteLang}) resumiendo los fallos marcados por el profesor si son visibles, o "".
@@ -2208,19 +2176,23 @@ Tu ÚNICA tarea es leer y devolver JSON:
 LISTA DE ALUMNOS:
 ${rosterLines || '(Sin lista)'}`;
 
+  // 2. Variable payload strictly at the end
   const { response, modelUsed } = await callGeminiWithResilience({
     ai,
+    systemInstruction,
     contents: [
       {
         role: 'user',
         parts: [
+          {
+            text: 'Lee el nombre del alumno, la nota numérica manuscrita por el profesor y la nota breve de esta hoja:',
+          },
           {
             inlineData: {
               mimeType: params.mimeType,
               data: params.base64Data,
             },
           },
-          { text: prompt },
         ],
       },
     ],
@@ -2323,76 +2295,29 @@ export interface SubmitEvaluationBatchJobParams {
   items: BatchJobSubmissionItem[];
 }
 
-function buildBatchItemPromptAndParts(
+function buildBatchItemVariableParts(
   params: SubmitEvaluationBatchJobParams,
   item: BatchJobSubmissionItem,
   index: number,
-  total: number
-): { parts: Part[]; usesRosterBatchSchema: boolean } {
-  const langName =
-    params.evalLanguage === 'eu' ? 'Euskara (Batua, hezkuntza-erregistroa)' : 'Castellano';
+  usesRosterBatchSchema: boolean
+): Part[] {
   const safeRoster = Array.isArray(params.roster) ? params.roster : [];
-  const safeRubricCriteria = Array.isArray(params.rubric?.criteria) ? params.rubric.criteria : [];
-  const hasReferenceImages = Boolean(params.referenceImages && params.referenceImages.length > 0);
-  const hasReferenceText = Boolean(params.exerciseContext?.trim());
-  const effectiveSubject = params.asignatura;
-  const isLangSubj = effectiveSubject === 'euskera' || effectiveSubject === 'castellano';
-
-  const rubricBlock = safeRubricCriteria
-    .map(
-      (c) =>
-        `- id:"${c.id}" [${c.code}] ${c.name} (${c.weight}pt) | N1:${c.levels[1]} | N2:${c.levels[2]} | N3:${c.levels[3]} | N4:${c.levels[4]}`
-    )
-    .join('\n');
-
-  const subjectLabel =
-    effectiveSubject === 'ingurune'
-      ? 'Ingurune (Ciencias de la Naturaleza · LH6)'
-      : effectiveSubject === 'matematika'
-        ? 'Matematika (LH6)'
-        : params.evalLanguage === 'eu'
-          ? 'Euskara'
-          : 'Lengua Castellana';
-
-  const modalityLabel =
-    effectiveSubject === 'ingurune' || effectiveSubject === 'matematika'
-      ? params.inguruneTopicTitle || params.mathTopicTitle || params.rubric.topic || params.rubric.title
-      : params.skill === 'writing'
-        ? `Idazmena (${params.typologyLabel || 'Expresión Escrita'})`
-        : 'Irakurmena (Comprensión Escrita)';
-
-  const linguisticFocus =
-    effectiveSubject === 'ingurune'
-      ? 'Foco Ingurune LH6 (Decreto 77/2023): rigor científico/histórico, conceptos clave, mapas/esquemas y terminología en euskera.'
-      : effectiveSubject === 'matematika'
-        ? 'Foco Matematika LH6 (Decreto 77/2023): exactitud del cálculo, estrategias de resolución, unidades de medida y claridad del procedimiento.'
-        : params.evalLanguage === 'eu'
-          ? 'Foco lingüístico Euskara LH6: ortografia (h, s/z/x, ts/tz/tx, puntuazioa), deklinabidea (ergatiboa -k), aditza, hiztegia.'
-          : 'Foco lingüístico Castellano 6º EP: tildes, ortografía (b/v, h, g/j, puntuación), concordancia, léxico.';
-
-  const referenceDirectiveBlock =
-    hasReferenceText || hasReferenceImages
-      ? `\nREFERENCIA: ${REFERENCE_TRUTH_DIRECTIVE}${
-          hasReferenceImages ? ` (${params.referenceImages!.length} img adjunta(s)).` : ''
-        }`
-      : '';
-
-  const contextSection = hasReferenceText
-    ? `\nENUNCIADO:\n"""\n${params.exerciseContext!.trim()}\n"""`
-    : '';
-
   const matchedStudent = item.studentId
     ? safeRoster.find((s) => s.id === item.studentId)
     : undefined;
-
   const isDocx = Boolean(item.sourceDocxFileName && item.extractedText?.trim());
   const hasImages = !isDocx && Boolean(item.images && item.images.length > 0);
   const itemNum = String(index + 1);
+  const langName = params.evalLanguage === 'eu' ? 'Euskara (Batua)' : 'Castellano';
+  const isLangSubj = params.asignatura === 'euskera' || params.asignatura === 'castellano';
 
+  // Shared reference images first (identical prefix across the whole batch)
   const parts: Part[] = [];
+  appendStaticReferenceImageParts(parts, params.referenceImages);
 
-  // Direct single-student schema if studentId is explicitly known and not an unassigned photo batch
-  if (matchedStudent && !(!isDocx && total > 1 && !item.studentId)) {
+  const dateLine = params.date ? `\nFecha de entrega: ${params.date}` : '';
+
+  if (!usesRosterBatchSchema && matchedStudent) {
     const pendingCourse = !isLangSubj
       ? null
       : params.evalLanguage === 'eu'
@@ -2400,127 +2325,71 @@ function buildBatchItemPromptAndParts(
         : matchedStudent.pendingSubjects?.lengua ?? null;
     const pendingGradeLabel =
       pendingCourse === 'LH4' ? 'LH4 (4º EP)' : pendingCourse === 'LH5' ? 'LH5 (5º EP)' : null;
-    const pendingSubjectDirective =
+    const pendingDirective =
       pendingCourse && pendingGradeLabel
-        ? `\nPENDIENTE ${pendingGradeLabel} (${subjectLabel}): incluye "valoracionPendiente" ({ cursoPendiente:"${pendingCourse}", suficiente:boolean, justificacion:"2 frases en ${langName}" }).`
+        ? `\nPENDIENTE ${pendingGradeLabel}: incluye "valoracionPendiente" ({ cursoPendiente:"${pendingCourse}", suficiente:boolean, justificacion:"2 frases en ${langName}" }).`
         : '';
-
     const tagsNote =
       matchedStudent.tags.length > 0
         ? `\nAtención a la diversidad (${matchedStudent.tags.join(', ')}): aplica la rúbrica con rigor y cuida un feedbackAlumno claro y motivador.`
         : '';
 
-    const inputInstruction = isDocx
-      ? `ENTREGA WORD DIGITAL (.docx: ${item.sourceDocxFileName}, sin OCR):\n"""\n${item.extractedText!.trim()}\n"""\nEvalúa con total precisión. Deja "transcripcion": "" (ya conservamos el texto exacto).`
-      : hasImages
-        ? `ENTREGA MANUSCRITA (${item.images!.length} foto(s)): transcribe fielmente en "transcripcion" manteniendo errores reales.${
-            item.extractedText?.trim() ? `\nNota auxiliar: """${item.extractedText.trim()}"""` : ''
-          }`
-        : `ENTREGA TEXTO:\n"""\n${item.extractedText?.trim() || ''}\n"""\nDeja "transcripcion": "".`;
-
-    const promptText = `Docente LH6 (Decreto 77/2023). Evalúa ESTRICTAMENTE con la rúbrica activa. Idioma respuesta: ${langName}.
-Área: ${subjectLabel} | Destreza: ${modalityLabel} | Alumno: ${matchedStudent.fullName} | Actividad: ${params.activityTitle || 'LH6'}${referenceDirectiveBlock}${contextSection}${tagsNote}${pendingSubjectDirective}
-
-RÚBRICA ACTIVA (1-4, sobre 10):
-${rubricBlock}
-
-${inputInstruction}
-
-INSTRUCCIONES:
-1. Evalúa los ${safeRubricCriteria.length} criterios usando su exacto "criterionId" (nivel 1-4) y calcula "notaFinal" (1 decimal).
-2. ${linguisticFocus}
-${CONCISE_JSON_RULES}`;
-
-    parts.push({ text: promptText });
-    if (hasReferenceImages) {
-      params.referenceImages!.forEach((refImg, rIdx) => {
-        parts.push({ text: `--- REFERENCIA (${rIdx + 1}/${params.referenceImages!.length}) ---` });
-        parts.push({ inlineData: { mimeType: refImg.mimeType, data: refImg.base64Data } });
+    const header = `--- ENTREGA DEL ALUMNO ---\nAlumno: ${matchedStudent.fullName}${dateLine}${tagsNote}${pendingDirective}`;
+    if (isDocx) {
+      parts.push({
+        text: `${header}\nFormato: Word digital (.docx: ${item.sourceDocxFileName}, sin OCR). Deja "transcripcion": "".\nCONTENIDO DEL EXAMEN:\n"""\n${item.extractedText!.trim()}\n"""`,
       });
-    }
-    if (hasImages) {
+    } else if (hasImages) {
+      parts.push({
+        text: `${header}\nFormato: Entrega manuscrita (${item.images!.length} imagen(es)). Transcribe fielmente en "transcripcion".${
+          item.extractedText?.trim() ? `\nNota auxiliar: """${item.extractedText.trim()}"""` : ''
+        }`,
+      });
       item.images!.forEach((img, imgIdx) => {
-        parts.push({ text: `--- TRABAJO DEL ALUMNO (${imgIdx + 1}/${item.images!.length}) ---` });
+        parts.push({ text: `--- HOJA DEL ALUMNO (${imgIdx + 1}/${item.images!.length}) ---` });
         parts.push({ inlineData: { mimeType: img.mimeType, data: img.base64Data } });
       });
+    } else {
+      parts.push({
+        text: `${header}\nFormato: Texto escrito. Deja "transcripcion": "".\nCONTENIDO DEL EXAMEN:\n"""\n${item.extractedText?.trim() || ''}\n"""`,
+      });
     }
-
-    return { parts, usesRosterBatchSchema: false };
+    return parts;
   }
 
-  // Roster-matching batch schema for unassigned classroom photos or docx files
-  const rosterBlock = safeRoster
-    .map((s) => {
-      const pendingForSubject = !isLangSubj
-        ? null
-        : params.evalLanguage === 'eu'
-          ? s.pendingSubjects?.euskera ?? null
-          : s.pendingSubjects?.lengua ?? null;
-      return `- studentId: "${s.id}" | Código: ${s.code} | Nombre completo: "${s.fullName}"${
-        s.tags.length > 0 ? ` | Etiquetas: ${s.tags.join(', ')}` : ''
-      }${
-        pendingForSubject
-          ? ` | ASIGNATURA PENDIENTE: ${params.evalLanguage === 'eu' ? 'Euskera' : 'Lengua Castellana'} ${pendingForSubject}`
-          : ''
-      }`;
-    })
-    .join('\n');
+  // Roster-batch variable tail (all requests in the batch share 100% identical systemInstruction + responseSchema)
+  const studentLine = matchedStudent
+    ? `\nAlumno preemparejado: "${matchedStudent.fullName}" (studentId: "${matchedStudent.id}").`
+    : item.studentName
+      ? `\nAlumno: "${item.studentName}".`
+      : '';
 
-  const hasAnyPending =
-    isLangSubj &&
-    safeRoster.some((s) =>
-      params.evalLanguage === 'eu'
-        ? Boolean(s.pendingSubjects?.euskera)
-        : Boolean(s.pendingSubjects?.lengua)
-    );
-
-  const bodyBlock = isDocx
-    ? `ARCHIVO WORD (.docx): "${item.sourceDocxFileName}".\nTEXTO DIGITAL (sin OCR):\n"""\n${item.extractedText!.trim()}\n"""\nDeja "transcripcion": "".`
-    : `FOTO ${itemNum}/${total}: Identifica el nombre manuscrito en la cabecera con ALUMNADO y transcribe fielmente en "transcripcion".`;
-
-  const promptText = `Docente LH6 (Decreto 77/2023). Evalúa entrega ${itemNum}/${total}. Idioma respuesta: ${langName}.
-Área: ${subjectLabel} | Destreza: ${modalityLabel} | Actividad: ${params.activityTitle || 'LH6'}${referenceDirectiveBlock}${contextSection}
-
-ALUMNADO:
-${rosterBlock || '(Sin alumnos)'}
-
-RÚBRICA ACTIVA (1-4, sobre 10):
-${rubricBlock}
-
-${bodyBlock}
-
-INSTRUCCIONES:
-1. Devuelve en "evaluacionesLote" solo el alumno de esta entrega (o [] si está en blanco). "paginas": "${itemNum}", "continuacionAlumnoAnterior": false.
-2. Empareja el nombre con "studentId" de ALUMNADO (o "" + "unmatched" si no coincide).
-3. Evalúa los ${safeRubricCriteria.length} criterios por "criterionId" (1-4) y calcula "notaFinal" (1 decimal).
-4. ${linguisticFocus}
-${CONCISE_JSON_RULES}${
-    hasAnyPending
-      ? `\n- Si el alumno tiene ASIGNATURA PENDIENTE (LH4/LH5), incluye "valoracionPendiente" ({ cursoPendiente, suficiente, justificacion en ${langName} }).`
-      : ''
-  }
-Devuelve SOLO JSON válido con "evaluacionesLote".`;
-
-  parts.push({ text: promptText });
-  if (hasReferenceImages) {
-    params.referenceImages!.forEach((refImg, rIdx) => {
-      parts.push({ text: `--- REFERENCIA (${rIdx + 1}/${params.referenceImages!.length}) ---` });
-      parts.push({ inlineData: { mimeType: refImg.mimeType, data: refImg.base64Data } });
+  if (isDocx) {
+    parts.push({
+      text: `--- ENTREGA WORD DIGITAL (.docx) ---${dateLine}${studentLine}\nArchivo: "${item.sourceDocxFileName}"\nAsigna "paginas": "${itemNum}", "continuacionAlumnoAnterior": false, "transcripcion": "".\nCONTENIDO DEL EXAMEN:\n"""\n${item.extractedText!.trim()}\n"""`,
     });
-  }
-  if (hasImages) {
+  } else if (hasImages) {
+    parts.push({
+      text: `--- ENTREGA MANUSCRITA ---${dateLine}${studentLine}\nAsigna "paginas": "${itemNum}", "continuacionAlumnoAnterior": false. Identifica al alumno y transcribe fielmente en "transcripcion".`,
+    });
     item.images!.forEach((img, imgIdx) => {
       parts.push({ text: `--- HOJA DEL ALUMNO (${imgIdx + 1}/${item.images!.length}) ---` });
       parts.push({ inlineData: { mimeType: img.mimeType, data: img.base64Data } });
     });
+  } else {
+    parts.push({
+      text: `--- ENTREGA TEXTO ---${dateLine}${studentLine}\nAsigna "paginas": "${itemNum}", "continuacionAlumnoAnterior": false, "transcripcion": "".\nCONTENIDO DEL EXAMEN:\n"""\n${item.extractedText?.trim() || ''}\n"""`,
+    });
   }
 
-  return { parts, usesRosterBatchSchema: true };
+  return parts;
 }
 
 /**
  * Submits an asynchronous Gemini Batch API job (`ai.batches.create`) for 50% cost reduction,
- * with automatic fallback across `gemini-4-helium` -> `gemini-4-hydrogen` -> `gemini-3.8-flash`.
+ * using a 100% BYTE-IDENTICAL static `systemInstruction` across every request in the batch
+ * (implicit prompt caching) and automatic fallback across:
+ * `gemini-4-helium` -> `gemini-4-hydrogen` -> `gemini-3.8-flash`.
  * Returns a lightweight `PendingBatchJob` (zero Base64 images) safe to store in Cloud Firestore & IndexedDB.
  */
 export async function submitEvaluationBatchJob(
@@ -2534,8 +2403,30 @@ export async function submitEvaluationBatchJob(
   const reasoningLevel: ReasoningEffort = params.reasoningLevel || DEFAULT_REASONING_LEVEL;
   const models = buildModelCascade(params.model);
 
-  const builtEntries = params.items.map((item, idx) =>
-    buildBatchItemPromptAndParts(params, item, idx, params.items.length)
+  // Use single-student schema ONLY for a 1-item known-student batch; for multi-item batches
+  // every request shares the EXACT SAME `roster_batch` schema and `systemInstruction` prefix!
+  const usesRosterBatchSchema =
+    params.items.length > 1 || !params.items[0]?.studentId;
+
+  const topicOrBlockDesc =
+    params.inguruneTopicTitle || params.mathTopicTitle || params.rubric.topic || params.rubric.title;
+
+  const staticSystemInstruction = buildStaticEvaluationSystemInstruction({
+    evalLanguage: params.evalLanguage,
+    subject: params.asignatura,
+    skill: params.skill,
+    typologyLabel: params.typologyLabel,
+    topicOrBlockDesc,
+    activityTitle: params.activityTitle,
+    exerciseContext: params.exerciseContext,
+    referenceImagesCount: params.referenceImages?.length || 0,
+    rubric: params.rubric,
+    schemaMode: usesRosterBatchSchema ? 'batch_roster' : 'single',
+    roster: params.roster,
+  });
+
+  const builtPartsList = params.items.map((item, idx) =>
+    buildBatchItemVariableParts(params, item, idx, usesRosterBatchSchema)
   );
 
   const safeDisplayName = `zuzentzaile_${params.asignatura}_${params.date}_${Date.now()}`.replace(
@@ -2548,10 +2439,11 @@ export async function submitEvaluationBatchJob(
   for (let idx = 0; idx < models.length; idx++) {
     const stepModel = models[idx];
     const buildRequests = (includeThinkingConfig: boolean): InlinedRequest[] =>
-      builtEntries.map((entry, reqIdx) => {
+      builtPartsList.map((itemParts, reqIdx) => {
         const config: Record<string, unknown> = {
+          systemInstruction: staticSystemInstruction,
           responseMimeType: 'application/json',
-          responseSchema: entry.usesRosterBatchSchema
+          responseSchema: usesRosterBatchSchema
             ? BATCH_PDF_RESPONSE_SCHEMA
             : EVALUATION_RESPONSE_SCHEMA,
           maxOutputTokens: STANDARD_EVAL_MAX_OUTPUT_TOKENS,
@@ -2563,11 +2455,11 @@ export async function submitEvaluationBatchJob(
           };
         }
         return {
-          contents: [{ role: 'user', parts: entry.parts }],
+          contents: [{ role: 'user', parts: itemParts }],
           config,
           metadata: {
             requestIndex: String(reqIdx),
-            schemaMode: entry.usesRosterBatchSchema ? 'roster_batch' : 'single',
+            schemaMode: usesRosterBatchSchema ? 'roster_batch' : 'single',
           },
         };
       });

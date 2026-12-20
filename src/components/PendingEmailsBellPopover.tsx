@@ -12,6 +12,7 @@ import {
   Layers,
   Mail,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 import type {
   ClassGroup,
@@ -45,6 +46,10 @@ interface PendingEmailsBellPopoverProps {
   lang: Language;
   t: Translations;
   onMarkEvaluationEmailSent: (studentId: string, evaluationId: string, sentAtIso: string) => void;
+  onDismissEmailNotifications?: (
+    targets: Array<{ studentId: string; evaluationId: string }>,
+    isBulkClear?: boolean
+  ) => void;
   onOpenTestInHistory: (session: GroupedTestSession) => void;
   onOpenCompletedBatch?: (job: PendingBatchJob) => void;
   onDismissCompletedBatch?: (jobId: string) => void;
@@ -72,6 +77,7 @@ export const PendingEmailsBellPopover: React.FC<PendingEmailsBellPopoverProps> =
   lang,
   t,
   onMarkEvaluationEmailSent,
+  onDismissEmailNotifications,
   onOpenTestInHistory,
   onOpenCompletedBatch,
   onDismissCompletedBatch,
@@ -118,6 +124,7 @@ export const PendingEmailsBellPopover: React.FC<PendingEmailsBellPopoverProps> =
       for (const entry of session.entries) {
         if (entry.evaluation.source === 'official_term_grade') continue;
         if (entry.evaluation.emailSentAt) continue;
+        if (entry.evaluation.emailNotificationDismissed) continue;
         const email = resolveValidStudentEmail(entry.student);
         if (email) {
           pendingEntries.push({ entry, email });
@@ -460,97 +467,156 @@ export const PendingEmailsBellPopover: React.FC<PendingEmailsBellPopoverProps> =
                 <p className="text-xs font-bold text-[#111A21]">{t.headerBell.emptyState}</p>
               </div>
             ) : (
-              pendingSessions.map((item) => {
-                const { session, pendingEntries } = item;
-                const isSendingThis = sendingState?.sessionKey === session.key;
-                const SkillIcon = session.type === 'reading' ? BookOpen : PenTool;
-                const skillLabel =
-                  session.type === 'reading'
-                    ? t.reports.readingSeries
-                    : t.reports.writingSeries;
+              <>
+                {onDismissEmailNotifications && (
+                  <div className="flex items-center justify-between gap-2 px-1 pb-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 tabular-nums">
+                      {lang === 'eu'
+                        ? `${pendingSessions.length} proba jakinarazpen`
+                        : `${pendingSessions.length} notificaciones`}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={Boolean(sendingState)}
+                      onClick={() => {
+                        const allTargets = pendingSessions.flatMap((item) =>
+                          item.pendingEntries.map((pe) => ({
+                            studentId: pe.entry.student.id,
+                            evaluationId: pe.entry.evaluation.id,
+                          }))
+                        );
+                        onDismissEmailNotifications(allTargets, true);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-full bg-[#E55353]/10 px-2.5 py-1 text-[10px] font-extrabold text-[#C93B3B] hover:bg-[#E55353]/20 transition disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      <span>{lang === 'eu' ? 'Ezabatu guztiak' : 'Borrar todas'}</span>
+                    </button>
+                  </div>
+                )}
 
-                return (
-                  <div
-                    key={session.key}
-                    className="rounded-2xl bg-[#F2F4F7] p-3.5 space-y-2.5 transition hover:bg-[#EAEFF4]"
-                  >
-                    <div className="space-y-1.5">
-                      {/* Metadata pills */}
-                      <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                        <span className="rounded-full bg-[#111A21] px-2.5 py-0.5 font-bold text-white">
-                          {session.groupName}
-                        </span>
-                        <span
-                          className={`rounded-full border px-2 py-0.5 font-extrabold ${getSubjectBadgeClasses(
-                            session.asignatura
-                          )}`}
+                {pendingSessions.map((item) => {
+                  const { session, pendingEntries } = item;
+                  const isSendingThis = sendingState?.sessionKey === session.key;
+                  const SkillIcon = session.type === 'reading' ? BookOpen : PenTool;
+                  const skillLabel =
+                    session.type === 'reading'
+                      ? t.reports.readingSeries
+                      : t.reports.writingSeries;
+
+                  return (
+                    <div
+                      key={session.key}
+                      className="rounded-2xl bg-[#F2F4F7] p-3.5 space-y-2.5 transition hover:bg-[#EAEFF4]"
+                    >
+                      <div className="space-y-1.5">
+                        {/* Metadata pills + Individual Dismiss Button */}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10px] min-w-0">
+                            <span className="rounded-full bg-[#111A21] px-2.5 py-0.5 font-bold text-white">
+                              {session.groupName}
+                            </span>
+                            <span
+                              className={`rounded-full border px-2 py-0.5 font-extrabold ${getSubjectBadgeClasses(
+                                session.asignatura
+                              )}`}
+                            >
+                              {getSubjectLabel(session.asignatura, lang)}
+                            </span>
+                            <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 font-semibold text-[#111A21]/80">
+                              <SkillIcon className="h-2.5 w-2.5 text-[#00A87E]" />
+                              {skillLabel}
+                            </span>
+                            <span className="inline-flex items-center gap-0.5 text-slate-500 font-medium tabular-nums">
+                              <Calendar className="h-2.5 w-2.5" />
+                              {session.date}
+                            </span>
+                          </div>
+
+                          {onDismissEmailNotifications && (
+                            <button
+                              type="button"
+                              disabled={Boolean(sendingState)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onDismissEmailNotifications(
+                                  pendingEntries.map((pe) => ({
+                                    studentId: pe.entry.student.id,
+                                    evaluationId: pe.entry.evaluation.id,
+                                  })),
+                                  false
+                                );
+                              }}
+                              title={
+                                lang === 'eu'
+                                  ? 'Baztertu jakinarazpena (ez du ebaluazioa ezabatzen)'
+                                  : 'Descartar notificación (no elimina la evaluación)'
+                              }
+                              aria-label={
+                                lang === 'eu' ? 'Baztertu jakinarazpena' : 'Descartar notificación'
+                              }
+                              className="shrink-0 rounded-full p-1 text-slate-400 hover:bg-white hover:text-[#C93B3B] transition disabled:opacity-40"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Clickable test title -> opens in Proben Historiala */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpen(false);
+                            onOpenTestInHistory(session);
+                          }}
+                          title={t.headerBell.openInHistoryHint}
+                          className="group flex w-full items-center justify-between gap-2 text-left"
                         >
-                          {getSubjectLabel(session.asignatura, lang)}
-                        </span>
-                        <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 font-semibold text-[#111A21]/80">
-                          <SkillIcon className="h-2.5 w-2.5 text-[#00A87E]" />
-                          {skillLabel}
-                        </span>
-                        <span className="inline-flex items-center gap-0.5 text-slate-500 font-medium tabular-nums">
-                          <Calendar className="h-2.5 w-2.5" />
-                          {session.date}
-                        </span>
+                          <span className="text-xs font-extrabold text-[#111A21] group-hover:text-[#00A87E] transition truncate">
+                            {session.title}
+                          </span>
+                          <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400 group-hover:text-[#00A87E] transition" />
+                        </button>
                       </div>
 
-                      {/* Clickable test title -> opens in Proben Historiala */}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOpen(false);
-                          onOpenTestInHistory(session);
-                        }}
-                        title={t.headerBell.openInHistoryHint}
-                        className="group flex w-full items-center justify-between gap-2 text-left"
-                      >
-                        <span className="text-xs font-extrabold text-[#111A21] group-hover:text-[#00A87E] transition truncate">
-                          {session.title}
+                      {/* Pending count + Direct Mint Send CTA */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#111A21]/[0.07]">
+                        <span className="text-[11px] font-bold text-amber-800 tabular-nums">
+                          {t.headerBell.pendingStudentsLabel(pendingEntries.length)}
                         </span>
-                        <ExternalLink className="h-3.5 w-3.5 shrink-0 text-slate-400 group-hover:text-[#00A87E] transition" />
-                      </button>
-                    </div>
 
-                    {/* Pending count + Direct Mint Send CTA */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#111A21]/[0.07]">
-                      <span className="text-[11px] font-bold text-amber-800 tabular-nums">
-                        {t.headerBell.pendingStudentsLabel(pendingEntries.length)}
-                      </span>
-
-                      <button
-                        type="button"
-                        disabled={Boolean(sendingState)}
-                        onClick={(e) => void handleSendPendingForSession(e, item)}
-                        className={`inline-flex items-center justify-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-extrabold shadow-xs transition min-h-[34px] disabled:opacity-60 disabled:cursor-not-allowed ${
-                          isSendingThis
-                            ? 'bg-[#111A21] text-[#00D09C] cursor-wait'
-                            : 'bg-[#00D09C] text-[#0B1F1A] hover:bg-[#00B588]'
-                        }`}
-                      >
-                        {isSendingThis && sendingState ? (
-                          <>
-                            <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
-                            <span className="tabular-nums">
-                              {t.history.bulkEmailSendingProgress(
-                                Math.max(1, sendingState.current),
-                                sendingState.total
-                              )}
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <Send className="h-3.5 w-3.5 shrink-0" />
-                            <span>{t.headerBell.sendEmailsBtn}</span>
-                          </>
-                        )}
-                      </button>
+                        <button
+                          type="button"
+                          disabled={Boolean(sendingState)}
+                          onClick={(e) => void handleSendPendingForSession(e, item)}
+                          className={`inline-flex items-center justify-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-extrabold shadow-xs transition min-h-[34px] disabled:opacity-60 disabled:cursor-not-allowed ${
+                            isSendingThis
+                              ? 'bg-[#111A21] text-[#00D09C] cursor-wait'
+                              : 'bg-[#00D09C] text-[#0B1F1A] hover:bg-[#00B588]'
+                          }`}
+                        >
+                          {isSendingThis && sendingState ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                              <span className="tabular-nums">
+                                {t.history.bulkEmailSendingProgress(
+                                  Math.max(1, sendingState.current),
+                                  sendingState.total
+                                )}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <Send className="h-3.5 w-3.5 shrink-0" />
+                              <span>{t.headerBell.sendEmailsBtn}</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                );
-              })
+                  );
+                })}
+              </>
             )}
           </div>
         </div>

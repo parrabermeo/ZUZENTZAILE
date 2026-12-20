@@ -204,6 +204,9 @@ export interface SavedTestDefinition {
   mathTopicId?: string;
   mathTopicTitle?: string;
   source?: EvaluationSource;
+  preferredEvalMode?: 'ai_rubric' | 'graded_scan' | 'manual';
+  uploadStatus?: 'pending_uploads' | 'ready';
+  photosPending?: boolean;
   language: Language;
   title: string;
   rubricId?: string;
@@ -273,6 +276,7 @@ export interface EvaluationRecord {
   feedbackSummary: string;
   pendingSubjectAssessment?: PendingSubjectAssessment;
   emailSentAt?: string;
+  emailNotificationDismissed?: boolean;
   modelUsed: GeminiModelId;
   actualModelUsed?: string;
   reasoningLevel?: ReasoningEffort;
