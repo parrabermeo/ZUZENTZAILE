@@ -2929,21 +2929,21 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                     type="button"
                     disabled={optimizingRefPhotos}
                     onClick={() => setCameraModalTarget('reference')}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[#00D09C] px-3 py-1 text-[11px] font-extrabold text-[#0B1F1A] hover:bg-[#00B588] transition disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-[#111A21] px-3.5 py-2 text-xs font-bold text-white shadow-2xs hover:bg-[#18222B] transition disabled:opacity-50 min-h-[36px]"
                   >
-                    <Camera className="h-3 w-3" />
+                    <Camera className="h-3.5 w-3.5 text-[#00D09C]" />
                     <span>{t.evaluate.takePhotoBtn}</span>
                   </button>
                   <button
                     type="button"
                     disabled={optimizingRefPhotos}
                     onClick={() => refPhotoInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[#111A21] px-3 py-1 text-[11px] font-bold text-white hover:bg-[#18222B] transition disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-white border border-[#111A21]/10 px-3.5 py-2 text-xs font-bold text-[#111A21] shadow-2xs hover:border-[#00D09C] transition disabled:opacity-50 min-h-[36px]"
                   >
                     {optimizingRefPhotos ? (
-                      <Loader2 className="h-3 w-3 animate-spin text-[#00D09C]" />
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#00A87E]" />
                     ) : (
-                      <ImagePlus className="h-3 w-3 text-[#00D09C]" />
+                      <ImagePlus className="h-3.5 w-3.5 text-[#00A87E]" />
                     )}
                     <span>
                       {lang === 'eu'
@@ -2954,13 +2954,13 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => setContextOpen((v) => !v)}
-                    className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-[#111A21] hover:bg-[#E7ECF0] transition"
+                    className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-2 text-xs font-bold text-[#111A21] hover:bg-[#E7ECF0] transition min-h-[36px]"
                   >
                     {contextOpen ? t.evaluate.compactCloseAction : t.evaluate.compactOpenAction}
                     {contextOpen ? (
-                      <ChevronUp className="h-3 w-3" />
+                      <ChevronUp className="h-3.5 w-3.5" />
                     ) : (
-                      <ChevronDown className="h-3 w-3" />
+                      <ChevronDown className="h-3.5 w-3.5" />
                     )}
                   </button>
                 </div>
@@ -3063,7 +3063,16 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
           <div className="space-y-3">
             {/* Compact single horizontal row: Evaluation Mode buttons + AI Reasoning toggle + quick photo/file upload triggers */}
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#F2F4F7] p-2 border border-[#111A21]/[0.06]">
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1.5 pl-1.5 pr-1">
+                  <Users className="h-3.5 w-3.5 text-[#00A87E] shrink-0" />
+                  <span className="text-xs font-extrabold text-[#111A21] whitespace-nowrap">
+                    {lang === 'eu'
+                      ? 'Ikasleen lanak / probak'
+                      : 'Trabajos / pruebas del alumnado'}
+                  </span>
+                </div>
+
                 {isNonLanguage &&
                   (
                     [
@@ -3106,36 +3115,6 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                       </button>
                     );
                   })}
-
-                {/* Compact Gemini Reasoning Level Pill (low / medium) */}
-                {(!isNonLanguage || subjectEvalMode === 'ai_rubric') && (
-                  <div className="inline-flex items-center rounded-full bg-[#111A21] p-0.5 border border-[#111A21]">
-                    <button
-                      type="button"
-                      onClick={() => setReasoningLevel('low')}
-                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-extrabold transition ${
-                        reasoningLevel === 'low'
-                          ? 'bg-[#00D09C] text-[#0B1F1A]'
-                          : 'text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      <Zap className="h-3 w-3" />
-                      <span>Low</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setReasoningLevel('medium')}
-                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-extrabold transition ${
-                        reasoningLevel === 'medium'
-                          ? 'bg-white text-[#111A21]'
-                          : 'text-slate-300 hover:text-white'
-                      }`}
-                    >
-                      <Brain className="h-3 w-3" />
-                      <span>Medium</span>
-                    </button>
-                  </div>
-                )}
               </div>
 
               {/* Right side of SAME horizontal row: Compact Camera & File Upload Triggers */}
