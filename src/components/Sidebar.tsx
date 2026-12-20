@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Users,
   ClipboardList,
   Sparkles,
   History,
@@ -20,7 +19,7 @@ interface SidebarProps {
   onChangeSubjectFilter?: (subject: SubjectId | 'all') => void;
   language: Language;
   onChangeLanguage: (lang: Language) => void;
-  studentCount: number;
+  studentCount?: number;
   testSessionCount: number;
   t: Translations;
   mobileOpen: boolean;
@@ -32,7 +31,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectTab,
   language,
   onChangeLanguage,
-  studentCount,
   testSessionCount,
   t,
   mobileOpen,
@@ -45,15 +43,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     badge?: string | number;
   }> = [
     {
-      id: 'students',
-      label: t.nav.students,
-      icon: Users,
-      badge: studentCount > 0 ? studentCount : undefined,
-    },
-    {
-      id: 'rubrics',
-      label: t.nav.rubrics,
-      icon: ClipboardList,
+      id: 'reports',
+      label: t.nav.reports,
+      icon: BarChart3,
     },
     {
       id: 'evaluate',
@@ -67,9 +59,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       badge: testSessionCount > 0 ? testSessionCount : undefined,
     },
     {
-      id: 'reports',
-      label: t.nav.reports,
-      icon: BarChart3,
+      id: 'rubrics',
+      label: t.nav.rubrics,
+      icon: ClipboardList,
     },
   ];
 
@@ -207,7 +199,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         aria-label={t.sidebar.navigation}
         className="no-print md:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[#111A21]/[0.08] bg-white/95 backdrop-blur-md shadow-[0_-6px_24px_rgba(17,26,33,0.06)] pb-[env(safe-area-inset-bottom)]"
       >
-        <div className="grid grid-cols-5 items-center px-1.5 py-1.5">
+        <div className="grid grid-cols-4 items-center px-1.5 py-1.5">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;

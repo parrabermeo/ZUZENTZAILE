@@ -681,12 +681,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
     }));
   };
 
-  const hasActiveHistoryFilter =
-    searchQuery.trim().length > 0 ||
-    groupFilter !== 'all' ||
-    subjectFilter !== 'all' ||
-    modalityFilter !== 'all' ||
-    termFilter !== 'all';
+  const hasTextSearch = searchQuery.trim().length > 0;
 
   // Organize filtered test sessions by Level 1 (Subject) -> Level 2 (Blocks/Topics/Skills) -> Level 3 (Tests)
   const subjectBuckets = useMemo(() => {
@@ -712,7 +707,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
     for (const subj of orderedAllowed) {
       if (subjectFilter !== 'all' && subjectFilter !== subj) continue;
       const list = bySubject.get(subj) || [];
-      if (hasActiveHistoryFilter && subjectFilter === 'all' && list.length === 0) continue;
+      if (hasTextSearch && subjectFilter === 'all' && list.length === 0) continue;
 
       const assignedGrp = getAssignedGroupForSubject(teacherEmail, groups, subj);
       const pendingUploadCount = list.filter(
@@ -731,7 +726,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
     }
 
     return buckets;
-  }, [allowedSubjects, filteredSessions, subjectFilter, teacherEmail, groups, hasActiveHistoryFilter]);
+  }, [allowedSubjects, filteredSessions, subjectFilter, teacherEmail, groups, hasTextSearch]);
 
   const handleStartEditSession = (
     e: React.MouseEvent<HTMLButtonElement>,
@@ -1190,7 +1185,13 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                 <button
                   key={termVal}
                   type="button"
-                  onClick={() => setTermFilter(termVal)}
+                  onClick={() => {
+                    setTermFilter(termVal);
+                    // Keep all subject accordions collapsed by default when switching evaluation term
+                    setExpandedSubjectIds({});
+                    setExpandedSublevelKeys({});
+                    setExpandedSessions({});
+                  }}
                   className={`rounded-full px-3 py-1.5 text-xs font-extrabold transition ${
                     active
                       ? 'bg-[#111A21] text-[#00D09C] shadow-xs'
@@ -1361,8 +1362,8 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
         </div>
       ) : (
         /* 3-Level Hierarchical Accordion: Level 1 (Subject) -> Level 2 (Blocks/Topics/Skills) -> Level 3 (Tests) */
-        <div className="space-y-3">
-          {!hasActiveHistoryFilter && (
+        <div className="space-y-2.5">
+          {!hasTextSearch && (
             <p className="text-xs font-medium text-slate-500 px-1">
               {lang === 'eu'
                 ? 'Ireki arlo bat (Euskara, Gaztelania, Ingurune edo Matematika) bloke, gai eta probak ikusteko.'
@@ -1372,7 +1373,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
 
           {subjectBuckets.map(
             ({ subject, assignedGroupName, sessions: subjectSessions, total, pendingUploadCount }) => {
-              const isSubjectExpanded = hasActiveHistoryFilter
+              const isSubjectExpanded = hasTextSearch
                 ? true
                 : Boolean(expandedSubjectIds[subject]);
               const SubjectIcon = getSubjectHistoryIcon(subject);
@@ -1455,356 +1456,313 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                 const typologyMeta = session.typology
                   ? TEXT_TYPOLOGIES.find((item) => item.id === session.typology)
                   : undefined;
+                const sessionTerm = getEvaluationTermByDate(session.date);
+                const sentCountInSession = session.entries.filter((e) =>
+                  Boolean(e.evaluation.emailSentAt)
+                ).length;
+                const isThisSessionSending = bulkSendProgress?.sessionKey === session.key;
+                const allAlreadySent =
+                  sentCountInSession > 0 && sentCountInSession === session.entries.length;
 
-              return (
-                <div
-                  key={session.key}
-                  className="rounded-2xl bg-white border border-[#111A21]/[0.06] shadow-[0_1px_8px_rgba(17,26,33,0.04)] overflow-hidden"
-                >
-                  {/* Test Session Row / Card Header */}
-                  <div className="flex flex-col gap-4 p-4 sm:p-5 lg:flex-row lg:items-center lg:justify-between">
-                    <div className="flex items-start gap-3.5 min-w-0 flex-1">
-                      {/* Prominent Expandable Reference Prompt Thumbnail(s) OR Clean Attach-Photo Placeholder */}
-                      {session.pruebaImagenes && session.pruebaImagenes.length > 0 ? (
-                        <div className="flex flex-col items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setLightbox({
-                                images: session.pruebaImagenes!,
-                                index: 0,
-                                title: session.title,
-                                zoom: 1,
-                              })
-                            }
-                            className="group relative h-16 w-16 sm:h-[72px] sm:w-[72px] overflow-hidden rounded-2xl border-2 border-[#111A21]/15 bg-[#F2F4F7] hover:border-[#00D09C] transition"
-                            title={t.dossier.zoomHint}
-                          >
-                            <img
-                              src={session.pruebaImagenes[0].dataUrl}
-                              alt={session.title}
-                              className="h-full w-full object-cover transition group-hover:scale-110"
-                            />
-                            {session.pruebaImagenes.length > 1 && (
-                              <span className="absolute bottom-1 right-1 rounded-full bg-[#111A21]/90 px-1.5 py-0.5 font-mono text-[9px] font-extrabold text-[#00D09C] tabular-nums">
-                                1/{session.pruebaImagenes.length}
+                return (
+                  <div
+                    key={session.key}
+                    className="rounded-2xl bg-white border border-[#111A21]/[0.07] shadow-[0_1px_6px_rgba(17,26,33,0.03)] overflow-hidden"
+                  >
+                    {/* Compact Low-Height Single-Strip Horizontal Test Row */}
+                    <div className="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-2 px-3 py-2.5">
+                      {/* Left / Center Compact Horizontal Metadata + Title + Student Count */}
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
+                        {/* Compact Reference Photo Thumbnail OR Micro Attach Icon Buttons */}
+                        {session.pruebaImagenes && session.pruebaImagenes.length > 0 ? (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setLightbox({
+                                  images: session.pruebaImagenes!,
+                                  index: 0,
+                                  title: session.title,
+                                  zoom: 1,
+                                })
+                              }
+                              className="group relative h-8 w-8 overflow-hidden rounded-lg border border-[#111A21]/15 bg-[#F2F4F7] hover:border-[#00D09C] transition shrink-0"
+                              title={t.dossier.zoomHint}
+                            >
+                              <img
+                                src={session.pruebaImagenes[0].dataUrl}
+                                alt={session.title}
+                                className="h-full w-full object-cover"
+                              />
+                              <span className="absolute inset-0 flex items-center justify-center bg-[#111A21]/0 group-hover:bg-[#111A21]/35 transition">
+                                <ZoomIn className="h-3 w-3 text-white opacity-0 group-hover:opacity-100 transition" />
                               </span>
-                            )}
-                            <span className="absolute inset-0 flex items-center justify-center bg-[#111A21]/0 group-hover:bg-[#111A21]/35 transition">
-                              <ZoomIn className="h-4 w-4 text-white opacity-0 group-hover:opacity-100 transition" />
-                            </span>
-                          </button>
-                          <div className="flex items-center gap-2">
+                            </button>
                             <button
                               type="button"
                               disabled={uploadingSessionKey === session.key}
                               onClick={() => handleTriggerPromptUpload(session)}
-                              className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#111A21] hover:text-[#00A87E] disabled:opacity-50"
+                              title={t.history.updatePromptPhotoBtn}
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#F2F4F7] text-slate-600 hover:bg-[#00D09C]/15 hover:text-[#008663] disabled:opacity-50 transition"
                             >
                               {uploadingSessionKey === session.key ? (
-                                <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                                <Loader2 className="h-3 w-3 animate-spin" />
                               ) : (
-                                <ImagePlus className="h-2.5 w-2.5" />
+                                <ImagePlus className="h-3.5 w-3.5" />
                               )}
-                              <span>
-                                {uploadingSessionKey === session.key
-                                  ? t.history.uploadingPromptPhoto
-                                  : t.history.updatePromptPhotoBtn}
-                              </span>
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              disabled={uploadingSessionKey === session.key}
+                              onClick={() => handleTriggerPromptUpload(session)}
+                              title={t.history.addPromptPhotoBtn}
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-dashed border-[#111A21]/20 bg-[#F2F4F7] text-[#00A87E] hover:border-[#00D09C] hover:bg-[#00D09C]/10 disabled:opacity-50 transition"
+                            >
+                              {uploadingSessionKey === session.key ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <ImagePlus className="h-3.5 w-3.5" />
+                              )}
                             </button>
                             <button
                               type="button"
                               disabled={uploadingSessionKey === session.key}
                               onClick={() => handleTriggerPromptCamera(session)}
                               title={t.evaluate.takePhotoBtn}
-                              className="inline-flex items-center text-[10px] font-bold text-[#00A87E] hover:text-[#0B5A46] disabled:opacity-50"
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#111A21] text-[#00D09C] hover:bg-[#18222B] disabled:opacity-50 transition"
                             >
-                              <Camera className="h-3 w-3" />
+                              <Camera className="h-3.5 w-3.5" />
                             </button>
                           </div>
-                        </div>
-                      ) : (
-                        <div className="flex flex-col gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            disabled={uploadingSessionKey === session.key}
-                            onClick={() => handleTriggerPromptUpload(session)}
-                            title={t.history.addPromptPhotoBtn}
-                            className="group flex h-[60px] w-[110px] sm:w-[126px] flex-col items-center justify-center gap-1 rounded-2xl border border-dashed border-[#111A21]/20 bg-[#F2F4F7] px-2 text-center text-[#111A21] hover:border-[#00D09C] hover:bg-[#00D09C]/10 transition disabled:opacity-50"
-                          >
-                            {uploadingSessionKey === session.key ? (
-                              <Loader2 className="h-4 w-4 animate-spin text-[#00A87E]" />
-                            ) : (
-                              <ImagePlus className="h-4 w-4 text-[#00A87E] group-hover:scale-110 transition" />
-                            )}
-                            <span className="text-[10px] font-bold leading-tight">
-                              {uploadingSessionKey === session.key
-                                ? t.history.uploadingPromptPhoto
-                                : t.history.addPromptPhotoBtn}
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={uploadingSessionKey === session.key}
-                            onClick={() => handleTriggerPromptCamera(session)}
-                            className="inline-flex items-center justify-center gap-1 rounded-full bg-[#111A21] px-2.5 py-1 text-[10px] font-bold text-white hover:bg-[#18222B] transition disabled:opacity-50"
-                          >
-                            <Camera className="h-3 w-3 text-[#00D09C]" />
-                            <span>{t.evaluate.takePhotoBtn}</span>
-                          </button>
-                        </div>
-                      )}
+                        )}
 
-                      {/* Test Metadata */}
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                          <span className="rounded-full bg-[#111A21] px-2.5 py-0.5 text-[10px] font-extrabold text-white">
-                            {session.groupName}
+                        {/* 1. Group (LH 6B / LH 6A) */}
+                        <span className="rounded-full bg-[#111A21] px-2 py-0.5 text-[10px] font-extrabold text-white shrink-0">
+                          {session.groupName}
+                        </span>
+
+                        {/* 2. Subject */}
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold shrink-0 ${getSubjectBadgeClasses(
+                            session.asignatura
+                          )}`}
+                        >
+                          {getSubjectLabel(session.asignatura, lang)}
+                        </span>
+
+                        {/* 3. Date */}
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#F2F4F7] px-2 py-0.5 text-[10.5px] font-semibold text-[#111A21] tabular-nums shrink-0">
+                          <Calendar className="h-2.5 w-2.5 text-[#00A87E]" />
+                          {session.date}
+                        </span>
+
+                        {/* 4. Term badge */}
+                        <span
+                          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-extrabold shrink-0 ${getTermBadgeClasses(
+                            sessionTerm
+                          )}`}
+                        >
+                          {getTermLabel(sessionTerm, lang, true)}
+                        </span>
+
+                        {/* 5. Exercise type / Topic / Subtopic */}
+                        {session.source === 'official_term_grade' ? (
+                          <span className="inline-flex items-center rounded-full bg-[#111A21] px-2 py-0.5 text-[10px] font-extrabold text-[#00D09C] shrink-0">
+                            {t.subjects.sourceBadges.officialTermGrade}
                           </span>
-                          <span
-                            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${getSubjectBadgeClasses(
-                              session.asignatura
-                            )}`}
-                          >
-                            {getSubjectLabel(session.asignatura, lang)}
-                          </span>
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[#F2F4F7] px-2.5 py-0.5 font-semibold text-[#111A21] tabular-nums">
-                            <Calendar className="h-3 w-3 text-[#00A87E]" />
-                            {session.date}
-                          </span>
-                          {(() => {
-                            const sessionTerm = getEvaluationTermByDate(session.date);
-                            return (
-                              <span
-                                className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${getTermBadgeClasses(
-                                  sessionTerm
-                                )}`}
-                              >
-                                {getTermLabel(sessionTerm, lang, true)}
-                              </span>
-                            );
-                          })()}
-                          {session.asignatura === 'ingurune' && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
-                              <Leaf className="h-3 w-3 shrink-0" />
+                        ) : session.asignatura === 'ingurune' ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-800 max-w-[180px] truncate">
+                            <Leaf className="h-2.5 w-2.5 shrink-0" />
+                            <span className="truncate">
                               {session.inguruneTopicTitle ||
                                 getInguruneTopicTitle(session.inguruneTopicId)}
                             </span>
-                          )}
-                          {session.asignatura === 'matematika' &&
-                            session.source !== 'official_term_grade' && (
-                              <>
-                                <span className="inline-flex items-center gap-1 rounded-full bg-[#111A21] px-2.5 py-0.5 text-[11px] font-bold text-[#00D09C]">
-                                  <Calculator className="h-3 w-3 shrink-0" />
-                                  {getMathBlockShortLabel(resolveMathBlockNumber(session))}
-                                </span>
-                                <span className="inline-flex items-center rounded-full bg-[#00D09C]/15 border border-[#00D09C]/30 px-2 py-0.5 text-[10px] font-extrabold text-[#007D5E]">
-                                  {getMathAxisLabel(session.mathAxis, lang, true)}
-                                </span>
-                                {session.mathTopicTitle && (
-                                  <span className="inline-flex items-center rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[10px] font-bold text-amber-900 max-w-[260px] truncate">
-                                    {session.mathTopicTitle}
-                                  </span>
-                                )}
-                              </>
-                            )}
-                          {session.source === 'official_term_grade' && (
-                            <span className="inline-flex items-center rounded-full bg-[#111A21] px-2.5 py-0.5 text-[10px] font-extrabold text-[#00D09C]">
-                              {t.subjects.sourceBadges.officialTermGrade}
+                          </span>
+                        ) : session.asignatura === 'matematika' ? (
+                          <>
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#111A21] px-2 py-0.5 text-[10px] font-bold text-[#00D09C] shrink-0">
+                              <Calculator className="h-2.5 w-2.5 shrink-0" />
+                              {getMathBlockShortLabel(resolveMathBlockNumber(session))} ·{' '}
+                              {getMathAxisLabel(session.mathAxis, lang, true)}
                             </span>
-                          )}
-                          {isLanguageSubject(session.asignatura) &&
-                            session.type === 'writing' &&
-                            typologyMeta && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-[#00D09C]/12 px-2.5 py-0.5 text-[11px] font-bold text-[#0B5A46]">
-                                {typologyMeta.title[lang]}
+                            {session.mathTopicTitle && (
+                              <span className="inline-flex items-center rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-900 max-w-[175px] truncate">
+                                {session.mathTopicTitle}
                               </span>
                             )}
-                          {session.source === 'manual' && (
-                            <span className="inline-flex items-center rounded-full bg-[#F2F4F7] border border-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600">
-                              {t.subjects.sourceBadges.manual}
-                            </span>
-                          )}
-                          {session.source === 'teacher_graded_scan' && (
-                            <span className="inline-flex items-center rounded-full bg-[#00D09C]/15 border border-[#00D09C]/30 px-2 py-0.5 text-[10px] font-bold text-[#008663]">
-                              {t.subjects.sourceBadges.teacherGradedScan}
-                            </span>
-                          )}
-                          <span className="rounded-full bg-[#F2F4F7] px-2 py-0.5 font-mono text-[10px] font-bold text-slate-500">
-                            {session.language.toUpperCase()}
+                          </>
+                        ) : isLanguageSubject(session.asignatura) ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#00D09C]/12 px-2 py-0.5 text-[10px] font-bold text-[#0B5A46] shrink-0">
+                            {session.type === 'reading'
+                              ? t.reports.readingSeries
+                              : typologyMeta
+                                ? `${t.reports.writingSeries} · ${typologyMeta.title[lang]}`
+                                : t.reports.writingSeries}
                           </span>
-                        </div>
+                        ) : null}
 
-                        <h3 className="text-base font-extrabold text-[#111A21] truncate">
+                        {/* 6. Test Title */}
+                        <h3
+                          className="text-xs sm:text-sm font-extrabold text-[#111A21] truncate max-w-[220px] sm:max-w-[280px]"
+                          title={session.title}
+                        >
                           {session.title}
                         </h3>
 
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                          <span className="inline-flex items-center gap-1.5 font-bold text-[#111A21]/80 tabular-nums">
-                            <Users className="h-3.5 w-3.5 text-slate-400" />
-                            {t.history.evaluatedRatio(
-                              session.entries.length,
-                              session.totalStudentsInGroup
+                        {/* 7. Evaluated Students Ratio */}
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#F2F4F7] px-2 py-0.5 text-[10.5px] font-bold text-[#111A21]/80 tabular-nums shrink-0">
+                          <Users className="h-3 w-3 text-slate-400" />
+                          {t.history.evaluatedRatio(
+                            session.entries.length,
+                            session.totalStudentsInGroup
+                          )}
+                        </span>
+
+                        {sentCountInSession > 0 && (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full bg-[#00D09C]/15 border border-[#00D09C]/30 px-2 py-0.5 text-[10px] font-bold text-[#008663] tabular-nums shrink-0"
+                            title={t.history.bulkEmailSentRatioBadge(
+                              sentCountInSession,
+                              session.entries.length
                             )}
+                          >
+                            <MailCheck className="h-2.5 w-2.5 text-[#00A87E]" />
+                            {sentCountInSession}/{session.entries.length}
                           </span>
-
-                          {session.entries.length > 0 && (() => {
-                            const sentCountInSession = session.entries.filter((e) =>
-                              Boolean(e.evaluation.emailSentAt)
-                            ).length;
-                            const isThisSessionSending =
-                              bulkSendProgress?.sessionKey === session.key;
-                            const allAlreadySent =
-                              sentCountInSession > 0 &&
-                              sentCountInSession === session.entries.length;
-
-                            return (
-                              <>
-                                {sentCountInSession > 0 && (
-                                  <span className="inline-flex items-center gap-1 rounded-full bg-[#00D09C]/15 border border-[#00D09C]/30 px-2.5 py-0.5 text-[10px] font-bold text-[#008663] tabular-nums">
-                                    <MailCheck className="h-3 w-3 text-[#00A87E]" />
-                                    {t.history.bulkEmailSentRatioBadge(
-                                      sentCountInSession,
-                                      session.entries.length
-                                    )}
-                                  </span>
-                                )}
-
-                                <button
-                                  type="button"
-                                  disabled={Boolean(bulkSendProgress)}
-                                  onClick={() => handleOpenBulkEmailDialog(session)}
-                                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[11px] font-extrabold shadow-2xs transition disabled:opacity-60 disabled:cursor-not-allowed ${
-                                    isThisSessionSending
-                                      ? 'bg-[#111A21] text-[#00D09C] cursor-wait'
-                                      : allAlreadySent
-                                        ? 'bg-[#111A21] text-white hover:bg-[#18222B]'
-                                        : 'bg-[#00D09C] text-[#0B1F1A] hover:bg-[#00B588]'
-                                  }`}
-                                >
-                                  {isThisSessionSending && bulkSendProgress ? (
-                                    <>
-                                      <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
-                                      <span className="tabular-nums">
-                                        {t.history.bulkEmailSendingProgress(
-                                          Math.max(1, bulkSendProgress.current),
-                                          bulkSendProgress.total
-                                        )}
-                                      </span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Mail className="h-3.5 w-3.5 shrink-0" />
-                                      <span>{t.history.bulkEmailBtn}</span>
-                                    </>
-                                  )}
-                                </button>
-                              </>
-                            );
-                          })()}
-                        </div>
+                        )}
                       </div>
-                    </div>
 
-                    {/* Right side: Group Average + Add Work / Upload Photos + Edit + Expand + Delete */}
-                    <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2 shrink-0">
-                      {session.entries.length === 0 ? (
-                        <span
-                          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-extrabold ${
+                      {/* Right Compact Actions: Bidali txostenak + Group Avg + Quick Actions */}
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        {session.entries.length > 0 && (
+                          <button
+                            type="button"
+                            disabled={Boolean(bulkSendProgress)}
+                            onClick={() => handleOpenBulkEmailDialog(session)}
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-extrabold shadow-2xs transition disabled:opacity-60 disabled:cursor-not-allowed ${
+                              isThisSessionSending
+                                ? 'bg-[#111A21] text-[#00D09C] cursor-wait'
+                                : allAlreadySent
+                                  ? 'bg-[#111A21] text-white hover:bg-[#18222B]'
+                                  : 'bg-[#00D09C] text-[#0B1F1A] hover:bg-[#00B588]'
+                            }`}
+                          >
+                            {isThisSessionSending && bulkSendProgress ? (
+                              <>
+                                <Loader2 className="h-3 w-3 animate-spin shrink-0" />
+                                <span className="tabular-nums">
+                                  {t.history.bulkEmailSendingProgress(
+                                    Math.max(1, bulkSendProgress.current),
+                                    bulkSendProgress.total
+                                  )}
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <Mail className="h-3 w-3 shrink-0" />
+                                <span>
+                                  {lang === 'eu' ? 'Bidali txostenak' : 'Enviar informes'}
+                                </span>
+                              </>
+                            )}
+                          </button>
+                        )}
+
+                        {session.entries.length === 0 ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-[10.5px] font-extrabold text-amber-900">
+                            {isPhotosPending ? (
+                              <Camera className="h-3 w-3 text-amber-600" />
+                            ) : (
+                              <Sparkles className="h-3 w-3 text-amber-600" />
+                            )}
+                            {isPhotosPending
+                              ? lang === 'eu'
+                                ? 'Argazkiak zain'
+                                : 'Fotos pendientes'
+                              : t.history.zeroEvaluatedBadge}
+                          </span>
+                        ) : (
+                          <span
+                            className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-extrabold tabular-nums ${getScoreBadgeClasses(
+                              session.averageScore
+                            )}`}
+                            title={t.history.groupAvgLabel}
+                          >
+                            {session.averageScore.toFixed(1)} / 10
+                          </span>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => setLateSubmissionSessionKey(session.key)}
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-extrabold shadow-2xs transition ${
                             isPhotosPending
-                              ? 'border-amber-300 bg-amber-50 text-amber-900'
-                              : 'border-amber-200 bg-amber-50 text-amber-800'
+                              ? 'bg-[#00D09C] text-[#0B1F1A] hover:bg-[#00B588]'
+                              : 'bg-[#111A21] text-white hover:bg-[#18222B]'
                           }`}
                         >
                           {isPhotosPending ? (
-                            <Camera className="h-3.5 w-3.5 text-amber-600" />
+                            <Camera className="h-3 w-3" />
                           ) : (
-                            <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+                            <UserPlus className="h-3 w-3 text-[#00D09C]" />
                           )}
-                          {isPhotosPending
-                            ? lang === 'eu'
-                              ? 'Argazkiak igotzeko zain'
-                              : 'Pendiente de subir fotos'
-                            : t.history.zeroEvaluatedBadge}
-                        </span>
-                      ) : (
-                        <div
-                          className={`rounded-2xl border px-3.5 py-1.5 text-center ${getScoreBadgeClasses(
-                            session.averageScore
-                          )}`}
-                        >
-                          <p className="text-[9px] font-bold uppercase tracking-wider opacity-75">
-                            {t.history.groupAvgLabel}
-                          </p>
-                          <p className="text-sm font-extrabold tabular-nums">
-                            {session.averageScore.toFixed(1)} / 10
-                          </p>
-                        </div>
-                      )}
+                          <span>
+                            {isPhotosPending
+                              ? lang === 'eu'
+                                ? 'Argazkiak igo'
+                                : 'Subir pruebas'
+                              : lang === 'eu'
+                                ? 'Gehitu lanak'
+                                : 'Añadir'}
+                          </span>
+                        </button>
 
-                      <button
-                        type="button"
-                        onClick={() => setLateSubmissionSessionKey(session.key)}
-                        className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-extrabold shadow-xs transition ${
-                          isPhotosPending
-                            ? 'bg-[#00D09C] text-[#0B1F1A] hover:bg-[#00B588]'
-                            : 'bg-[#111A21] text-white hover:bg-[#18222B]'
-                        }`}
-                      >
-                        {isPhotosPending ? (
-                          <Camera className="h-3.5 w-3.5" />
-                        ) : (
-                          <UserPlus className="h-3.5 w-3.5 text-[#00D09C]" />
-                        )}
-                        <span>
-                          {isPhotosPending
-                            ? lang === 'eu'
-                              ? 'Argazkiak igo'
-                              : 'Subir pruebas'
-                            : t.history.addLateStudentBtn}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={(e) => handleStartEditSession(e, session)}
-                        className="inline-flex items-center gap-1.5 rounded-full bg-[#F2F4F7] px-3.5 py-2 text-xs font-bold text-[#111A21] hover:bg-[#E5EAF0] transition"
-                      >
-                        <Pencil className="h-3.5 w-3.5 text-slate-600" />
-                        <span>{t.history.editTestBtn}</span>
-                      </button>
-
-                      {session.entries.length > 0 && (
                         <button
                           type="button"
-                          onClick={() => toggleSession(session.key)}
-                          className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold transition ${
-                            isExpanded
-                              ? 'bg-[#00D09C]/15 text-[#008663]'
-                              : 'border border-[#111A21]/10 bg-white text-[#111A21] hover:bg-[#F2F4F7]'
-                          }`}
+                          onClick={(e) => handleStartEditSession(e, session)}
+                          className="inline-flex items-center gap-1 rounded-full bg-[#F2F4F7] px-2.5 py-1 text-[10.5px] font-bold text-[#111A21] hover:bg-[#E5EAF0] transition"
                         >
-                          <span>
-                            {isExpanded ? t.history.hideStudentsBtn : t.history.viewStudentsBtn}
-                          </span>
-                          {isExpanded ? (
-                            <ChevronUp className="h-4 w-4" />
-                          ) : (
-                            <ChevronDown className="h-4 w-4" />
-                          )}
+                          <Pencil className="h-3 w-3 text-slate-600" />
+                          <span>{lang === 'eu' ? 'Editatu' : 'Editar'}</span>
                         </button>
-                      )}
 
-                      <button
-                        type="button"
-                        onClick={() => setPendingDeleteSession(session)}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-[#E55353]/25 bg-[#E55353]/10 px-3.5 py-2 text-xs font-bold text-[#C93B3B] hover:bg-[#E55353]/20 transition"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        <span>{t.history.deleteFullTestBtn}</span>
-                      </button>
+                        {session.entries.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => toggleSession(session.key)}
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-bold transition ${
+                              isExpanded
+                                ? 'bg-[#00D09C]/15 text-[#008663]'
+                                : 'border border-[#111A21]/10 bg-white text-[#111A21] hover:bg-[#F2F4F7]'
+                            }`}
+                          >
+                            <span>
+                              {isExpanded ? t.history.hideStudentsBtn : t.history.viewStudentsBtn}
+                            </span>
+                            {isExpanded ? (
+                              <ChevronUp className="h-3.5 w-3.5" />
+                            ) : (
+                              <ChevronDown className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => setPendingDeleteSession(session)}
+                          title={t.history.deleteFullTestBtn}
+                          className="inline-flex items-center gap-1 rounded-full border border-[#E55353]/25 bg-[#E55353]/10 px-2.5 py-1 text-[10.5px] font-bold text-[#C93B3B] hover:bg-[#E55353]/20 transition"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          <span className="hidden sm:inline">
+                            {lang === 'eu' ? 'Ezabatu' : 'Eliminar'}
+                          </span>
+                        </button>
+                      </div>
                     </div>
-                  </div>
 
                   {/* Expandable Per-Student List (Opens Single-Test Submission Report — NEVER Global Dossier) */}
                   {isExpanded && (
@@ -2012,7 +1970,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                           return null;
                         }
                         const modKey = `${subject}::${mod.key}`;
-                        const isModExpanded = hasActiveHistoryFilter
+                        const isModExpanded = hasTextSearch
                           ? mod.sessions.length > 0
                           : Boolean(expandedSublevelKeys[modKey]);
                         const ModIcon = mod.icon;

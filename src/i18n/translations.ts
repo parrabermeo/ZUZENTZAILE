@@ -176,7 +176,7 @@ export const translations = {
       rubrics: 'Errubrikak',
       evaluate: 'Ebaluazio Berria',
       history: 'Proben Historiala',
-      reports: 'Txostenak',
+      reports: 'Notak',
     },
     sidebar: {
       navigation: 'Nabigazioa',
@@ -912,7 +912,7 @@ export const translations = {
         `Bidalketa amaituta: ${sent}/${total} bidalita, ${failed} erroreekin. Egiaztatu kontsola xehetasunetarako.`,
     },
     reports: {
-      title: 'Txostenak eta Bilakaera (Gela-matrizea)',
+      title: 'Notak',
       subtitle:
         'Taldearen ikuspegi panoramikoa: ikasle guztien batez bestekoak, testu-tipologien banakapena, bilakaera-joera eta Excel/CSV esportazioa.',
       moduleBadge: '4. Modulua · Analitika eta Txostenak',
@@ -1110,7 +1110,7 @@ export const translations = {
       rubrics: 'Rúbricas',
       evaluate: 'Nueva Evaluación',
       history: 'Historial de Pruebas',
-      reports: 'Informes',
+      reports: 'Notas',
     },
     sidebar: {
       navigation: 'Navegación',
@@ -1848,7 +1848,7 @@ export const translations = {
         `Envío finalizado: ${sent}/${total} enviados correctamente y ${failed} con error. Revisa la consola para más detalles.`,
     },
     reports: {
-      title: 'Informes y Evolución (Matriz de Grupo)',
+      title: 'Notas',
       subtitle:
         'Vista panorámica de la clase: medias en Comprensión y Expresión, desglose por tipología textual, tendencia evolutiva y exportación a Excel/CSV.',
       moduleBadge: 'Módulo 4 · Analítica e Informes',

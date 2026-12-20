@@ -70,7 +70,7 @@ interface ReportsModuleProps {
   activeSubjectFilter?: SubjectId | 'all';
   lang: Language;
   t: Translations;
-  onOpenStudentDossier: (studentId: string) => void;
+  onOpenStudentDossier: (studentId: string, subject?: SubjectId) => void;
   onNotify: (message: string, type?: 'success' | 'info' | 'warning' | 'error') => void;
 }
 
@@ -975,7 +975,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                 {sortedRows.map((row) => (
                   <tr
                     key={row.student.id}
-                    onClick={() => onOpenStudentDossier(row.student.id)}
+                    onClick={() => onOpenStudentDossier(row.student.id, selectedSubject)}
                     className="group cursor-pointer hover:bg-[#F2F4F7]/80 transition"
                   >
                     <td className="sticky left-0 z-10 bg-white group-hover:bg-[#F2F4F7] py-1.5 pl-3.5 pr-2.5 transition">
@@ -1194,7 +1194,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                   return (
                     <tr
                       key={row.student.id}
-                      onClick={() => onOpenStudentDossier(row.student.id)}
+                      onClick={() => onOpenStudentDossier(row.student.id, selectedSubject)}
                       className="group cursor-pointer hover:bg-[#F2F4F7]/80 transition"
                     >
                       <td className="sticky left-0 z-10 bg-white group-hover:bg-[#F2F4F7] py-1.5 pl-3.5 pr-3 border-r border-slate-100 shadow-[2px_0_6px_-4px_rgba(17,26,33,0.1)] transition">

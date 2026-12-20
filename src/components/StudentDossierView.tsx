@@ -136,6 +136,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
   onNotify,
 }) => {
   const [printOnlyBoletin, setPrintOnlyBoletin] = useState(false);
+  const [evolutionReportOpen, setEvolutionReportOpen] = useState(false);
   const [termFilter, setTermFilter] = useState<TermFilterValue>('all');
 
   const allowedSubjects = useMemo(
@@ -200,11 +201,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
 
   const allSortedEvals = subjectEvals;
 
-  const [activeBlock, setActiveBlock] = useState<'all' | SkillMode>(() => {
-    if (readingEvals.length > 0 && writingEvals.length === 0) return 'reading';
-    if (writingEvals.length > 0 && readingEvals.length === 0) return 'writing';
-    return 'all';
-  });
+  const [activeBlock, setActiveBlock] = useState<'all' | SkillMode>('all');
   const [activeInguruneTopicFilter, setActiveInguruneTopicFilter] = useState<
     'all' | InguruneTopicId
   >('all');
@@ -217,16 +214,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
     setActiveSubject(nextSubj);
     setActiveInguruneTopicFilter('all');
     setActiveMathBlockFilter('all');
-    const nextList = evalsBySubject[nextSubj] || [];
-    if (nextSubj === 'ingurune' || nextSubj === 'matematika') {
-      setActiveBlock('all');
-      return;
-    }
-    const hasR = nextList.some((e) => e.type === 'reading');
-    const hasW = nextList.some((e) => e.type === 'writing');
-    if (hasR && !hasW) setActiveBlock('reading');
-    else if (hasW && !hasR) setActiveBlock('writing');
-    else setActiveBlock('all');
+    setActiveBlock('all');
   };
 
   // Independent accordion state per evaluation ID (all collapsed by default)
@@ -355,6 +343,88 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
     writingEvals,
   ]);
 
+  // Grouped test sections by subtopic/block according to activeSubject
+  const groupedVisibleSections = useMemo(() => {
+    const sections: Array<{
+      key: string;
+      title: string;
+      icon: React.ComponentType<{ className?: string }>;
+      iconClasses: string;
+      items: EvaluationRecord[];
+    }> = [];
+
+    if (activeSubject === 'ingurune') {
+      for (const topic of INGURUNE_TOPICS) {
+        const items = visibleEvals.filter(
+          (ev) => (ev.inguruneTopicId || 'europa_migrazioak') === topic.id
+        );
+        if (items.length > 0) {
+          sections.push({
+            key: `ing:${topic.id}`,
+            title: topic.title,
+            icon: Leaf,
+            iconClasses: 'bg-[#00D09C] text-[#0B1F1A]',
+            items,
+          });
+        }
+      }
+      return sections;
+    }
+
+    if (activeSubject === 'matematika') {
+      const officialItems = visibleEvals.filter((ev) => ev.source === 'official_term_grade');
+      if (officialItems.length > 0) {
+        sections.push({
+          key: 'mat:official',
+          title: t.subjects.sourceBadges.officialTermGrade,
+          icon: Award,
+          iconClasses: 'bg-[#00D09C] text-[#0B1F1A]',
+          items: officialItems,
+        });
+      }
+      for (const block of MATH_TOPIC_BLOCKS) {
+        const items = visibleEvals.filter(
+          (ev) =>
+            ev.source !== 'official_term_grade' &&
+            resolveMathBlockNumber(ev) === block.blockNumber
+        );
+        if (items.length > 0) {
+          sections.push({
+            key: `mat:block-${block.blockNumber}`,
+            title: block.label,
+            icon: Calculator,
+            iconClasses: 'bg-[#111A21] text-[#00D09C]',
+            items,
+          });
+        }
+      }
+      return sections;
+    }
+
+    // Euskara & Gaztelania: Idazmena & Irakurmena
+    const wItems = visibleEvals.filter((ev) => ev.type === 'writing');
+    if (wItems.length > 0) {
+      sections.push({
+        key: 'writing',
+        title: t.reports.writingSeries,
+        icon: PenTool,
+        iconClasses: 'bg-[#00D09C] text-[#0B1F1A]',
+        items: wItems,
+      });
+    }
+    const rItems = visibleEvals.filter((ev) => ev.type === 'reading');
+    if (rItems.length > 0) {
+      sections.push({
+        key: 'reading',
+        title: t.reports.readingSeries,
+        icon: BookOpen,
+        iconClasses: 'bg-[#111A21] text-white',
+        items: rItems,
+      });
+    }
+    return sections;
+  }, [activeSubject, visibleEvals, t]);
+
   const resolveRubricForEval = (ev: EvaluationRecord): Rubric => {
     if (ev.rubricId) {
       const found = savedRubrics.find((r) => r.id === ev.rubricId);
@@ -455,7 +525,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
       return (
         <div
           key={ev.id}
-          className="rounded-3xl border-2 border-[#00D09C] bg-white shadow-md overflow-hidden"
+          className="xl:col-span-2 rounded-3xl border-2 border-[#00D09C] bg-white shadow-md overflow-hidden"
         >
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-[#F2F4F7] px-5 py-3.5">
             <div className="flex flex-wrap items-center gap-3 flex-1 min-w-0">
@@ -787,13 +857,13 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
     return (
       <article
         key={ev.id}
-        className={`rounded-3xl border bg-white overflow-hidden transition-all duration-200 ${
+        className={`rounded-2xl border bg-white overflow-hidden transition-all duration-200 ${
           isExpanded
-            ? 'border-[#00D09C]/45 shadow-[0_4px_20px_rgba(17,26,33,0.07)]'
-            : 'border-[#111A21]/[0.05] shadow-[0_2px_12px_rgba(17,26,33,0.04)] hover:border-[#00D09C]/35'
+            ? 'xl:col-span-2 border-[#00D09C]/45 shadow-[0_4px_20px_rgba(17,26,33,0.07)]'
+            : 'border-[#111A21]/[0.06] shadow-[0_1px_8px_rgba(17,26,33,0.03)] hover:border-[#00D09C]/40'
         }`}
       >
-        {/* Compact Clickable Summary Header (Collapsed by default; click anywhere to expand/collapse) */}
+        {/* Compact Low-Height Clickable Card Header (2-column grid friendly) */}
         <div
           role="button"
           tabIndex={0}
@@ -813,7 +883,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
               togglePruebaExpanded(ev.id);
             }
           }}
-          className={`print-avoid-break flex flex-col gap-3 px-4 py-4 sm:px-5 sm:flex-row sm:items-center sm:justify-between cursor-pointer select-none transition-colors ${
+          className={`print-avoid-break flex flex-col gap-2 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between cursor-pointer select-none transition-colors ${
             isExpanded
               ? 'border-b border-slate-100 bg-[#F4F6F8]/60'
               : 'bg-white hover:bg-[#F2F4F7]/60'
@@ -829,13 +899,13 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
                   type="text"
                   value={quickEditTitle}
                   onChange={(e) => setQuickEditTitle(e.target.value)}
-                  className="flex-1 min-w-[200px] rounded-full border border-[#00D09C] bg-white px-3.5 py-1.5 text-sm font-bold text-[#111A21] focus:outline-none"
+                  className="flex-1 min-w-[180px] rounded-full border border-[#00D09C] bg-white px-3 py-1 text-xs font-bold text-[#111A21] focus:outline-none"
                 />
                 <input
                   type="date"
                   value={quickEditDate}
                   onChange={(e) => setQuickEditDate(e.target.value)}
-                  className="rounded-full border border-[#00D09C] bg-white px-3 py-1.5 text-xs font-semibold text-[#111A21] focus:outline-none"
+                  className="rounded-full border border-[#00D09C] bg-white px-2.5 py-1 text-xs font-semibold text-[#111A21] focus:outline-none"
                 />
                 <button
                   type="button"
@@ -848,124 +918,93 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
                     });
                     setQuickEditId(null);
                   }}
-                  className="inline-flex items-center gap-1 rounded-full bg-[#00D09C] px-3.5 py-1.5 text-xs font-extrabold text-[#0B1F1A] hover:bg-[#00B588] disabled:opacity-50"
+                  className="inline-flex items-center gap-1 rounded-full bg-[#00D09C] px-3 py-1 text-xs font-extrabold text-[#0B1F1A] hover:bg-[#00B588] disabled:opacity-50"
                 >
-                  <Save className="h-3.5 w-3.5" />
+                  <Save className="h-3 w-3" />
                   {t.dossier.saveMetaBtn}
                 </button>
                 <button
                   type="button"
                   onClick={() => setQuickEditId(null)}
-                  className="rounded-full border border-[#111A21]/10 bg-white p-1.5 text-slate-500 hover:bg-slate-50"
+                  className="rounded-full border border-[#111A21]/10 bg-white p-1 text-slate-500 hover:bg-slate-50"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
               </div>
             ) : (
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-                <span
-                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
-                    ev.source === 'official_term_grade'
-                      ? 'bg-[#111A21] text-[#00D09C]'
-                      : evSubject === 'ingurune'
-                        ? 'bg-[#00D09C] text-[#0B1F1A]'
-                        : evSubject === 'matematika'
-                          ? 'bg-[#111A21] text-[#00D09C]'
-                          : ev.type === 'reading'
-                            ? 'bg-[#111A21] text-white'
-                            : 'bg-[#00D09C] text-[#0B1F1A]'
-                  }`}
-                >
+              <>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#F2F4F7] px-2 py-0.5 font-mono text-[10px] font-bold text-[#111A21] tabular-nums shrink-0">
+                    <Calendar className="h-2.5 w-2.5 text-[#00A87E]" />
+                    {formatDisplayDate(ev.date)}
+                  </span>
+                  {(() => {
+                    const evTerm = getEvaluationTermByDate(ev.date);
+                    return (
+                      <span
+                        className={`inline-flex items-center rounded-full border px-1.5 py-0.5 text-[9.5px] font-extrabold shrink-0 ${getTermBadgeClasses(
+                          evTerm
+                        )}`}
+                      >
+                        {getTermLabel(evTerm, lang, true)}
+                      </span>
+                    );
+                  })()}
                   {ev.source === 'official_term_grade' ? (
-                    <Award className="h-3.5 w-3.5" />
-                  ) : evSubject === 'ingurune' ? (
-                    <Leaf className="h-3.5 w-3.5" />
-                  ) : evSubject === 'matematika' ? (
-                    <Calculator className="h-3.5 w-3.5" />
-                  ) : ev.type === 'reading' ? (
-                    <BookOpen className="h-3.5 w-3.5" />
-                  ) : (
-                    <PenTool className="h-3.5 w-3.5" />
-                  )}
-                </span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#F2F4F7] px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#111A21] tabular-nums shrink-0">
-                  <Calendar className="h-3 w-3 text-[#00A87E]" />
-                  {formatDisplayDate(ev.date)}
-                </span>
-                {(() => {
-                  const evTerm = getEvaluationTermByDate(ev.date);
-                  return (
-                    <span
-                      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-extrabold shrink-0 ${getTermBadgeClasses(
-                        evTerm
-                      )}`}
-                    >
-                      {getTermLabel(evTerm, lang, true)}
-                    </span>
-                  );
-                })()}
-                <h3 className="text-sm sm:text-base font-extrabold text-[#111A21] leading-snug truncate max-w-full sm:max-w-md">
-                  {ev.title}
-                </h3>
-                {ev.source === 'official_term_grade' ? (
-                  <>
-                    <span className="inline-flex items-center rounded-full bg-[#111A21] px-2.5 py-0.5 text-[10px] font-extrabold text-[#00D09C] shrink-0">
+                    <span className="inline-flex items-center rounded-full bg-[#111A21] px-2 py-0.5 text-[9.5px] font-extrabold text-[#00D09C] shrink-0">
                       {t.subjects.sourceBadges.officialTermGrade}
                     </span>
-                    {evSubject === 'ingurune' && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 shrink-0">
-                        <Leaf className="h-3 w-3 shrink-0" />
-                        {ev.topic ||
-                          ev.inguruneTopicTitle ||
-                          getInguruneTopicTitle(ev.inguruneTopicId)}
+                  ) : evSubject === 'ingurune' ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-800 max-w-[190px] truncate">
+                      <Leaf className="h-2.5 w-2.5 shrink-0" />
+                      <span className="truncate">
+                        {ev.inguruneTopicTitle || getInguruneTopicTitle(ev.inguruneTopicId)}
                       </span>
-                    )}
-                  </>
-                ) : evSubject === 'ingurune' ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 shrink-0">
-                    <Leaf className="h-3 w-3 shrink-0" />
-                    {ev.inguruneTopicTitle || getInguruneTopicTitle(ev.inguruneTopicId)}
-                  </span>
-                ) : evSubject === 'matematika' ? (
-                  <>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[#111A21] px-2.5 py-0.5 text-[10px] font-extrabold text-[#00D09C] shrink-0">
-                      <Calculator className="h-3 w-3 shrink-0" />
-                      {getMathBlockShortLabel(resolveMathBlockNumber(ev))}
                     </span>
-                    <span className="inline-flex items-center rounded-full bg-[#00D09C]/15 border border-[#00D09C]/30 px-2 py-0.5 text-[10px] font-extrabold text-[#007D5E] shrink-0">
-                      {getMathAxisLabel(ev.mathAxis, lang, true)}
-                    </span>
-                    {ev.mathTopicTitle && (
-                      <span className="inline-flex items-center rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[10px] font-bold text-amber-900 max-w-[240px] truncate">
-                        {ev.mathTopicTitle}
+                  ) : evSubject === 'matematika' ? (
+                    <>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#111A21] px-2 py-0.5 text-[9.5px] font-extrabold text-[#00D09C] shrink-0">
+                        {getMathBlockShortLabel(resolveMathBlockNumber(ev))} ·{' '}
+                        {getMathAxisLabel(ev.mathAxis, lang, true)}
                       </span>
-                    )}
-                  </>
-                ) : evIsLang ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[#F2F4F7] px-2.5 py-0.5 text-[11px] font-bold text-slate-600 shrink-0">
-                    {modalityPillText}
-                  </span>
-                ) : null}
-                {ev.emailSentAt && (
-                  <span
-                    className="inline-flex items-center gap-1 rounded-full border border-[#00D09C]/30 bg-[#00D09C]/15 px-2.5 py-0.5 text-[10px] font-bold text-[#008663] shrink-0"
-                    title={ev.emailSentAt}
-                  >
-                    <MailCheck className="h-3 w-3 text-[#00A87E]" />
-                    {t.dossier.emailSentBadge}
-                  </span>
-                )}
-              </div>
+                      {ev.mathTopicTitle && (
+                        <span className="inline-flex items-center rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[9.5px] font-bold text-amber-900 max-w-[170px] truncate">
+                          {ev.mathTopicTitle}
+                        </span>
+                      )}
+                    </>
+                  ) : evIsLang ? (
+                    <span className="inline-flex items-center rounded-full bg-[#F2F4F7] px-2 py-0.5 text-[10px] font-bold text-slate-600 shrink-0">
+                      {modalityPillText}
+                    </span>
+                  ) : null}
+                  {ev.emailSentAt && (
+                    <span
+                      className="inline-flex items-center gap-0.5 rounded-full border border-[#00D09C]/30 bg-[#00D09C]/15 px-1.5 py-0.5 text-[9.5px] font-bold text-[#008663] shrink-0"
+                      title={ev.emailSentAt}
+                    >
+                      <MailCheck className="h-2.5 w-2.5 text-[#00A87E]" />
+                    </span>
+                  )}
+                </div>
+
+                <h3
+                  className="text-xs sm:text-sm font-extrabold text-[#111A21] leading-snug truncate"
+                  title={ev.title}
+                >
+                  {ev.title}
+                </h3>
+              </>
             )}
             {isExpanded && ev.rubricTitle && (
-              <p className="text-[11px] text-slate-500 pl-10">{ev.rubricTitle}</p>
+              <p className="text-[10.5px] text-slate-500">{ev.rubricTitle}</p>
             )}
           </div>
 
-          {/* Right side: Semantic Score Badge + Subtle Expand/Collapse Indicator */}
-          <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0">
+          {/* Right side: Highlighted Score Badge + Compact Xehetasunak ikusi Button */}
+          <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
             {ev.source === 'official_term_grade' ? (
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1">
                 {ev.officialIndicators &&
                   (['ZE', 'ENE', 'PE', 'OJ', 'OJE'] as const).map((indKey) => {
                     const val = ev.officialIndicators?.[indKey];
@@ -974,7 +1013,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
                       <span
                         key={indKey}
                         title={getQualitativeTooltip(val)}
-                        className={`rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${getQualitativeBadgeClasses(
+                        className={`rounded-full border px-1.5 py-0.5 text-[9.5px] font-extrabold ${getQualitativeBadgeClasses(
                           val
                         )}`}
                       >
@@ -983,7 +1022,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
                     );
                   })}
                 <span
-                  className={`rounded-full border px-3 py-1 text-xs font-extrabold ${getQualitativeBadgeClasses(
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${getQualitativeBadgeClasses(
                     ev.qualitativeFinal
                   )}`}
                 >
@@ -992,30 +1031,36 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
               </div>
             ) : (
               <div
-                className={`flex items-baseline gap-1 rounded-full border px-3.5 py-1 ${getScoreBadgeClasses(
+                className={`flex items-baseline gap-0.5 rounded-full border px-2.5 py-0.5 ${getScoreBadgeClasses(
                   ev.overallScore
                 )}`}
               >
-                <span className="text-base sm:text-lg font-extrabold tabular-nums">
+                <span className="text-sm font-extrabold tabular-nums">
                   {ev.overallScore.toFixed(1)}
                 </span>
-                <span className="text-[11px] font-bold opacity-75">/ 10</span>
+                <span className="text-[10px] font-bold opacity-75">/10</span>
               </div>
             )}
 
             {!forceExpandedForPrint && (
               <span
-                className={`no-print inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold transition ${
+                className={`no-print inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-bold transition whitespace-nowrap ${
                   isExpanded
                     ? 'bg-[#111A21] text-white'
                     : 'bg-[#F2F4F7] text-[#111A21] hover:bg-[#00D09C]/15 hover:text-[#008663]'
                 }`}
               >
-                <span>{isExpanded ? t.dossier.collapseReportBtn : t.dossier.viewReportBtn}</span>
+                <span>
+                  {isExpanded
+                    ? t.dossier.collapseReportBtn
+                    : lang === 'eu'
+                      ? 'Xehetasunak ikusi'
+                      : 'Ver detalles'}
+                </span>
                 {isExpanded ? (
-                  <ChevronUp className="h-3.5 w-3.5 text-[#00D09C]" />
+                  <ChevronUp className="h-3 w-3 text-[#00D09C]" />
                 ) : (
-                  <ChevronDown className="h-3.5 w-3.5" />
+                  <ChevronDown className="h-3 w-3" />
                 )}
               </span>
             )}
@@ -1213,9 +1258,9 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
   };
 
   return (
-    <div className={`space-y-6 ${printOnlyBoletin ? 'print-only-boletin' : ''}`}>
+    <div className={`space-y-4 ${printOnlyBoletin ? 'print-only-boletin' : ''}`}>
       {/* Top Action Bar */}
-      <div className="no-print flex flex-wrap items-center justify-between gap-3">
+      <div className="no-print flex flex-wrap items-center justify-between gap-2.5">
         <button
           type="button"
           onClick={onBack}
@@ -1225,11 +1270,11 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
           {t.dossier.backToList.replace(/^←\s*/, '')}
         </button>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={() => onEditStudent(student)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#111A21]/10 bg-white px-4 py-2 text-xs font-bold text-[#111A21] hover:bg-[#F2F4F7] transition"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#111A21]/10 bg-white px-3.5 py-2 text-xs font-bold text-[#111A21] hover:bg-[#F2F4F7] transition"
           >
             <Pencil className="h-3.5 w-3.5 text-slate-500" />
             {t.dossier.editStudent}
@@ -1237,8 +1282,21 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
 
           <button
             type="button"
+            onClick={() => setEvolutionReportOpen(true)}
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-bold transition ${
+              evolutionReportOpen
+                ? 'border-[#00D09C] bg-[#111A21] text-[#00D09C] shadow-xs'
+                : 'border-[#00D09C]/40 bg-[#E6FBF5] text-[#0B5A46] hover:bg-[#00D09C]/25'
+            }`}
+          >
+            <FileText className="h-3.5 w-3.5 text-[#00A87E]" />
+            <span>{lang === 'eu' ? 'Txosten ebolutiboa' : 'Informe evolutivo'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => onGoToEvaluate(student.id)}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#00D09C] px-4.5 py-2 text-xs font-extrabold text-[#0B1F1A] shadow-sm shadow-[#00D09C]/25 hover:bg-[#00B588] transition"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#00D09C] px-4 py-2 text-xs font-extrabold text-[#0B1F1A] shadow-sm shadow-[#00D09C]/25 hover:bg-[#00B588] transition"
           >
             <Sparkles className="h-3.5 w-3.5" />
             {t.dossier.goToEvaluate}
@@ -1247,7 +1305,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#111A21] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#18222B] transition"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#111A21] px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#18222B] transition"
           >
             <Printer className="h-3.5 w-3.5 text-[#00D09C]" />
             {t.dossier.printPdf}
@@ -1515,18 +1573,30 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
                 <button
                   key={subj}
                   type="button"
+                  aria-pressed={isSelected}
                   onClick={() => handleSelectSubject(subj)}
-                  className={`rounded-2xl border p-4 text-left transition ${
+                  className={`rounded-2xl border p-3.5 text-left transition cursor-pointer ${
                     isSelected
-                      ? 'border-[#00D09C] bg-[#18222B] shadow-sm'
-                      : 'border-white/10 bg-[#18222B]/60 hover:border-white/25'
+                      ? 'border-2 border-[#00D09C] bg-[#18222B] ring-1 ring-[#00D09C]/35 shadow-md shadow-[#00D09C]/10'
+                      : 'border-white/10 bg-[#18222B]/55 hover:border-[#00D09C]/45 hover:bg-[#18222B]'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2 mb-2.5">
-                    <span className="text-xs font-extrabold text-[#00D09C]">
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#00D09C]">
+                      <span
+                        className={`h-2 w-2 rounded-full transition ${
+                          isSelected ? 'bg-[#00D09C]' : 'bg-white/20'
+                        }`}
+                      />
                       {getSubjectLabel(subj, lang)}
                     </span>
-                    <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-extrabold text-white tabular-nums">
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold tabular-nums ${
+                        isSelected
+                          ? 'bg-[#00D09C] text-[#0B1F1A]'
+                          : 'bg-white/10 text-white'
+                      }`}
+                    >
                       {list.length}
                     </span>
                   </div>
@@ -1625,75 +1695,6 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
         )}
       </div>
 
-      {/* Primary Subject Tabs Bar (shown when teacher teaches >1 subject in this class) */}
-      {allowedSubjects.length > 1 && (
-        <div
-          className={`no-print dossier-non-boletin grid grid-cols-2 ${
-            allowedSubjects.length >= 3 ? 'sm:grid-cols-3' : ''
-          } gap-2.5`}
-        >
-          {allowedSubjects.map((subj) => {
-            const list = evalsBySubject[subj] || [];
-            const selected = activeSubject === subj;
-            return (
-              <button
-                key={subj}
-                type="button"
-                onClick={() => handleSelectSubject(subj)}
-                className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-left transition ${
-                  selected
-                    ? subj === 'castellano'
-                      ? 'border-[#111A21] bg-[#111A21] text-white shadow-sm'
-                      : 'border-[#00D09C] bg-[#00D09C] text-[#0B1F1A] shadow-sm'
-                    : 'border-[#111A21]/[0.06] bg-white text-[#111A21] hover:bg-[#F2F4F7]'
-                }`}
-              >
-                <span className="text-xs sm:text-sm font-extrabold truncate">
-                  {getSubjectLabel(subj, lang)}
-                </span>
-                <span
-                  className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold tabular-nums ${
-                    selected
-                      ? subj === 'castellano'
-                        ? 'bg-[#00D09C]/20 text-[#00D09C]'
-                        : 'bg-[#0B1F1A]/15 text-[#0B1F1A]'
-                      : 'bg-[#F2F4F7] text-[#111A21]'
-                  }`}
-                >
-                  {list.length}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Term Filter Bar (Guztiak / 1. Ebaluazioa / 2. Ebaluazioa / 3. Ebaluazioa) */}
-      <div className="no-print dossier-non-boletin flex flex-wrap items-center gap-1.5 rounded-2xl bg-white px-4 py-2.5 shadow-[0_1px_8px_rgba(17,26,33,0.04)] border border-[#111A21]/[0.05]">
-        <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400 mr-1.5">
-          {t.subjects.terms.filterLabel}:
-        </span>
-        {(['all', ...EVALUATION_TERMS] as TermFilterValue[]).map((termVal) => {
-          const active = termFilter === termVal;
-          const label =
-            termVal === 'all' ? t.subjects.terms.all : getTermLabel(termVal, lang, false);
-          return (
-            <button
-              key={termVal}
-              type="button"
-              onClick={() => setTermFilter(termVal)}
-              className={`rounded-full px-3 py-1.5 text-xs font-extrabold transition ${
-                active
-                  ? 'bg-[#111A21] text-[#00D09C] shadow-xs'
-                  : 'bg-[#F2F4F7] text-slate-600 hover:bg-[#E6EAF0] hover:text-[#111A21]'
-              }`}
-            >
-              {label}
-            </button>
-          );
-        })}
-      </div>
-
       {/* MODULE 4: Chronological Evolution Line Chart + Competency Radar / Subject Breakdown (scoped to active subject) */}
       <div className="dossier-non-boletin">
         <StudentEvolutionCharts
@@ -1705,271 +1706,191 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
         />
       </div>
 
-      {/* MODULE 4: AI Evolutionary Pedagogical Report & Printable A4 Boletín (scoped to active subject) */}
-      <StudentEvolutionReportPanel
-        student={student}
-        group={group}
-        subject={activeSubject}
-        subjectEvaluations={subjectEvals}
-        settings={settings}
-        uiLang={lang}
-        t={t}
-        subjectAvg={subjectAvg}
-        readingAvg={readingAvg}
-        writingAvg={writingAvg}
-        onReportPrintModeChange={setPrintOnlyBoletin}
-        onNotify={onNotify}
-      />
+      {/* SINGLE COMPACT FILTER & ACTION LINE: Term chips + Subtopic/Skill chips + Expand/Collapse */}
+      <div className="no-print dossier-non-boletin rounded-2xl bg-white px-3 py-2 shadow-[0_1px_8px_rgba(17,26,33,0.04)] border border-[#111A21]/[0.06] flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+          {/* Term Micro-Chips */}
+          <div className="inline-flex flex-wrap items-center gap-1">
+            {(['all', ...EVALUATION_TERMS] as TermFilterValue[]).map((termVal) => {
+              const active = termFilter === termVal;
+              const label =
+                termVal === 'all' ? t.subjects.terms.all : getTermLabel(termVal, lang, true);
+              return (
+                <button
+                  key={termVal}
+                  type="button"
+                  onClick={() => setTermFilter(termVal)}
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold transition ${
+                    active
+                      ? 'bg-[#111A21] text-[#00D09C] shadow-2xs'
+                      : 'bg-[#F2F4F7] text-slate-600 hover:bg-[#E6EAF0] hover:text-[#111A21]'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
 
-      {/* Subject-Native Classification Tabs:
-          - Euskara / Castellano: Irakurmena vs Idazmena (+ Proba guztiak)
-          - Ingurune: 4 curricular topics (+ Proba guztiak)
-          - Matematika: 3 textbook blocks (+ Proba guztiak) */}
-      {isLangSubject ? (
-        <div className="no-print grid grid-cols-1 md:grid-cols-12 gap-3">
-          <button
-            type="button"
-            onClick={() => setActiveBlock('reading')}
-            className={`md:col-span-5 flex items-center justify-between rounded-2xl border px-5 py-4 text-left transition ${
-              activeBlock === 'reading'
-                ? 'border-[#111A21] bg-[#111A21] text-white shadow-sm'
-                : 'border-[#111A21]/[0.06] bg-white text-[#111A21] hover:bg-[#F2F4F7]'
-            }`}
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <span
-                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
-                  activeBlock === 'reading'
-                    ? 'bg-[#00D09C] text-[#0B1F1A]'
-                    : 'bg-[#F2F4F7] text-[#111A21]'
+          <span className="hidden sm:inline-block h-4 w-px bg-slate-200 mx-0.5" />
+
+          {/* Subject-Specific Subtopic / Skill Micro-Chips */}
+          {isLangSubject ? (
+            <div className="inline-flex flex-wrap items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setActiveBlock('all')}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-extrabold transition ${
+                  activeBlock === 'all'
+                    ? 'bg-[#00D09C] text-[#0B1F1A] shadow-2xs'
+                    : 'bg-[#F2F4F7] text-slate-600 hover:bg-[#E6EAF0] hover:text-[#111A21]'
                 }`}
               >
-                <BookOpen className="h-5 w-5" />
-              </span>
-              <span className="text-sm font-extrabold truncate">{t.dossier.tabReading}</span>
-            </div>
-            <span
-              className={`ml-2 rounded-full px-2.5 py-0.5 text-xs font-extrabold tabular-nums ${
-                activeBlock === 'reading'
-                  ? 'bg-[#00D09C]/20 text-[#00D09C]'
-                  : 'bg-[#F2F4F7] text-[#111A21]'
-              }`}
-            >
-              {readingEvals.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveBlock('writing')}
-            className={`md:col-span-5 flex items-center justify-between rounded-2xl border px-5 py-4 text-left transition ${
-              activeBlock === 'writing'
-                ? 'border-[#00D09C] bg-[#00D09C] text-[#0B1F1A] shadow-sm'
-                : 'border-[#111A21]/[0.06] bg-white text-[#111A21] hover:bg-[#F2F4F7]'
-            }`}
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <span
-                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                <span>{t.dossier.tabAll}</span>
+                <span className="opacity-75 tabular-nums">({subjectEvals.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveBlock('writing')}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-extrabold transition ${
                   activeBlock === 'writing'
-                    ? 'bg-[#111A21] text-[#00D09C]'
-                    : 'bg-[#00D09C]/15 text-[#008663]'
+                    ? 'bg-[#00D09C] text-[#0B1F1A] shadow-2xs'
+                    : 'bg-[#F2F4F7] text-slate-600 hover:bg-[#E6EAF0] hover:text-[#111A21]'
                 }`}
               >
-                <PenTool className="h-5 w-5" />
-              </span>
-              <span className="text-sm font-extrabold truncate">{t.dossier.tabWriting}</span>
+                <PenTool className="h-3 w-3" />
+                <span>{t.reports.writingSeries}</span>
+                <span className="opacity-75 tabular-nums">({writingEvals.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveBlock('reading')}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-extrabold transition ${
+                  activeBlock === 'reading'
+                    ? 'bg-[#111A21] text-white shadow-2xs'
+                    : 'bg-[#F2F4F7] text-slate-600 hover:bg-[#E6EAF0] hover:text-[#111A21]'
+                }`}
+              >
+                <BookOpen className="h-3 w-3" />
+                <span>{t.reports.readingSeries}</span>
+                <span className="opacity-75 tabular-nums">({readingEvals.length})</span>
+              </button>
             </div>
-            <span
-              className={`ml-2 rounded-full px-2.5 py-0.5 text-xs font-extrabold tabular-nums ${
-                activeBlock === 'writing'
-                  ? 'bg-[#0B1F1A]/15 text-[#0B1F1A]'
-                  : 'bg-[#F2F4F7] text-[#111A21]'
-              }`}
-            >
-              {writingEvals.length}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveBlock('all')}
-            className={`md:col-span-2 flex items-center justify-center gap-2 rounded-2xl border px-4 py-4 text-xs font-extrabold transition ${
-              activeBlock === 'all'
-                ? 'border-[#111A21] bg-[#111A21] text-white shadow-sm'
-                : 'border-[#111A21]/[0.06] bg-white text-[#111A21] hover:bg-[#F2F4F7]'
-            }`}
-          >
-            <span>{t.dossier.tabAll}</span>
-            <span
-              className={`rounded-full px-2 py-0.5 text-[11px] tabular-nums ${
-                activeBlock === 'all' ? 'bg-[#00D09C] text-[#0B1F1A]' : 'bg-[#F2F4F7] text-[#111A21]'
-              }`}
-            >
-              {subjectEvals.length}
-            </span>
-          </button>
-        </div>
-      ) : activeSubject === 'ingurune' ? (
-        <div className="no-print grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-          <button
-            type="button"
-            onClick={() => setActiveInguruneTopicFilter('all')}
-            className={`flex items-center justify-between gap-2 rounded-2xl border px-4 py-3.5 text-left transition ${
-              activeInguruneTopicFilter === 'all'
-                ? 'border-[#111A21] bg-[#111A21] text-white shadow-sm'
-                : 'border-[#111A21]/[0.06] bg-white text-[#111A21] hover:bg-[#F2F4F7]'
-            }`}
-          >
-            <span className="text-xs font-extrabold truncate">{t.dossier.tabAll}</span>
-            <span
-              className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold tabular-nums ${
-                activeInguruneTopicFilter === 'all'
-                  ? 'bg-[#00D09C] text-[#0B1F1A]'
-                  : 'bg-[#F2F4F7] text-[#111A21]'
-              }`}
-            >
-              {subjectEvals.length}
-            </span>
-          </button>
-          {INGURUNE_TOPICS.map((topic) => {
-            const count = subjectEvals.filter(
-              (ev) => (ev.inguruneTopicId || 'europa_migrazioak') === topic.id
-            ).length;
-            const active = activeInguruneTopicFilter === topic.id;
-            return (
+          ) : activeSubject === 'ingurune' ? (
+            <div className="inline-flex flex-wrap items-center gap-1">
               <button
-                key={topic.id}
                 type="button"
-                onClick={() => setActiveInguruneTopicFilter(topic.id)}
-                className={`flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-3.5 text-left transition ${
-                  active
-                    ? 'border-[#00D09C] bg-[#00D09C] text-[#0B1F1A] shadow-sm'
-                    : 'border-[#111A21]/[0.06] bg-white text-[#111A21] hover:bg-[#F2F4F7]'
+                onClick={() => setActiveInguruneTopicFilter('all')}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-extrabold transition ${
+                  activeInguruneTopicFilter === 'all'
+                    ? 'bg-[#00D09C] text-[#0B1F1A] shadow-2xs'
+                    : 'bg-[#F2F4F7] text-slate-600 hover:bg-[#E6EAF0] hover:text-[#111A21]'
                 }`}
               >
-                <div className="flex items-center gap-2 min-w-0">
-                  <Leaf
-                    className={`h-4 w-4 shrink-0 ${
-                      active ? 'text-[#0B1F1A]' : 'text-[#00A87E]'
-                    }`}
-                  />
-                  <span className="text-xs font-extrabold leading-tight line-clamp-2">
-                    {topic.title}
-                  </span>
-                </div>
-                <span
-                  className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-extrabold tabular-nums ${
-                    active ? 'bg-[#0B1F1A]/15 text-[#0B1F1A]' : 'bg-[#F2F4F7] text-[#111A21]'
-                  }`}
-                >
-                  {count}
-                </span>
+                <span>{t.dossier.tabAll}</span>
+                <span className="opacity-75 tabular-nums">({subjectEvals.length})</span>
               </button>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="no-print grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-          <button
-            type="button"
-            onClick={() => setActiveMathBlockFilter('all')}
-            className={`flex items-center justify-between gap-2 rounded-2xl border px-4 py-3.5 text-left transition ${
-              activeMathBlockFilter === 'all'
-                ? 'border-[#111A21] bg-[#111A21] text-white shadow-sm'
-                : 'border-[#111A21]/[0.06] bg-white text-[#111A21] hover:bg-[#F2F4F7]'
-            }`}
-          >
-            <span className="text-xs font-extrabold truncate">{t.dossier.tabAll}</span>
-            <span
-              className={`rounded-full px-2 py-0.5 text-[11px] font-extrabold tabular-nums ${
-                activeMathBlockFilter === 'all'
-                  ? 'bg-[#00D09C] text-[#0B1F1A]'
-                  : 'bg-[#F2F4F7] text-[#111A21]'
-              }`}
-            >
-              {subjectEvals.length}
-            </span>
-          </button>
-          {MATH_TOPIC_BLOCKS.map((block) => {
-            const count = subjectEvals.filter(
-              (ev) =>
-                ev.source !== 'official_term_grade' &&
-                resolveMathBlockNumber(ev) === block.blockNumber
-            ).length;
-            const active = activeMathBlockFilter === block.blockNumber;
-            return (
+              {INGURUNE_TOPICS.map((topic) => {
+                const count = subjectEvals.filter(
+                  (ev) => (ev.inguruneTopicId || 'europa_migrazioak') === topic.id
+                ).length;
+                const active = activeInguruneTopicFilter === topic.id;
+                return (
+                  <button
+                    key={topic.id}
+                    type="button"
+                    onClick={() => setActiveInguruneTopicFilter(topic.id)}
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-extrabold transition ${
+                      active
+                        ? 'bg-[#00D09C] text-[#0B1F1A] shadow-2xs'
+                        : 'bg-[#F2F4F7] text-slate-600 hover:bg-[#E6EAF0] hover:text-[#111A21]'
+                    }`}
+                  >
+                    <Leaf className="h-3 w-3 shrink-0" />
+                    <span className="truncate max-w-[160px]">{topic.title}</span>
+                    <span className="opacity-75 tabular-nums">({count})</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="inline-flex flex-wrap items-center gap-1">
               <button
-                key={block.blockNumber}
                 type="button"
-                onClick={() => setActiveMathBlockFilter(block.blockNumber)}
-                className={`flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-3.5 text-left transition ${
-                  active
-                    ? 'border-[#00D09C] bg-[#00D09C] text-[#0B1F1A] shadow-sm'
-                    : 'border-[#111A21]/[0.06] bg-white text-[#111A21] hover:bg-[#F2F4F7]'
+                onClick={() => setActiveMathBlockFilter('all')}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-extrabold transition ${
+                  activeMathBlockFilter === 'all'
+                    ? 'bg-[#00D09C] text-[#0B1F1A] shadow-2xs'
+                    : 'bg-[#F2F4F7] text-slate-600 hover:bg-[#E6EAF0] hover:text-[#111A21]'
                 }`}
               >
-                <div className="flex items-center gap-2 min-w-0">
-                  <Calculator
-                    className={`h-4 w-4 shrink-0 ${
-                      active ? 'text-[#0B1F1A]' : 'text-[#111A21]'
-                    }`}
-                  />
-                  <span className="text-xs font-extrabold leading-tight line-clamp-2">
-                    {block.label}
-                  </span>
-                </div>
-                <span
-                  className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-extrabold tabular-nums ${
-                    active ? 'bg-[#0B1F1A]/15 text-[#0B1F1A]' : 'bg-[#F2F4F7] text-[#111A21]'
-                  }`}
-                >
-                  {count}
-                </span>
+                <span>{t.dossier.tabAll}</span>
+                <span className="opacity-75 tabular-nums">({subjectEvals.length})</span>
               </button>
-            );
-          })}
+              {MATH_TOPIC_BLOCKS.map((block) => {
+                const count = subjectEvals.filter(
+                  (ev) =>
+                    ev.source !== 'official_term_grade' &&
+                    resolveMathBlockNumber(ev) === block.blockNumber
+                ).length;
+                const active = activeMathBlockFilter === block.blockNumber;
+                return (
+                  <button
+                    key={block.blockNumber}
+                    type="button"
+                    onClick={() => setActiveMathBlockFilter(block.blockNumber)}
+                    title={block.label}
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-extrabold transition ${
+                      active
+                        ? 'bg-[#00D09C] text-[#0B1F1A] shadow-2xs'
+                        : 'bg-[#F2F4F7] text-slate-600 hover:bg-[#E6EAF0] hover:text-[#111A21]'
+                    }`}
+                  >
+                    <Calculator className="h-3 w-3 shrink-0" />
+                    <span>{getMathBlockShortLabel(block.blockNumber)}</span>
+                    <span className="opacity-75 tabular-nums">({count})</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
-      )}
 
-      {/* Screen View: Active Category Cards (Compact Collapsed by Default + Expand/Collapse All Toolbar) */}
-      <div className="space-y-3 print:hidden">
+        {/* Right: Compact Expand All / Collapse All Chips */}
         {visibleEvals.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <p className="text-xs font-bold text-slate-500 tabular-nums">
-              {visibleEvals.length} {t.dossier.evaluationsTitle.toLowerCase()}
-            </p>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const next: Record<string, boolean> = { ...expandedPruebaIds };
-                  visibleEvals.forEach((ev) => {
-                    next[ev.id] = true;
-                  });
-                  setExpandedPruebaIds(next);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#111A21]/10 bg-white px-3.5 py-1.5 text-[11px] font-bold text-[#111A21] hover:bg-[#F2F4F7] transition"
-              >
-                <ChevronDown className="h-3.5 w-3.5 text-[#00A87E]" />
-                {t.dossier.expandAllEvalsBtn}
-              </button>
-              <button
-                type="button"
-                onClick={() => setExpandedPruebaIds({})}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#111A21]/10 bg-white px-3.5 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-[#F2F4F7] transition"
-              >
-                <ChevronUp className="h-3.5 w-3.5" />
-                {t.dossier.collapseAllEvalsBtn}
-              </button>
-            </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                const next: Record<string, boolean> = { ...expandedPruebaIds };
+                visibleEvals.forEach((ev) => {
+                  next[ev.id] = true;
+                });
+                setExpandedPruebaIds(next);
+              }}
+              className="inline-flex items-center gap-1 rounded-full border border-[#111A21]/10 bg-white px-2.5 py-1 text-[10.5px] font-bold text-[#111A21] hover:bg-[#F2F4F7] transition"
+            >
+              <ChevronDown className="h-3 w-3 text-[#00A87E]" />
+              <span>{t.dossier.expandAllEvalsBtn}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setExpandedPruebaIds({})}
+              className="inline-flex items-center gap-1 rounded-full border border-[#111A21]/10 bg-white px-2.5 py-1 text-[10.5px] font-bold text-slate-600 hover:bg-[#F2F4F7] transition"
+            >
+              <ChevronUp className="h-3 w-3" />
+              <span>{t.dossier.collapseAllEvalsBtn}</span>
+            </button>
           </div>
         )}
+      </div>
 
+      {/* Screen View: Grouped Tests by Subtopic / Block in a 2-Column Desktop Grid */}
+      <div className="space-y-4 print:hidden">
         {subjectEvals.length === 0 ? (
-          <div className="rounded-3xl bg-white px-6 py-14 text-center shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05] space-y-3">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#111A21] text-[#00D09C]">
-              <Sparkles className="h-7 w-7" />
+          <div className="rounded-3xl bg-white px-6 py-12 text-center shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05] space-y-3">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#111A21] text-[#00D09C]">
+              <Sparkles className="h-6 w-6" />
             </div>
             <h3 className="text-base font-extrabold text-[#111A21]">
               {t.dossier.noEvalsForSubject(activeSubjectLabel)}
@@ -1987,7 +1908,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
             </button>
           </div>
         ) : visibleEvals.length === 0 ? (
-          <div className="rounded-3xl bg-white px-6 py-12 text-center shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05] space-y-2">
+          <div className="rounded-3xl bg-white px-6 py-10 text-center shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05] space-y-2">
             <p className="text-sm font-bold text-[#111A21]">{t.dossier.emptyCategoryDesc}</p>
             <button
               type="button"
@@ -1999,9 +1920,87 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
             </button>
           </div>
         ) : (
-          visibleEvals.map((ev) => renderEvaluationCard(ev, false))
+          groupedVisibleSections.map((section) => {
+            const SectionIcon = section.icon;
+            return (
+              <section key={section.key} className="space-y-2">
+                <div className="flex items-center gap-2 px-1">
+                  <span
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg ${section.iconClasses}`}
+                  >
+                    <SectionIcon className="h-3.5 w-3.5" />
+                  </span>
+                  <h3 className="text-xs sm:text-sm font-extrabold text-[#111A21] truncate">
+                    {section.title}
+                  </h3>
+                  <span className="rounded-full bg-[#111A21]/10 px-2 py-0.5 text-[10px] font-extrabold text-[#111A21] tabular-nums">
+                    {section.items.length}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 items-start">
+                  {section.items.map((ev) => renderEvaluationCard(ev, false))}
+                </div>
+              </section>
+            );
+          })
         )}
       </div>
+
+      {/* Modal / Drawer for Txosten Ebolutiboa (AI Evolutionary Pedagogical Report & A4 Boletín) */}
+      {(evolutionReportOpen || printOnlyBoletin) && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 print:static print:inset-auto print:block print:p-0"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="no-print fixed inset-0 bg-[#111A21]/70 backdrop-blur-xs"
+            onClick={() => setEvolutionReportOpen(false)}
+          />
+          <div className="relative z-10 w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-3xl bg-[#F4F6F8] shadow-2xl border border-[#111A21]/10 print:static print:max-h-none print:max-w-none print:overflow-visible print:rounded-none print:border-0 print:bg-white print:shadow-none">
+            <div className="no-print sticky top-0 z-20 flex items-center justify-between gap-3 bg-[#111A21] px-5 py-3.5 text-white">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#00D09C] text-[#0B1F1A]">
+                  <FileText className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-extrabold text-white truncate">
+                    {lang === 'eu' ? 'Txosten ebolutiboa' : 'Informe evolutivo'} · {student.fullName}
+                  </h3>
+                  <p className="text-[11px] font-semibold text-[#00D09C] truncate">
+                    {activeSubjectLabel}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEvolutionReportOpen(false)}
+                aria-label={t.dossier.close}
+                className="rounded-full bg-[#18222B] p-1.5 text-slate-300 hover:bg-white/10 hover:text-white transition"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 print:p-0">
+              <StudentEvolutionReportPanel
+                student={student}
+                group={group}
+                subject={activeSubject}
+                subjectEvaluations={subjectEvals}
+                settings={settings}
+                uiLang={lang}
+                t={t}
+                subjectAvg={subjectAvg}
+                readingAvg={readingAvg}
+                writingAvg={writingAvg}
+                onReportPrintModeChange={setPrintOnlyBoletin}
+                onNotify={onNotify}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Print-Only Full Dossier (Prints expanded tests if user selected specific ones, or ALL full reports cleanly if none are toggled) */}
       {(() => {

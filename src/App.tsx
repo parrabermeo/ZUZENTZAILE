@@ -140,9 +140,10 @@ export function App() {
   }));
   const [pcSavedPulse, setPcSavedPulse] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<NavTab>('students');
+  const [activeTab, setActiveTab] = useState<NavTab>('reports');
   const [activeSubjectFilter, setActiveSubjectFilter] = useState<SubjectId | 'all'>('all');
   const [activeDossierStudentId, setActiveDossierStudentId] = useState<string | null>(null);
+  const [dossierInitialSubject, setDossierInitialSubject] = useState<SubjectId | null>(null);
   const [dossierEditStudentModal, setDossierEditStudentModal] = useState<Student | null>(null);
   const [preselectedStudentId, setPreselectedStudentId] = useState<string | null>(null);
   const [historyFocusTarget, setHistoryFocusTarget] = useState<{
@@ -1776,10 +1777,13 @@ export function App() {
               savedRubrics={rubrics}
               settings={settings}
               teacherEmail={authUser.email}
-              activeSubjectFilter={activeSubjectFilter}
+              activeSubjectFilter={dossierInitialSubject || activeSubjectFilter}
               lang={lang}
               t={t}
-              onBack={() => setActiveDossierStudentId(null)}
+              onBack={() => {
+                setActiveDossierStudentId(null);
+                setDossierInitialSubject(null);
+              }}
               onEditStudent={(st) => setDossierEditStudentModal(st)}
               onGoToEvaluate={handleGoToEvaluate}
               onUpdateEvaluation={handleUpdateEvaluation}
@@ -1804,7 +1808,10 @@ export function App() {
                   onDeleteStudent={handleDeleteStudent}
                   onImportStudents={handleImportStudents}
                   onLoadSampleClassroom={handleLoadSampleClassroom}
-                  onOpenStudentDossier={(studentId) => setActiveDossierStudentId(studentId)}
+                  onOpenStudentDossier={(studentId: string, subject?: SubjectId) => {
+                    setDossierInitialSubject(subject || null);
+                    setActiveDossierStudentId(studentId);
+                  }}
                 />
               )}
 
@@ -1840,7 +1847,7 @@ export function App() {
                   onCreatePendingBatchJob={handleCreatePendingBatchJob}
                   onSaveTestWithoutWork={handleSaveTestWithoutWork}
                   onOpenSettings={() => setSettingsOpen(true)}
-                  onGoToStudents={() => handleSelectNavTab('students')}
+                  onGoToStudents={() => handleSelectNavTab('reports')}
                   onGoToRubrics={() => handleSelectNavTab('rubrics')}
                   onNotify={pushToast}
                 />
@@ -1885,7 +1892,10 @@ export function App() {
                   activeSubjectFilter={activeSubjectFilter}
                   lang={lang}
                   t={t}
-                  onOpenStudentDossier={(studentId) => setActiveDossierStudentId(studentId)}
+                  onOpenStudentDossier={(studentId: string, subject?: SubjectId) => {
+                    setDossierInitialSubject(subject || null);
+                    setActiveDossierStudentId(studentId);
+                  }}
                   onNotify={pushToast}
                 />
               )}
