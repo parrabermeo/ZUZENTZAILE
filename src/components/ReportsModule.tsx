@@ -13,6 +13,9 @@ import {
   ResponsiveContainer,
   AreaChart,
   Area,
+  BarChart,
+  Bar,
+  Cell,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -95,6 +98,8 @@ interface ClassEvolutionPoint {
   xLabel: string;
   title: string;
   topic?: string;
+  skill?: 'reading' | 'writing';
+  skillLabel?: string;
   termShort: string;
   classAvg: number;
   evaluatedCount: number;
@@ -116,27 +121,57 @@ function formatIsoToDisplayDate(iso: string): string {
 interface CustomClassTooltipProps {
   active?: boolean;
   payload?: Array<{ payload: ClassEvolutionPoint }>;
+  subjectLabel: string;
   lang: Language;
   t: Translations;
 }
 
+const READING_BAR_COLOR = '#38BDF8';
+const WRITING_BAR_COLOR = '#00D09C';
+
 const CustomClassEvolutionTooltip: React.FC<CustomClassTooltipProps> = ({
   active,
   payload,
+  subjectLabel,
   lang,
   t,
 }) => {
   if (!active || !payload || payload.length === 0) return null;
   const point = payload[0].payload;
+  const accentColor =
+    point.skill === 'reading' ? READING_BAR_COLOR : WRITING_BAR_COLOR;
   return (
-    <div className="rounded-2xl bg-[#111A21] p-3.5 shadow-xl text-xs max-w-xs text-white border border-white/10 space-y-1.5">
+    <div className="rounded-2xl bg-[#111A21] p-3 shadow-xl text-xs max-w-xs text-white border border-white/10 space-y-1.5">
       <div className="flex items-center justify-between gap-3">
-        <span className="font-mono text-[10px] font-bold text-[#00D09C] tabular-nums">
+        <span className="font-mono text-[10px] font-bold tabular-nums" style={{ color: accentColor }}>
           {point.displayDate}
         </span>
         <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-extrabold text-slate-200">
           {point.termShort}
         </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9.5px] font-bold text-slate-200">
+          {subjectLabel}
+        </span>
+        {point.skillLabel && (
+          <span
+            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-extrabold"
+            style={{
+              backgroundColor:
+                point.skill === 'reading'
+                  ? 'rgba(56, 189, 248, 0.18)'
+                  : 'rgba(0, 208, 156, 0.18)',
+              color: accentColor,
+            }}
+          >
+            <span
+              className="h-1.5 w-1.5 rounded-full"
+              style={{ backgroundColor: accentColor }}
+            />
+            {point.skillLabel}
+          </span>
+        )}
       </div>
       <p className="font-extrabold text-white leading-snug">{point.title}</p>
       {point.topic && (
@@ -144,11 +179,11 @@ const CustomClassEvolutionTooltip: React.FC<CustomClassTooltipProps> = ({
           {point.topic}
         </span>
       )}
-      <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-4">
+      <div className="pt-1.5 border-t border-white/10 flex items-center justify-between gap-4">
         <span className="text-slate-300 font-semibold">
           {lang === 'eu' ? 'Gelaren batez bestekoa' : 'Media de clase'}
         </span>
-        <span className="text-sm font-extrabold text-[#00D09C] tabular-nums">
+        <span className="text-sm font-extrabold tabular-nums" style={{ color: accentColor }}>
           {point.classAvg.toFixed(2)} / 10
         </span>
       </div>
@@ -415,6 +450,8 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
         date: string;
         title: string;
         topic?: string;
+        skill?: 'reading' | 'writing';
+        skillLabel?: string;
         scores: number[];
         isEquivalentScale: boolean;
       }
@@ -427,7 +464,15 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
         if (termFilter !== 'all' && getEvaluationTermByDate(ev.date) !== termFilter) continue;
 
         const normTitle = ev.title.trim().toLowerCase();
-        const key = `${ev.date}::${normTitle}`;
+        const isEvLang = isLanguageSubject(selectedSubject);
+        const evSkill: 'reading' | 'writing' | undefined = isEvLang
+          ? ev.type === 'reading'
+            ? 'reading'
+            : 'writing'
+          : undefined;
+        const key = evSkill
+          ? `${ev.date}::${evSkill}::${normTitle}`
+          : `${ev.date}::${normTitle}`;
         let bucket = bucketMap.get(key);
         if (!bucket) {
           let topic: string | undefined;
@@ -447,6 +492,13 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
             date: ev.date,
             title: ev.title.trim(),
             topic,
+            skill: evSkill,
+            skillLabel:
+              evSkill === 'reading'
+                ? t.reports.readingSeries
+                : evSkill === 'writing'
+                  ? t.reports.writingSeries
+                  : undefined,
             scores: [],
             isEquivalentScale: ev.source === 'official_term_grade',
           };
@@ -470,7 +522,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
         const avgVal = Number(
           (b.scores.reduce((acc, v) => acc + v, 0) / b.scores.length).toFixed(2)
         );
-        const shortTitle = b.title.length > 16 ? `${b.title.slice(0, 15)}…` : b.title;
+        const shortTitle = b.title.length > 14 ? `${b.title.slice(0, 13)}…` : b.title;
         const term = getEvaluationTermByDate(b.date);
         return {
           key: b.key,
@@ -479,13 +531,15 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
           xLabel: `${formatIsoToShortDate(b.date)} · ${shortTitle}`,
           title: b.title,
           topic: b.topic,
+          skill: b.skill,
+          skillLabel: b.skillLabel,
           termShort: getTermLabel(term, lang, true),
           classAvg: avgVal,
           evaluatedCount: b.scores.length,
           isEquivalentScale: b.isEquivalentScale,
         };
       });
-  }, [matrix.rows, selectedSubject, termFilter, lang]);
+  }, [matrix.rows, selectedSubject, termFilter, lang, t]);
 
   const activeGroupLabel =
     effectiveGroupId === 'all'
@@ -685,168 +739,263 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
         </div>
       </div>
 
-      {/* Unified Compact Filter Strip (Subject + Group + Term — NO top 4 KPI cards) */}
-      <div className="no-print rounded-2xl bg-white px-3 py-2.5 shadow-[0_1px_8px_rgba(17,26,33,0.04)] border border-[#111A21]/[0.06] flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Subject Switcher */}
-          <div className="inline-flex flex-wrap gap-0.5 rounded-full border border-[#111A21]/[0.06] bg-[#F2F4F7] p-0.5">
-            {allowedSubjects.map((subj) => {
-              const active = selectedSubject === subj;
-              return (
-                <button
-                  key={subj}
-                  type="button"
-                  onClick={() => setSelectedSubject(subj)}
-                  className={`rounded-full px-3 py-1 text-[11px] font-extrabold transition ${
-                    active
-                      ? subj === 'castellano'
-                        ? 'bg-[#111A21] text-white shadow-2xs'
-                        : 'bg-[#00D09C] text-[#0B1F1A] shadow-2xs'
-                      : 'text-slate-600 hover:text-[#111A21]'
-                  }`}
-                >
-                  {getSubjectLabel(subj, lang)}
-                </button>
-              );
-            })}
-          </div>
+      {/* Compact Chart + Integrated Right Controls Card (NO duplicate filter row, NO top 4 KPI cards) */}
+      <div className="rounded-2xl bg-white p-3 sm:p-3.5 shadow-[0_1px_10px_rgba(17,26,33,0.04)] border border-[#111A21]/[0.05]">
+        <div className="flex flex-col lg:flex-row gap-3 lg:gap-4 items-stretch">
+          {/* LEFT: Compact Chronological Chart */}
+          <div className="flex-1 min-w-0 flex flex-col">
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <h3 className="text-xs sm:text-sm font-extrabold text-[#111A21] truncate">
+                  {lang === 'eu'
+                    ? `${activeSubjectLabel} · ${activeGroupLabel}`
+                    : `${activeSubjectLabel} · ${activeGroupLabel}`}
+                </h3>
+                <span className="rounded-full bg-[#111A21] px-2 py-0.5 text-[10px] font-extrabold text-[#00D09C] shrink-0">
+                  {activeTermLabel}
+                </span>
+              </div>
 
-          {/* Group Pills */}
-          <div className="flex flex-wrap items-center gap-1">
-            {allowedGroupsForSubject.length > 1 && (
-              <button
-                type="button"
-                onClick={() => setSelectedGroupId('all')}
-                className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition tabular-nums ${
-                  effectiveGroupId === 'all'
-                    ? 'bg-[#111A21] text-white shadow-2xs'
-                    : 'bg-[#F2F4F7] text-slate-600 hover:bg-[#E5EAF0]'
-                }`}
-              >
-                {t.reports.allGroups} ({scopedStudents.length})
-              </button>
+              {/* Compact Top Legend for Language Subjects (Idazmena vs Irakurmena) */}
+              {isLangSubj && (
+                <div className="flex items-center gap-3 text-[10.5px] font-bold text-slate-600 shrink-0">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="h-2.5 w-2.5 rounded-xs shrink-0"
+                      style={{ backgroundColor: WRITING_BAR_COLOR }}
+                    />
+                    {t.reports.writingSeries}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="h-2.5 w-2.5 rounded-xs shrink-0"
+                      style={{ backgroundColor: READING_BAR_COLOR }}
+                    />
+                    {t.reports.readingSeries}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {classEvolutionPoints.length === 0 ? (
+              <div className="flex h-[155px] items-center justify-center rounded-xl bg-[#F2F4F7] text-xs text-slate-500 px-4 text-center">
+                {t.reports.chartEmpty}
+              </div>
+            ) : isLangSubj ? (
+              <div className="w-full h-[175px] min-h-[175px] max-h-[175px] overflow-hidden relative">
+                <ResponsiveContainer width="100%" height={175}>
+                  <BarChart
+                    data={classEvolutionPoints}
+                    margin={{ top: 6, right: 12, left: -20, bottom: 8 }}
+                    barCategoryGap="24%"
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E7ECF0" vertical={false} />
+                    <XAxis
+                      dataKey="xLabel"
+                      interval={0}
+                      angle={classEvolutionPoints.length > 4 ? -16 : 0}
+                      textAnchor={classEvolutionPoints.length > 4 ? 'end' : 'middle'}
+                      height={classEvolutionPoints.length > 4 ? 42 : 24}
+                      tick={{ fontSize: 10, fill: '#64748b', fontWeight: 600 }}
+                      axisLine={{ stroke: '#E7ECF0' }}
+                      tickLine={false}
+                      tickMargin={4}
+                    />
+                    <YAxis
+                      domain={[0, 10]}
+                      ticks={[0, 2, 4, 6, 8, 10]}
+                      tick={{ fontSize: 10, fill: '#64748b' }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      cursor={{ fill: 'rgba(17, 26, 33, 0.04)' }}
+                      content={
+                        <CustomClassEvolutionTooltip
+                          subjectLabel={activeSubjectLabel}
+                          lang={lang}
+                          t={t}
+                        />
+                      }
+                    />
+                    <Bar
+                      dataKey="classAvg"
+                      radius={[6, 6, 0, 0]}
+                      maxBarSize={36}
+                      isAnimationActive={false}
+                    >
+                      {classEvolutionPoints.map((entry) => (
+                        <Cell
+                          key={entry.key}
+                          fill={
+                            entry.skill === 'reading' ? READING_BAR_COLOR : WRITING_BAR_COLOR
+                          }
+                        />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            ) : (
+              <div className="w-full h-[175px] min-h-[175px] max-h-[175px] overflow-hidden relative">
+                <ResponsiveContainer width="100%" height={175}>
+                  <AreaChart
+                    data={classEvolutionPoints}
+                    margin={{ top: 6, right: 12, left: -20, bottom: 8 }}
+                  >
+                    <defs>
+                      <linearGradient id="reportMintFill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#00D09C" stopOpacity={0.34} />
+                        <stop offset="95%" stopColor="#00D09C" stopOpacity={0.02} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E7ECF0" vertical={false} />
+                    <XAxis
+                      dataKey="xLabel"
+                      interval={0}
+                      angle={classEvolutionPoints.length > 4 ? -16 : 0}
+                      textAnchor={classEvolutionPoints.length > 4 ? 'end' : 'middle'}
+                      height={classEvolutionPoints.length > 4 ? 42 : 24}
+                      tick={{ fontSize: 10, fill: '#64748b', fontWeight: 600 }}
+                      axisLine={{ stroke: '#E7ECF0' }}
+                      tickLine={false}
+                      tickMargin={4}
+                    />
+                    <YAxis
+                      domain={[0, 10]}
+                      ticks={[0, 2, 4, 6, 8, 10]}
+                      tick={{ fontSize: 10, fill: '#64748b' }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      content={
+                        <CustomClassEvolutionTooltip
+                          subjectLabel={activeSubjectLabel}
+                          lang={lang}
+                          t={t}
+                        />
+                      }
+                    />
+                    <Legend wrapperStyle={{ fontSize: '10.5px', paddingTop: '0px' }} />
+                    <Area
+                      type="monotone"
+                      dataKey="classAvg"
+                      name={
+                        lang === 'eu'
+                          ? `Gelaren batez bestekoa (${activeSubjectLabel})`
+                          : `Media de clase (${activeSubjectLabel})`
+                      }
+                      stroke="#00D09C"
+                      strokeWidth={2.5}
+                      fill="url(#reportMintFill)"
+                      connectNulls
+                      isAnimationActive={false}
+                      dot={{ r: 4, fill: '#111A21', stroke: '#00D09C', strokeWidth: 2 }}
+                      activeDot={{ r: 6, fill: '#00D09C', stroke: '#111A21', strokeWidth: 2 }}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
             )}
-            {allowedGroupsForSubject.map((grp) => {
-              const count = scopedStudents.filter((s) => s.groupId === grp.id).length;
-              const active = effectiveGroupId === grp.id;
-              return (
-                <button
-                  key={grp.id}
-                  type="button"
-                  onClick={() => setSelectedGroupId(grp.id)}
-                  className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition tabular-nums ${
-                    active
-                      ? 'bg-[#111A21] text-[#00D09C] shadow-2xs'
-                      : 'bg-[#F2F4F7] text-[#111A21] hover:bg-[#E5EAF0]'
-                  }`}
-                >
-                  {grp.name} ({count})
-                </button>
-              );
-            })}
+          </div>
+
+          {/* RIGHT: Compact Subject + Term (+ Group) Controls Panel inside the same card */}
+          <div className="no-print lg:w-[228px] xl:w-[244px] shrink-0 border-t lg:border-t-0 lg:border-l border-slate-100 pt-2.5 lg:pt-0 lg:pl-3.5 flex flex-col justify-between gap-2.5">
+            {/* Subject Switcher */}
+            <div className="space-y-1">
+              <p className="text-[9.5px] font-extrabold uppercase tracking-wider text-slate-400">
+                {t.subjects.label}
+              </p>
+              <div className="flex flex-wrap gap-1">
+                {allowedSubjects.map((subj) => {
+                  const active = selectedSubject === subj;
+                  return (
+                    <button
+                      key={subj}
+                      type="button"
+                      onClick={() => setSelectedSubject(subj)}
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold transition ${
+                        active
+                          ? subj === 'castellano'
+                            ? 'bg-[#111A21] text-white shadow-2xs'
+                            : 'bg-[#00D09C] text-[#0B1F1A] shadow-2xs'
+                          : 'bg-[#F2F4F7] text-slate-600 hover:bg-[#E5EAF0] hover:text-[#111A21]'
+                      }`}
+                    >
+                      {getSubjectLabel(subj, lang)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Term Switcher */}
+            <div className="space-y-1">
+              <p className="text-[9.5px] font-extrabold uppercase tracking-wider text-slate-400">
+                {t.subjects.terms.filterLabel}
+              </p>
+              <div className="flex flex-wrap gap-1">
+                {(['all', ...EVALUATION_TERMS] as TermFilterValue[]).map((termVal) => {
+                  const active = termFilter === termVal;
+                  const label =
+                    termVal === 'all' ? t.subjects.terms.all : getTermLabel(termVal, lang, true);
+                  return (
+                    <button
+                      key={termVal}
+                      type="button"
+                      onClick={() => setTermFilter(termVal)}
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold transition ${
+                        active
+                          ? 'bg-[#111A21] text-[#00D09C] shadow-2xs'
+                          : 'bg-[#F2F4F7] text-slate-600 hover:bg-[#E5EAF0] hover:text-[#111A21]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Group Pills (shown compactly when teacher has multiple groups or as group badge) */}
+            {allowedGroupsForSubject.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-slate-100">
+                {allowedGroupsForSubject.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedGroupId('all')}
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold transition tabular-nums ${
+                      effectiveGroupId === 'all'
+                        ? 'bg-[#111A21] text-white shadow-2xs'
+                        : 'bg-[#F2F4F7] text-slate-600 hover:bg-[#E5EAF0]'
+                    }`}
+                  >
+                    {t.reports.allGroups} ({scopedStudents.length})
+                  </button>
+                )}
+                {allowedGroupsForSubject.map((grp) => {
+                  const count = scopedStudents.filter((s) => s.groupId === grp.id).length;
+                  const active = effectiveGroupId === grp.id;
+                  return (
+                    <button
+                      key={grp.id}
+                      type="button"
+                      onClick={() => setSelectedGroupId(grp.id)}
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold transition tabular-nums ${
+                        active
+                          ? 'bg-[#111A21] text-[#00D09C] shadow-2xs'
+                          : 'bg-[#F2F4F7] text-[#111A21] hover:bg-[#E5EAF0]'
+                      }`}
+                    >
+                      {grp.name} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
-
-        {/* Term Pills */}
-        <div className="flex flex-wrap items-center gap-1">
-          {(['all', ...EVALUATION_TERMS] as TermFilterValue[]).map((termVal) => {
-            const active = termFilter === termVal;
-            const label =
-              termVal === 'all' ? t.subjects.terms.all : getTermLabel(termVal, lang, true);
-            return (
-              <button
-                key={termVal}
-                type="button"
-                onClick={() => setTermFilter(termVal)}
-                className={`rounded-full px-2.5 py-1 text-[11px] font-extrabold transition ${
-                  active
-                    ? 'bg-[#111A21] text-[#00D09C] shadow-2xs'
-                    : 'bg-[#F2F4F7] text-slate-600 hover:bg-[#E5EAF0] hover:text-[#111A21]'
-                }`}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Compact Chronological Class Average Evolution Chart */}
-      <div className="rounded-2xl bg-white p-3.5 sm:p-4 shadow-[0_1px_10px_rgba(17,26,33,0.04)] border border-[#111A21]/[0.05]">
-        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
-            <h3 className="text-xs sm:text-sm font-extrabold text-[#111A21]">
-              {lang === 'eu'
-                ? `Gelaren batez bestekoaren bilakaera · ${activeSubjectLabel} · ${activeGroupLabel}`
-                : `Evolución de la media de clase · ${activeSubjectLabel} · ${activeGroupLabel}`}
-            </h3>
-            <span className="text-[11px] text-slate-400 hidden sm:inline">
-              {lang === 'eu' ? '(0 - 10, ordena kronologikoan)' : '(0 - 10, orden cronológico)'}
-            </span>
-          </div>
-          <span className="rounded-full bg-[#111A21] px-2.5 py-0.5 text-[10px] font-extrabold text-[#00D09C]">
-            {activeTermLabel}
-          </span>
-        </div>
-
-        {classEvolutionPoints.length === 0 ? (
-          <div className="flex h-32 items-center justify-center rounded-xl bg-[#F2F4F7] text-xs text-slate-500 px-4 text-center">
-            {t.reports.chartEmpty}
-          </div>
-        ) : (
-          <div className="w-full h-[210px] min-h-[210px] max-h-[210px] overflow-hidden relative">
-            <ResponsiveContainer width="100%" height={210}>
-              <AreaChart
-                data={classEvolutionPoints}
-                margin={{ top: 8, right: 16, left: -18, bottom: 14 }}
-              >
-                <defs>
-                  <linearGradient id="reportMintFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#00D09C" stopOpacity={0.34} />
-                    <stop offset="95%" stopColor="#00D09C" stopOpacity={0.02} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E7ECF0" vertical={false} />
-                <XAxis
-                  dataKey="xLabel"
-                  interval={0}
-                  angle={classEvolutionPoints.length > 4 ? -18 : 0}
-                  textAnchor={classEvolutionPoints.length > 4 ? 'end' : 'middle'}
-                  height={classEvolutionPoints.length > 4 ? 46 : 26}
-                  tick={{ fontSize: 10, fill: '#64748b', fontWeight: 600 }}
-                  axisLine={{ stroke: '#E7ECF0' }}
-                  tickLine={false}
-                  tickMargin={6}
-                />
-                <YAxis
-                  domain={[0, 10]}
-                  ticks={[0, 2, 4, 6, 8, 10]}
-                  tick={{ fontSize: 10.5, fill: '#64748b' }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <Tooltip content={<CustomClassEvolutionTooltip lang={lang} t={t} />} />
-                <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '0px' }} />
-                <Area
-                  type="monotone"
-                  dataKey="classAvg"
-                  name={
-                    lang === 'eu'
-                      ? `Gelaren batez bestekoa (${activeSubjectLabel})`
-                      : `Media de clase (${activeSubjectLabel})`
-                  }
-                  stroke="#00D09C"
-                  strokeWidth={2.5}
-                  fill="url(#reportMintFill)"
-                  connectNulls
-                  isAnimationActive={false}
-                  dot={{ r: 4.5, fill: '#111A21', stroke: '#00D09C', strokeWidth: 2 }}
-                  activeDot={{ r: 6.5, fill: '#00D09C', stroke: '#111A21', strokeWidth: 2 }}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        )}
       </div>
 
       {/* COMPACT CLASS PANORAMA MATRIX TABLE */}
