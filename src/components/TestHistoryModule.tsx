@@ -30,6 +30,8 @@ import {
   Send,
   Leaf,
   Calculator,
+  Layers,
+  RefreshCw,
 } from 'lucide-react';
 import type {
   AppSettings,
@@ -40,6 +42,7 @@ import type {
   InguruneTopicId,
   Language,
   MathAxisId,
+  PendingBatchJob,
   Rubric,
   SavedTestDefinition,
   SkillMode,
@@ -292,6 +295,8 @@ interface TestHistoryModuleProps {
   students: Student[];
   savedTests: SavedTestDefinition[];
   savedRubrics: Rubric[];
+  pendingBatches?: PendingBatchJob[];
+  checkingBatchIds?: Record<string, boolean>;
   settings: AppSettings;
   teacherEmail?: string | null;
   activeSubjectFilter?: SubjectId | 'all';
@@ -307,6 +312,8 @@ interface TestHistoryModuleProps {
   onSaveBatchEvaluations: (
     entries: Array<{ studentId: string; record: EvaluationRecord }>
   ) => void;
+  onCheckBatchJob?: (jobId: string) => void;
+  onDeletePendingBatchJob?: (jobId: string) => void;
   onUpdateEvaluation: (studentId: string, updated: EvaluationRecord) => void;
   onEditStudent: (student: Student) => void;
   onUpdateTestSession: (
@@ -343,6 +350,8 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
   students,
   savedTests,
   savedRubrics,
+  pendingBatches = [],
+  checkingBatchIds = {},
   settings,
   teacherEmail,
   activeSubjectFilter = 'all',
@@ -351,6 +360,8 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
   t,
   onSaveEvaluation,
   onSaveBatchEvaluations,
+  onCheckBatchJob,
+  onDeletePendingBatchJob,
   onUpdateEvaluation,
   onEditStudent,
   onUpdateTestSession,
@@ -407,17 +418,43 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
     skill: SkillMode;
   } | null>(null);
 
-  // When navigated from the top-bar Bell popover, auto-expand the target test's class, modality, and student list
+  // When navigated from the top-bar Bell popover, auto-expand the target test's class, modality/topic/block, and student list
   useEffect(() => {
     if (!focusTarget) return;
     setSelectedSubmissionRef(null);
     setExpandedClassIds((prev) => ({ ...prev, [focusTarget.groupId]: true }));
-    setExpandedModalityKeys((prev) => ({
-      ...prev,
-      [`${focusTarget.groupId}::${focusTarget.type}`]: true,
-    }));
+    const targetSession = buildTestSessions(groups, students, savedTests).find(
+      (s) => s.key === focusTarget.sessionKey
+    );
+    const modalityKeysToOpen: string[] = [`${focusTarget.groupId}::${focusTarget.type}`];
+    if (targetSession?.asignatura === 'ingurune') {
+      modalityKeysToOpen.push(
+        `${focusTarget.groupId}::ing:${targetSession.inguruneTopicId || 'europa_migrazioak'}`
+      );
+    } else if (targetSession?.asignatura === 'matematika') {
+      modalityKeysToOpen.push(
+        `${focusTarget.groupId}::mat:block-${resolveMathBlockNumber(targetSession)}`
+      );
+    }
+    setExpandedModalityKeys((prev) => {
+      const next = { ...prev };
+      for (const mk of modalityKeysToOpen) {
+        next[mk] = true;
+      }
+      return next;
+    });
     setExpandedSessions((prev) => ({ ...prev, [focusTarget.sessionKey]: true }));
-  }, [focusTarget]);
+  }, [focusTarget, groups, students, savedTests]);
+
+  const visibleActiveBatches = useMemo(() => {
+    return pendingBatches.filter((job) => {
+      if (job.status !== 'pending_batch' && job.status !== 'failed') return false;
+      if (!canTeacherViewClassSubject(teacherEmail, job.groupName, job.asignatura)) return false;
+      if (subjectFilter !== 'all' && job.asignatura !== subjectFilter) return false;
+      if (groupFilter !== 'all' && job.groupId !== groupFilter) return false;
+      return true;
+    });
+  }, [pendingBatches, teacherEmail, subjectFilter, groupFilter]);
   const [pendingDeleteSession, setPendingDeleteSession] = useState<GroupedTestSession | null>(null);
   const [lateSubmissionSessionKey, setLateSubmissionSessionKey] = useState<string | null>(null);
   const [uploadingSessionKey, setUploadingSessionKey] = useState<string | null>(null);
@@ -805,6 +842,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
           const built = buildStudentReportEmail({
             studentName: freshStudent.fullName,
             studentEmail: email,
+            senderEmail: teacherEmail,
             asignatura: resolveEvaluationSubject(ev),
             testTitle: ev.title,
             language: ev.language,
@@ -818,6 +856,7 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
             to: built.to,
             subject: built.subject,
             body: built.body,
+            htmlBody: built.htmlBody,
           });
 
           sentCount += 1;
@@ -1115,8 +1154,126 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
         </div>
       )}
 
+      {/* Active / Pending Gemini Batch API Jobs ("Batch zain / En proceso") */}
+      {visibleActiveBatches.length > 0 && (
+        <div className="rounded-3xl bg-[#111A21] p-4 sm:p-5 text-white shadow-lg shadow-[#111A21]/15 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-[#00D09C]/20 text-[#00D09C]">
+                <Layers className="h-4.5 w-4.5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-extrabold text-white">
+                  {lang === 'eu' ? 'Batch zain · Prozesuan' : 'Lotes Batch en proceso'}
+                </h3>
+                <p className="text-[11px] font-medium text-slate-400">
+                  {lang === 'eu'
+                    ? 'Aplikazioa irekitzean automatikoki egiaztatzen dira, edo eskuz egiazta ditzakezu.'
+                    : 'Se comprueban automáticamente al volver a la app, o puedes comprobarlos manualmente.'}
+                </p>
+              </div>
+            </div>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#00D09C]/15 px-3 py-1 text-xs font-extrabold text-[#00D09C] tabular-nums">
+              {visibleActiveBatches.length}
+            </span>
+          </div>
+
+          <div className="space-y-2.5">
+            {visibleActiveBatches.map((job) => {
+              const isChecking = Boolean(checkingBatchIds[job.id]);
+              const isFailed = job.status === 'failed';
+              const term = getEvaluationTermByDate(job.date);
+              return (
+                <div
+                  key={job.id}
+                  className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-2xl bg-[#18222B] border border-white/10 p-3.5"
+                >
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-extrabold ${
+                          isFailed
+                            ? 'bg-[#E55353]/20 text-[#FF8C8C]'
+                            : 'bg-[#00D09C]/20 text-[#00D09C]'
+                        }`}
+                      >
+                        {!isFailed && (
+                          <span className="h-1.5 w-1.5 rounded-full bg-[#00D09C] animate-pulse" />
+                        )}
+                        {isFailed
+                          ? lang === 'eu'
+                            ? 'Batch errorea'
+                            : 'Error en Batch'
+                          : lang === 'eu'
+                            ? 'Batch zain / En proceso'
+                            : 'Batch en proceso'}
+                      </span>
+                      <span className="rounded-full bg-white/10 px-2.5 py-0.5 font-bold text-white">
+                        {job.groupName}
+                      </span>
+                      <span
+                        className={`rounded-full border px-2 py-0.5 font-extrabold ${getSubjectBadgeClasses(
+                          job.asignatura
+                        )}`}
+                      >
+                        {getSubjectLabel(job.asignatura, lang)}
+                      </span>
+                      <span className="rounded-full bg-white/10 px-2 py-0.5 font-semibold text-slate-300 tabular-nums">
+                        {getTermLabel(term, lang, true)} · {job.date}
+                      </span>
+                    </div>
+
+                    <p className="text-sm font-extrabold text-white truncate">{job.title}</p>
+                    <p className="text-[11px] text-slate-400">
+                      {lang === 'eu'
+                        ? `${job.items.length} entrega · ${job.actualModelUsed || job.modelUsed} (${job.reasoningLevel})`
+                        : `${job.items.length} entregas · ${job.actualModelUsed || job.modelUsed} (${job.reasoningLevel})`}
+                    </p>
+                    {isFailed && job.errorMessage && (
+                      <p className="text-[11px] font-semibold text-[#FF8C8C]">
+                        {job.errorMessage}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {!isFailed && onCheckBatchJob && (
+                      <button
+                        type="button"
+                        disabled={isChecking}
+                        onClick={() => onCheckBatchJob(job.id)}
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[#00D09C] px-3.5 py-2 text-xs font-extrabold text-[#0B1F1A] shadow-xs hover:bg-[#00B588] disabled:opacity-60 transition"
+                      >
+                        {isChecking ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <RefreshCw className="h-3.5 w-3.5" />
+                        )}
+                        <span>
+                          {lang === 'eu' ? 'Egiaztatu emaitzak' : 'Comprobar resultados'}
+                        </span>
+                      </button>
+                    )}
+                    {onDeletePendingBatchJob && (
+                      <button
+                        type="button"
+                        onClick={() => onDeletePendingBatchJob(job.id)}
+                        title={lang === 'eu' ? 'Kendu zerrendatik' : 'Eliminar de la lista'}
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-slate-300 hover:bg-[#E55353]/25 hover:text-[#FF8C8C] transition"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Sessions List or Empty State */}
-      {allSessions.length === 0 ? (
+      {allSessions.length === 0 && visibleActiveBatches.length === 0 ? (
         <div className="rounded-3xl bg-white px-6 py-16 text-center shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05] space-y-3">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#111A21] text-[#00D09C]">
             <History className="h-7 w-7" />
@@ -1177,26 +1334,12 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
             }> = [];
 
             if (subjectFilter === 'ingurune') {
-              const officialIng = inguruneSessions.filter(
-                (s) => s.source === 'official_term_grade'
-              );
-              if (officialIng.length > 0) {
-                modalities.push({
-                  key: 'ing:official',
-                  title: t.subjects.sourceBadges.officialTermGrade,
-                  sessions: officialIng,
-                  icon: Award,
-                  iconClasses: 'bg-[#111A21] text-[#00D09C]',
-                });
-              }
               for (const topic of INGURUNE_TOPICS) {
                 modalities.push({
                   key: `ing:${topic.id}`,
                   title: topic.title,
                   sessions: inguruneSessions.filter(
-                    (s) =>
-                      s.source !== 'official_term_grade' &&
-                      (s.inguruneTopicId || 'europa_migrazioak') === topic.id
+                    (s) => (s.inguruneTopicId || 'europa_migrazioak') === topic.id
                   ),
                   icon: Leaf,
                   iconClasses: 'bg-[#00D09C] text-[#0B1F1A]',
@@ -1249,23 +1392,9 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
               );
 
               if (subjectFilter === 'all' && inguruneSessions.length > 0) {
-                const officialIng = inguruneSessions.filter(
-                  (s) => s.source === 'official_term_grade'
-                );
-                if (officialIng.length > 0) {
-                  modalities.push({
-                    key: 'ing:official',
-                    title: `${t.subjects.inguruneShort} · ${t.subjects.sourceBadges.officialTermGrade}`,
-                    sessions: officialIng,
-                    icon: Award,
-                    iconClasses: 'bg-[#111A21] text-[#00D09C]',
-                  });
-                }
                 for (const topic of INGURUNE_TOPICS) {
                   const topicList = inguruneSessions.filter(
-                    (s) =>
-                      s.source !== 'official_term_grade' &&
-                      (s.inguruneTopicId || 'europa_migrazioak') === topic.id
+                    (s) => (s.inguruneTopicId || 'europa_migrazioak') === topic.id
                   );
                   if (topicList.length > 0) {
                     modalities.push({
@@ -1442,14 +1571,13 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
                               </span>
                             );
                           })()}
-                          {session.asignatura === 'ingurune' &&
-                            session.source !== 'official_term_grade' && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
-                                <Leaf className="h-3 w-3 shrink-0" />
-                                {session.inguruneTopicTitle ||
-                                  getInguruneTopicTitle(session.inguruneTopicId)}
-                              </span>
-                            )}
+                          {session.asignatura === 'ingurune' && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                              <Leaf className="h-3 w-3 shrink-0" />
+                              {session.inguruneTopicTitle ||
+                                getInguruneTopicTitle(session.inguruneTopicId)}
+                            </span>
+                          )}
                           {session.asignatura === 'matematika' &&
                             session.source !== 'official_term_grade' && (
                               <>

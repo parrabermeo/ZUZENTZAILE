@@ -1,11 +1,26 @@
-import { GoogleGenAI, ThinkingLevel, Type, type Part, type Schema } from '@google/genai';
+import {
+  GoogleGenAI,
+  JobState,
+  ThinkingLevel,
+  Type,
+  type GenerateContentResponse,
+  type InlinedRequest,
+  type Part,
+  type Schema,
+} from '@google/genai';
 import type {
   AiEvaluationDraft,
+  AxisIndicatorId,
   BatchEvaluationItem,
   EvaluatedCriterionResult,
+  EvaluationRecord,
   GeminiModelId,
+  InguruneTopicId,
   Language,
   LinguisticCorrection,
+  MathAxisId,
+  PendingBatchJob,
+  PendingBatchStudentItem,
   PendingSubjectAssessment,
   ReasoningEffort,
   Rubric,
@@ -24,13 +39,13 @@ export interface GeminiModelOption {
 
 export const GEMINI_MODELS: GeminiModelOption[] = [
   {
-    id: 'gemini-4-hydrogen',
-    name: 'Gemini 4 Hydrogen',
+    id: 'gemini-4-helium',
+    name: 'Gemini 4 Helium',
     tier: 'default',
   },
   {
-    id: 'gemini-4-neon',
-    name: 'Gemini 4 Neon',
+    id: 'gemini-4-hydrogen',
+    name: 'Gemini 4 Hydrogen',
     tier: 'secondary',
   },
   {
@@ -40,18 +55,29 @@ export const GEMINI_MODELS: GeminiModelOption[] = [
   },
 ];
 
-export const DEFAULT_GEMINI_MODEL: GeminiModelId = 'gemini-4-hydrogen';
+export const DEFAULT_GEMINI_MODEL: GeminiModelId = 'gemini-4-helium';
+export const SECONDARY_FALLBACK_MODEL: GeminiModelId = 'gemini-4-hydrogen';
 export const STABLE_FALLBACK_MODEL: GeminiModelId = 'gemini-3.8-flash';
-export const DEFAULT_REASONING_LEVEL: ReasoningEffort = 'medium';
+export const DEFAULT_REASONING_LEVEL: ReasoningEffort = 'low';
+
+export function buildModelCascade(preferredModel?: GeminiModelId): GeminiModelId[] {
+  const ordered: GeminiModelId[] = [
+    preferredModel || DEFAULT_GEMINI_MODEL,
+    DEFAULT_GEMINI_MODEL,
+    SECONDARY_FALLBACK_MODEL,
+    STABLE_FALLBACK_MODEL,
+  ];
+  return Array.from(new Set(ordered));
+}
 
 export function supportsThinkingLevel(model: string): boolean {
   return model.startsWith('gemini-4');
 }
 
 export function resolveThinkingLevel(level: ReasoningEffort = DEFAULT_REASONING_LEVEL): ThinkingLevel {
-  if (level === 'low') return ThinkingLevel.LOW;
   if (level === 'high') return ThinkingLevel.HIGH;
-  return ThinkingLevel.MEDIUM;
+  if (level === 'medium') return ThinkingLevel.MEDIUM;
+  return ThinkingLevel.LOW;
 }
 
 function sleepMs(ms: number, signal?: AbortSignal): Promise<void> {
@@ -76,24 +102,38 @@ function isRetryableGeminiError(err: unknown): boolean {
   const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
   return (
     msg.includes('503') ||
+    msg.includes('502') ||
+    msg.includes('500') ||
+    msg.includes('504') ||
+    msg.includes('404') ||
+    msg.includes('not found') ||
+    msg.includes('not available') ||
     msg.includes('unavailable') ||
     msg.includes('high demand') ||
     msg.includes('overloaded') ||
     msg.includes('429') ||
     msg.includes('resource_exhausted') ||
     msg.includes('quota') ||
+    msg.includes('rate limit') ||
     msg.includes('timeout') ||
     msg.includes('etimedout') ||
+    msg.includes('econnreset') ||
     msg.includes('fetch failed') ||
+    msg.includes('failed to fetch') ||
     msg.includes('network') ||
-    msg.includes('deadline')
+    msg.includes('deadline') ||
+    msg.includes('internal')
   );
 }
 
 export interface ResilientGeminiCallParams {
   ai: GoogleGenAI;
-  contents: Array<{ role: string; parts: Part[] }>;
-  responseSchema: Schema;
+  contents: Array<{ role: string; parts: Part[] }> | string;
+  responseSchema?: Schema;
+  responseMimeType?: string;
+  preferredModel?: GeminiModelId;
+  reasoningLevel?: ReasoningEffort;
+  skipThinking?: boolean;
   maxOutputTokens?: number;
   temperature?: number;
   timeoutMs?: number;
@@ -105,65 +145,61 @@ export interface ResilientGeminiCallParams {
 export const STANDARD_EVAL_MAX_OUTPUT_TOKENS = 8192;
 const FALLBACK_MIN_THINKING_BUDGET = 512;
 
-function isThinkingBudgetUnsupportedError(err: unknown): boolean {
+function isThinkingConfigUnsupportedError(err: unknown): boolean {
   const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
   return (
-    (msg.includes('thinking') || msg.includes('budget')) &&
+    (msg.includes('thinking') || msg.includes('budget') || msg.includes('level')) &&
     (msg.includes('invalid') ||
       msg.includes('unsupported') ||
       msg.includes('not support') ||
       msg.includes('range') ||
       msg.includes('minimum') ||
+      msg.includes('unknown') ||
       msg.includes('400'))
   );
 }
 
 /**
- * Cascading resilience wrapper against 503 (High Demand), 429, and Timeouts:
- * 1. gemini-4-hydrogen (thinkingBudget: 0 -> fallback 512 -> fallback LOW if model rejects numeric budget)
- * 2. Wait 3s -> gemini-4-neon (thinkingBudget: 0 -> fallback 512 -> fallback LOW if needed)
- * 3. Ultra-fast stable fallback -> gemini-3.8-flash (standard compatible config, no thinkingConfig)
+ * Cascading resilience wrapper against availability errors, network failures, 503, 429, and timeouts:
+ * 1. Primary model (default `gemini-4-helium` with `thinkingLevel`: LOW or MEDIUM)
+ * 2. Fallback 1 -> `gemini-4-hydrogen`
+ * 3. Fallback 2 -> `gemini-3.8-flash` (stable, standard config)
  */
 export async function callGeminiWithResilience(params: ResilientGeminiCallParams): Promise<{
   response: Awaited<ReturnType<GoogleGenAI['models']['generateContent']>>;
   modelUsed: string;
 }> {
   const timeoutMs = params.timeoutMs ?? 150000;
-
-  const cascade: Array<{
-    model: GeminiModelId;
-    useZeroThinkingBudget: boolean;
-    delayBeforeMs: number;
-  }> = [
-    { model: 'gemini-4-hydrogen', useZeroThinkingBudget: true, delayBeforeMs: 0 },
-    { model: 'gemini-4-neon', useZeroThinkingBudget: true, delayBeforeMs: 3000 },
-    { model: STABLE_FALLBACK_MODEL, useZeroThinkingBudget: false, delayBeforeMs: 1000 },
-  ];
+  const reasoningLevel: ReasoningEffort = params.reasoningLevel || DEFAULT_REASONING_LEVEL;
+  const models = buildModelCascade(params.preferredModel);
 
   let lastError: unknown = null;
 
-  for (let idx = 0; idx < cascade.length; idx++) {
+  for (let idx = 0; idx < models.length; idx++) {
     if (params.signal?.aborted) {
       throw new Error('CANCELLED');
     }
 
-    const step = cascade[idx];
-    if (step.delayBeforeMs > 0) {
-      await sleepMs(step.delayBeforeMs, params.signal);
+    const stepModel = models[idx];
+    const delayBeforeMs = idx === 0 ? 0 : idx === 1 ? 1200 : 800;
+    if (delayBeforeMs > 0) {
+      await sleepMs(delayBeforeMs, params.signal);
     }
 
     const prevErrorMsg =
       lastError instanceof Error ? lastError.message : lastError ? String(lastError) : undefined;
     params.onAttemptStatus?.({
       attempt: idx + 1,
-      model: step.model,
+      model: stepModel,
       retryingAfterError: prevErrorMsg,
     });
 
     try {
       const baseConfig: Record<string, unknown> = {
-        responseMimeType: 'application/json',
-        responseSchema: params.responseSchema,
+        ...(params.responseMimeType || params.responseSchema
+          ? { responseMimeType: params.responseMimeType || 'application/json' }
+          : {}),
+        ...(params.responseSchema ? { responseSchema: params.responseSchema } : {}),
         maxOutputTokens: params.maxOutputTokens ?? STANDARD_EVAL_MAX_OUTPUT_TOKENS,
         temperature: params.temperature ?? 0.25,
       };
@@ -171,44 +207,75 @@ export async function callGeminiWithResilience(params: ResilientGeminiCallParams
       const callModel = async (thinkingConfig?: Record<string, unknown>) =>
         withRequestTimeout(
           params.ai.models.generateContent({
-            model: step.model,
+            model: stepModel,
             contents: params.contents,
             config: thinkingConfig ? { ...baseConfig, thinkingConfig } : baseConfig,
           }),
           timeoutMs,
-          `${params.label}:${step.model}`
+          `${params.label}:${stepModel}`
         );
 
       let response;
-      if (step.useZeroThinkingBudget) {
-        try {
-          response = await callModel({ thinkingBudget: 0 });
-        } catch (budgetErr) {
-          if (isThinkingBudgetUnsupportedError(budgetErr)) {
-            try {
-              response = await callModel({ thinkingBudget: FALLBACK_MIN_THINKING_BUDGET });
-            } catch (minBudgetErr) {
-              if (isThinkingBudgetUnsupportedError(minBudgetErr)) {
-                response = await callModel({ thinkingLevel: ThinkingLevel.LOW });
-              } else {
-                throw minBudgetErr;
+      if (supportsThinkingLevel(stepModel)) {
+        if (params.skipThinking) {
+          try {
+            response = await callModel({ thinkingBudget: 0 });
+          } catch (budgetErr) {
+            if (isThinkingConfigUnsupportedError(budgetErr)) {
+              try {
+                response = await callModel({ thinkingBudget: FALLBACK_MIN_THINKING_BUDGET });
+              } catch (minErr) {
+                if (isThinkingConfigUnsupportedError(minErr)) {
+                  try {
+                    response = await callModel({ thinkingLevel: ThinkingLevel.LOW });
+                  } catch (lvlErr) {
+                    if (isThinkingConfigUnsupportedError(lvlErr)) {
+                      response = await callModel();
+                    } else {
+                      throw lvlErr;
+                    }
+                  }
+                } else {
+                  throw minErr;
+                }
               }
+            } else {
+              throw budgetErr;
             }
-          } else {
-            throw budgetErr;
+          }
+        } else {
+          try {
+            response = await callModel({
+              thinkingLevel: resolveThinkingLevel(reasoningLevel),
+            });
+          } catch (levelErr) {
+            if (isThinkingConfigUnsupportedError(levelErr)) {
+              const fallbackBudget = reasoningLevel === 'medium' ? 1024 : 0;
+              try {
+                response = await callModel({ thinkingBudget: fallbackBudget });
+              } catch (budgetErr) {
+                if (isThinkingConfigUnsupportedError(budgetErr)) {
+                  response = await callModel();
+                } else {
+                  throw budgetErr;
+                }
+              }
+            } else {
+              throw levelErr;
+            }
           }
         }
       } else {
         response = await callModel();
       }
 
-      return { response, modelUsed: step.model };
+      return { response, modelUsed: stepModel };
     } catch (err) {
       if (err instanceof Error && err.message === 'CANCELLED') {
         throw err;
       }
       lastError = err;
-      const isLast = idx === cascade.length - 1;
+      const isLast = idx === models.length - 1;
       if (isLast || !isRetryableGeminiError(err)) {
         throw err;
       }
@@ -309,26 +376,25 @@ export function createGeminiClient(userApiKey?: string): GoogleGenAI {
 
 export async function testGeminiConnection(
   userApiKey: string,
-  model: GeminiModelId = DEFAULT_GEMINI_MODEL
-): Promise<{ ok: boolean; reply?: string; error?: string }> {
+  model: GeminiModelId = DEFAULT_GEMINI_MODEL,
+  reasoningLevel: ReasoningEffort = DEFAULT_REASONING_LEVEL
+): Promise<{ ok: boolean; reply?: string; modelUsed?: string; error?: string }> {
   try {
     const ai = createGeminiClient(userApiKey);
-    const response = await ai.models.generateContent({
-      model,
+    const { response, modelUsed } = await callGeminiWithResilience({
+      ai,
       contents: 'Respond only with OK.',
-      ...(supportsThinkingLevel(model)
-        ? {
-            config: {
-              thinkingConfig: {
-                thinkingLevel: ThinkingLevel.MEDIUM,
-              },
-            },
-          }
-        : {}),
+      preferredModel: model,
+      reasoningLevel,
+      maxOutputTokens: 64,
+      temperature: 0,
+      timeoutMs: 30000,
+      label: 'testGeminiConnection',
     });
     return {
       ok: true,
       reply: response.text?.trim() || 'OK',
+      modelUsed,
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -350,6 +416,58 @@ export function calculateWeightedScore(criteria: EvaluatedCriterionResult[]): nu
 
   const normalized = (earned / totalWeight) * 10;
   return Number(Math.min(10, Math.max(0, normalized)).toFixed(1));
+}
+
+/**
+ * Derives numeric axis scores (0-10) for Ingurune (`OJ`, `OJE`) and Matematika (`ZE`, `ENE`, `PE`)
+ * based on the axes explicitly selected for the test and the evaluated rubric criteria.
+ */
+export function buildAxisScoresFromEvaluation(
+  subject: SubjectId,
+  evaluatedAxes: AxisIndicatorId[] | undefined,
+  criteria: EvaluatedCriterionResult[],
+  overallScore: number
+): Partial<Record<AxisIndicatorId, number>> | undefined {
+  const safeScore = Number(Math.min(10, Math.max(0, overallScore)).toFixed(1));
+
+  if (subject === 'ingurune') {
+    const axes: AxisIndicatorId[] =
+      evaluatedAxes && evaluatedAxes.length > 0 ? evaluatedAxes : ['OJ', 'OJE'];
+    const result: Partial<Record<AxisIndicatorId, number>> = {};
+
+    if (axes.includes('OJ') && axes.includes('OJE') && criteria.length >= 2) {
+      const ojeCrits = criteria.filter(
+        (c) =>
+          /\.4$/i.test(c.code.trim()) ||
+          /oje/i.test(c.code) ||
+          /mapa|eskema|praktik|argument/i.test(c.name)
+      );
+      const ojCrits = criteria.filter((c) => !ojeCrits.includes(c));
+      result.OJ = ojCrits.length > 0 ? calculateWeightedScore(ojCrits) : safeScore;
+      result.OJE = ojeCrits.length > 0 ? calculateWeightedScore(ojeCrits) : safeScore;
+      return result;
+    }
+
+    for (const axis of axes) {
+      if (axis === 'OJ' || axis === 'OJE') {
+        result[axis] = safeScore;
+      }
+    }
+    return Object.keys(result).length > 0 ? result : undefined;
+  }
+
+  if (subject === 'matematika') {
+    if (!evaluatedAxes || evaluatedAxes.length === 0) return undefined;
+    const result: Partial<Record<AxisIndicatorId, number>> = {};
+    for (const axis of evaluatedAxes) {
+      if (axis === 'ZE' || axis === 'ENE' || axis === 'PE') {
+        result[axis] = safeScore;
+      }
+    }
+    return Object.keys(result).length > 0 ? result : undefined;
+  }
+
+  return undefined;
 }
 
 const RUBRIC_RESPONSE_SCHEMA: Schema = {
@@ -470,21 +588,15 @@ Requisitos pedagógicos:
 4. Mantén las ponderaciones ("weight") sumando exactamente 10 puntos.`;
 
   const rubricModel = params.model || DEFAULT_GEMINI_MODEL;
-  const response = await ai.models.generateContent({
-    model: rubricModel,
+  const { response } = await callGeminiWithResilience({
+    ai,
     contents: prompt,
-    config: {
-      responseMimeType: 'application/json',
-      responseSchema: RUBRIC_RESPONSE_SCHEMA,
-      ...(supportsThinkingLevel(rubricModel)
-        ? {
-            thinkingConfig: {
-              thinkingLevel: ThinkingLevel.MEDIUM,
-            },
-          }
-        : {}),
-      temperature: 0.45,
-    },
+    responseSchema: RUBRIC_RESPONSE_SCHEMA,
+    preferredModel: rubricModel,
+    reasoningLevel: 'medium',
+    temperature: 0.45,
+    timeoutMs: 90000,
+    label: 'generateRubricWithAI',
   });
 
   const parsed = cleanAndParseJson<AiRubricRawResponse>(response.text || '', 'generateRubricWithAI');
@@ -882,79 +994,21 @@ ${CONCISE_JSON_RULES}`;
   }
 
   const evalModel = params.model || DEFAULT_GEMINI_MODEL;
-  const isDeepReasoningRequested =
-    params.reasoningLevel === 'high' || evalModel === 'gemini-4-neon';
-  const thinkingLevel = resolveThinkingLevel(params.reasoningLevel || DEFAULT_REASONING_LEVEL);
-
-  const baseEvalConfig: Record<string, unknown> = {
-    responseMimeType: 'application/json',
+  const { response, modelUsed } = await callGeminiWithResilience({
+    ai,
+    contents: [{ role: 'user', parts }],
     responseSchema: EVALUATION_RESPONSE_SCHEMA,
+    preferredModel: evalModel,
+    reasoningLevel: params.reasoningLevel || DEFAULT_REASONING_LEVEL,
     maxOutputTokens: STANDARD_EVAL_MAX_OUTPUT_TOKENS,
     temperature: 0.25,
-  };
-
-  let response;
-  if (supportsThinkingLevel(evalModel)) {
-    if (isDeepReasoningRequested) {
-      response = await ai.models.generateContent({
-        model: evalModel,
-        contents: [{ role: 'user', parts }],
-        config: {
-          ...baseEvalConfig,
-          thinkingConfig: { thinkingLevel },
-        },
-      });
-    } else {
-      try {
-        response = await ai.models.generateContent({
-          model: evalModel,
-          contents: [{ role: 'user', parts }],
-          config: {
-            ...baseEvalConfig,
-            thinkingConfig: { thinkingBudget: 0 },
-          },
-        });
-      } catch (budgetErr) {
-        if (isThinkingBudgetUnsupportedError(budgetErr)) {
-          try {
-            response = await ai.models.generateContent({
-              model: evalModel,
-              contents: [{ role: 'user', parts }],
-              config: {
-                ...baseEvalConfig,
-                thinkingConfig: { thinkingBudget: FALLBACK_MIN_THINKING_BUDGET },
-              },
-            });
-          } catch (minBudgetErr) {
-            if (isThinkingBudgetUnsupportedError(minBudgetErr)) {
-              response = await ai.models.generateContent({
-                model: evalModel,
-                contents: [{ role: 'user', parts }],
-                config: {
-                  ...baseEvalConfig,
-                  thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-                },
-              });
-            } else {
-              throw minBudgetErr;
-            }
-          }
-        } else {
-          throw budgetErr;
-        }
-      }
-    }
-  } else {
-    response = await ai.models.generateContent({
-      model: evalModel,
-      contents: [{ role: 'user', parts }],
-      config: baseEvalConfig,
-    });
-  }
+    timeoutMs: 150000,
+    label: 'evaluateStudentWorkWithAI',
+  });
 
   const parsed = cleanAndParseJson<AiEvaluationRawResponse>(
     response.text || '',
-    'evaluateStudentWorkWithAI'
+    `evaluateStudentWorkWithAI:${modelUsed}`
   );
   if (!parsed || !Array.isArray(parsed.criterios)) {
     throw new Error('Invalid structured evaluation JSON returned by Gemini 4');
@@ -1015,6 +1069,7 @@ ${CONCISE_JSON_RULES}`;
     improvements: (parsed.aspectosMejorar || []).map((s) => s.trim()).filter(Boolean).slice(0, 3),
     linguisticCorrections,
     studentFeedback: parsed.feedbackAlumno?.trim() || '',
+    actualModelUsed: modelUsed,
     ...(pendingSubjectAssessment ? { pendingSubjectAssessment } : {}),
   };
 }
@@ -1150,6 +1205,8 @@ interface BatchPdfRawResponse {
 
 export interface EvaluateBatchPhotoParams {
   userApiKey: string;
+  model?: GeminiModelId;
+  reasoningLevel?: ReasoningEffort;
   photoNumber: number;
   totalPhotos: number;
   base64Data: string;
@@ -1308,6 +1365,8 @@ Devuelve SOLO JSON válido con "evaluacionesLote".`;
     ai,
     contents: [{ role: 'user', parts }],
     responseSchema: BATCH_PDF_RESPONSE_SCHEMA,
+    preferredModel: params.model || DEFAULT_GEMINI_MODEL,
+    reasoningLevel: params.reasoningLevel || DEFAULT_REASONING_LEVEL,
     maxOutputTokens: STANDARD_EVAL_MAX_OUTPUT_TOKENS,
     temperature: 0.25,
     timeoutMs: 150000,
@@ -1481,6 +1540,7 @@ Devuelve SOLO JSON válido con "evaluacionesLote".`;
           linguisticCorrections,
           studentFeedback:
             typeof rawItem?.feedbackAlumno === 'string' ? rawItem.feedbackAlumno.trim() : '',
+          actualModelUsed: modelUsed,
           ...(pendingSubjectAssessment ? { pendingSubjectAssessment } : {}),
         },
       };
@@ -1489,6 +1549,8 @@ Devuelve SOLO JSON válido con "evaluacionesLote".`;
 
 export interface EvaluateBatchDocxParams {
   userApiKey: string;
+  model?: GeminiModelId;
+  reasoningLevel?: ReasoningEffort;
   itemNumber: number;
   totalItems: number;
   fileName: string;
@@ -1649,6 +1711,8 @@ Devuelve SOLO JSON válido con "evaluacionesLote".`;
     ai,
     contents: [{ role: 'user', parts }],
     responseSchema: BATCH_PDF_RESPONSE_SCHEMA,
+    preferredModel: params.model || DEFAULT_GEMINI_MODEL,
+    reasoningLevel: params.reasoningLevel || DEFAULT_REASONING_LEVEL,
     maxOutputTokens: STANDARD_EVAL_MAX_OUTPUT_TOKENS,
     temperature: 0.25,
     timeoutMs: 150000,
@@ -1823,6 +1887,7 @@ Devuelve SOLO JSON válido con "evaluacionesLote".`;
         linguisticCorrections,
         studentFeedback:
           typeof rawItem?.feedbackAlumno === 'string' ? rawItem.feedbackAlumno.trim() : '',
+        actualModelUsed: modelUsed,
         ...(pendingSubjectAssessment ? { pendingSubjectAssessment } : {}),
       },
     },
@@ -1976,30 +2041,20 @@ Tono: profesional, respetuoso, basado en evidencias reales del historial proporc
 
   const reportModel = params.model || DEFAULT_GEMINI_MODEL;
 
-  const response = await withRequestTimeout(
-    ai.models.generateContent({
-      model: reportModel,
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: EVOLUTION_REPORT_SCHEMA,
-        ...(supportsThinkingLevel(reportModel)
-          ? {
-              thinkingConfig: {
-                thinkingLevel: ThinkingLevel.MEDIUM,
-              },
-            }
-          : {}),
-        temperature: 0.4,
-      },
-    }),
-    120000,
-    `generateStudentEvolutionReport:${reportModel}`
-  );
+  const { response, modelUsed } = await callGeminiWithResilience({
+    ai,
+    contents: prompt,
+    responseSchema: EVOLUTION_REPORT_SCHEMA,
+    preferredModel: reportModel,
+    reasoningLevel: 'medium',
+    temperature: 0.4,
+    timeoutMs: 120000,
+    label: 'generateStudentEvolutionReport',
+  });
 
   const parsed = cleanAndParseJson<EvolutionReportRaw>(
     response.text || '',
-    `generateStudentEvolutionReport:${reportModel}`
+    `generateStudentEvolutionReport:${modelUsed}`
   );
 
   return {
@@ -2010,7 +2065,7 @@ Tono: profesional, respetuoso, basado en evidencias reales del historial proporc
     improvementObjectives: parsed.improvementObjectives?.trim() || '',
     generatedAt: new Date().toISOString(),
     language: params.reportLanguage,
-    modelUsed: reportModel,
+    modelUsed,
   };
 }
 
@@ -2170,6 +2225,9 @@ ${rosterLines || '(Sin lista)'}`;
       },
     ],
     responseSchema: GRADED_EXAM_SCAN_SCHEMA,
+    preferredModel: DEFAULT_GEMINI_MODEL,
+    reasoningLevel: 'low',
+    skipThinking: true,
     maxOutputTokens: 500,
     temperature: 0.1,
     timeoutMs: 45000,
@@ -2222,5 +2280,733 @@ ${rosterLines || '(Sin lista)'}`;
     teacherGrade,
     shortNote,
     modelUsed,
+  };
+}
+
+
+// ---------------------------------------------------------------------------
+// Module 5: Gemini Native Batch API (50% cost reduction, async background jobs)
+// ---------------------------------------------------------------------------
+
+export interface BatchJobSubmissionItem {
+  label: string;
+  studentId?: string | null;
+  studentName?: string;
+  sourceDocxFileName?: string;
+  extractedText?: string;
+  images?: UploadedImageInput[];
+}
+
+export interface SubmitEvaluationBatchJobParams {
+  userApiKey: string;
+  model?: GeminiModelId;
+  reasoningLevel?: ReasoningEffort;
+  groupId: string;
+  groupName: string;
+  asignatura: SubjectId;
+  evalLanguage: Language;
+  skill: SkillMode;
+  typology?: TextTypologyId;
+  typologyLabel?: string;
+  inguruneTopicId?: InguruneTopicId;
+  inguruneTopicTitle?: string;
+  mathAxis?: MathAxisId;
+  evaluatedAxes?: AxisIndicatorId[];
+  mathTopicId?: string;
+  mathTopicTitle?: string;
+  activityTitle: string;
+  date: string;
+  exerciseContext?: string;
+  referenceImages?: UploadedImageInput[];
+  rubric: Rubric;
+  roster: Student[];
+  items: BatchJobSubmissionItem[];
+}
+
+function buildBatchItemPromptAndParts(
+  params: SubmitEvaluationBatchJobParams,
+  item: BatchJobSubmissionItem,
+  index: number,
+  total: number
+): { parts: Part[]; usesRosterBatchSchema: boolean } {
+  const langName =
+    params.evalLanguage === 'eu' ? 'Euskara (Batua, hezkuntza-erregistroa)' : 'Castellano';
+  const safeRoster = Array.isArray(params.roster) ? params.roster : [];
+  const safeRubricCriteria = Array.isArray(params.rubric?.criteria) ? params.rubric.criteria : [];
+  const hasReferenceImages = Boolean(params.referenceImages && params.referenceImages.length > 0);
+  const hasReferenceText = Boolean(params.exerciseContext?.trim());
+  const effectiveSubject = params.asignatura;
+  const isLangSubj = effectiveSubject === 'euskera' || effectiveSubject === 'castellano';
+
+  const rubricBlock = safeRubricCriteria
+    .map(
+      (c) =>
+        `- id:"${c.id}" [${c.code}] ${c.name} (${c.weight}pt) | N1:${c.levels[1]} | N2:${c.levels[2]} | N3:${c.levels[3]} | N4:${c.levels[4]}`
+    )
+    .join('\n');
+
+  const subjectLabel =
+    effectiveSubject === 'ingurune'
+      ? 'Ingurune (Ciencias de la Naturaleza · LH6)'
+      : effectiveSubject === 'matematika'
+        ? 'Matematika (LH6)'
+        : params.evalLanguage === 'eu'
+          ? 'Euskara'
+          : 'Lengua Castellana';
+
+  const modalityLabel =
+    effectiveSubject === 'ingurune' || effectiveSubject === 'matematika'
+      ? params.inguruneTopicTitle || params.mathTopicTitle || params.rubric.topic || params.rubric.title
+      : params.skill === 'writing'
+        ? `Idazmena (${params.typologyLabel || 'Expresión Escrita'})`
+        : 'Irakurmena (Comprensión Escrita)';
+
+  const linguisticFocus =
+    effectiveSubject === 'ingurune'
+      ? 'Foco Ingurune LH6 (Decreto 77/2023): rigor científico/histórico, conceptos clave, mapas/esquemas y terminología en euskera.'
+      : effectiveSubject === 'matematika'
+        ? 'Foco Matematika LH6 (Decreto 77/2023): exactitud del cálculo, estrategias de resolución, unidades de medida y claridad del procedimiento.'
+        : params.evalLanguage === 'eu'
+          ? 'Foco lingüístico Euskara LH6: ortografia (h, s/z/x, ts/tz/tx, puntuazioa), deklinabidea (ergatiboa -k), aditza, hiztegia.'
+          : 'Foco lingüístico Castellano 6º EP: tildes, ortografía (b/v, h, g/j, puntuación), concordancia, léxico.';
+
+  const referenceDirectiveBlock =
+    hasReferenceText || hasReferenceImages
+      ? `\nREFERENCIA: ${REFERENCE_TRUTH_DIRECTIVE}${
+          hasReferenceImages ? ` (${params.referenceImages!.length} img adjunta(s)).` : ''
+        }`
+      : '';
+
+  const contextSection = hasReferenceText
+    ? `\nENUNCIADO:\n"""\n${params.exerciseContext!.trim()}\n"""`
+    : '';
+
+  const matchedStudent = item.studentId
+    ? safeRoster.find((s) => s.id === item.studentId)
+    : undefined;
+
+  const isDocx = Boolean(item.sourceDocxFileName && item.extractedText?.trim());
+  const hasImages = !isDocx && Boolean(item.images && item.images.length > 0);
+  const itemNum = String(index + 1);
+
+  const parts: Part[] = [];
+
+  // Direct single-student schema if studentId is explicitly known and not an unassigned photo batch
+  if (matchedStudent && !(!isDocx && total > 1 && !item.studentId)) {
+    const pendingCourse = !isLangSubj
+      ? null
+      : params.evalLanguage === 'eu'
+        ? matchedStudent.pendingSubjects?.euskera ?? null
+        : matchedStudent.pendingSubjects?.lengua ?? null;
+    const pendingGradeLabel =
+      pendingCourse === 'LH4' ? 'LH4 (4º EP)' : pendingCourse === 'LH5' ? 'LH5 (5º EP)' : null;
+    const pendingSubjectDirective =
+      pendingCourse && pendingGradeLabel
+        ? `\nPENDIENTE ${pendingGradeLabel} (${subjectLabel}): incluye "valoracionPendiente" ({ cursoPendiente:"${pendingCourse}", suficiente:boolean, justificacion:"2 frases en ${langName}" }).`
+        : '';
+
+    const tagsNote =
+      matchedStudent.tags.length > 0
+        ? `\nAtención a la diversidad (${matchedStudent.tags.join(', ')}): aplica la rúbrica con rigor y cuida un feedbackAlumno claro y motivador.`
+        : '';
+
+    const inputInstruction = isDocx
+      ? `ENTREGA WORD DIGITAL (.docx: ${item.sourceDocxFileName}, sin OCR):\n"""\n${item.extractedText!.trim()}\n"""\nEvalúa con total precisión. Deja "transcripcion": "" (ya conservamos el texto exacto).`
+      : hasImages
+        ? `ENTREGA MANUSCRITA (${item.images!.length} foto(s)): transcribe fielmente en "transcripcion" manteniendo errores reales.${
+            item.extractedText?.trim() ? `\nNota auxiliar: """${item.extractedText.trim()}"""` : ''
+          }`
+        : `ENTREGA TEXTO:\n"""\n${item.extractedText?.trim() || ''}\n"""\nDeja "transcripcion": "".`;
+
+    const promptText = `Docente LH6 (Decreto 77/2023). Evalúa ESTRICTAMENTE con la rúbrica activa. Idioma respuesta: ${langName}.
+Área: ${subjectLabel} | Destreza: ${modalityLabel} | Alumno: ${matchedStudent.fullName} | Actividad: ${params.activityTitle || 'LH6'}${referenceDirectiveBlock}${contextSection}${tagsNote}${pendingSubjectDirective}
+
+RÚBRICA ACTIVA (1-4, sobre 10):
+${rubricBlock}
+
+${inputInstruction}
+
+INSTRUCCIONES:
+1. Evalúa los ${safeRubricCriteria.length} criterios usando su exacto "criterionId" (nivel 1-4) y calcula "notaFinal" (1 decimal).
+2. ${linguisticFocus}
+${CONCISE_JSON_RULES}`;
+
+    parts.push({ text: promptText });
+    if (hasReferenceImages) {
+      params.referenceImages!.forEach((refImg, rIdx) => {
+        parts.push({ text: `--- REFERENCIA (${rIdx + 1}/${params.referenceImages!.length}) ---` });
+        parts.push({ inlineData: { mimeType: refImg.mimeType, data: refImg.base64Data } });
+      });
+    }
+    if (hasImages) {
+      item.images!.forEach((img, imgIdx) => {
+        parts.push({ text: `--- TRABAJO DEL ALUMNO (${imgIdx + 1}/${item.images!.length}) ---` });
+        parts.push({ inlineData: { mimeType: img.mimeType, data: img.base64Data } });
+      });
+    }
+
+    return { parts, usesRosterBatchSchema: false };
+  }
+
+  // Roster-matching batch schema for unassigned classroom photos or docx files
+  const rosterBlock = safeRoster
+    .map((s) => {
+      const pendingForSubject = !isLangSubj
+        ? null
+        : params.evalLanguage === 'eu'
+          ? s.pendingSubjects?.euskera ?? null
+          : s.pendingSubjects?.lengua ?? null;
+      return `- studentId: "${s.id}" | Código: ${s.code} | Nombre completo: "${s.fullName}"${
+        s.tags.length > 0 ? ` | Etiquetas: ${s.tags.join(', ')}` : ''
+      }${
+        pendingForSubject
+          ? ` | ASIGNATURA PENDIENTE: ${params.evalLanguage === 'eu' ? 'Euskera' : 'Lengua Castellana'} ${pendingForSubject}`
+          : ''
+      }`;
+    })
+    .join('\n');
+
+  const hasAnyPending =
+    isLangSubj &&
+    safeRoster.some((s) =>
+      params.evalLanguage === 'eu'
+        ? Boolean(s.pendingSubjects?.euskera)
+        : Boolean(s.pendingSubjects?.lengua)
+    );
+
+  const bodyBlock = isDocx
+    ? `ARCHIVO WORD (.docx): "${item.sourceDocxFileName}".\nTEXTO DIGITAL (sin OCR):\n"""\n${item.extractedText!.trim()}\n"""\nDeja "transcripcion": "".`
+    : `FOTO ${itemNum}/${total}: Identifica el nombre manuscrito en la cabecera con ALUMNADO y transcribe fielmente en "transcripcion".`;
+
+  const promptText = `Docente LH6 (Decreto 77/2023). Evalúa entrega ${itemNum}/${total}. Idioma respuesta: ${langName}.
+Área: ${subjectLabel} | Destreza: ${modalityLabel} | Actividad: ${params.activityTitle || 'LH6'}${referenceDirectiveBlock}${contextSection}
+
+ALUMNADO:
+${rosterBlock || '(Sin alumnos)'}
+
+RÚBRICA ACTIVA (1-4, sobre 10):
+${rubricBlock}
+
+${bodyBlock}
+
+INSTRUCCIONES:
+1. Devuelve en "evaluacionesLote" solo el alumno de esta entrega (o [] si está en blanco). "paginas": "${itemNum}", "continuacionAlumnoAnterior": false.
+2. Empareja el nombre con "studentId" de ALUMNADO (o "" + "unmatched" si no coincide).
+3. Evalúa los ${safeRubricCriteria.length} criterios por "criterionId" (1-4) y calcula "notaFinal" (1 decimal).
+4. ${linguisticFocus}
+${CONCISE_JSON_RULES}${
+    hasAnyPending
+      ? `\n- Si el alumno tiene ASIGNATURA PENDIENTE (LH4/LH5), incluye "valoracionPendiente" ({ cursoPendiente, suficiente, justificacion en ${langName} }).`
+      : ''
+  }
+Devuelve SOLO JSON válido con "evaluacionesLote".`;
+
+  parts.push({ text: promptText });
+  if (hasReferenceImages) {
+    params.referenceImages!.forEach((refImg, rIdx) => {
+      parts.push({ text: `--- REFERENCIA (${rIdx + 1}/${params.referenceImages!.length}) ---` });
+      parts.push({ inlineData: { mimeType: refImg.mimeType, data: refImg.base64Data } });
+    });
+  }
+  if (hasImages) {
+    item.images!.forEach((img, imgIdx) => {
+      parts.push({ text: `--- HOJA DEL ALUMNO (${imgIdx + 1}/${item.images!.length}) ---` });
+      parts.push({ inlineData: { mimeType: img.mimeType, data: img.base64Data } });
+    });
+  }
+
+  return { parts, usesRosterBatchSchema: true };
+}
+
+/**
+ * Submits an asynchronous Gemini Batch API job (`ai.batches.create`) for 50% cost reduction,
+ * with automatic fallback across `gemini-4-helium` -> `gemini-4-hydrogen` -> `gemini-3.8-flash`.
+ * Returns a lightweight `PendingBatchJob` (zero Base64 images) safe to store in Cloud Firestore & IndexedDB.
+ */
+export async function submitEvaluationBatchJob(
+  params: SubmitEvaluationBatchJobParams
+): Promise<{ pendingBatchJob: PendingBatchJob; modelUsed: GeminiModelId }> {
+  if (!params.items || params.items.length === 0) {
+    throw new Error('No hay entregas para enviar en modo Batch API.');
+  }
+
+  const ai = createGeminiClient(params.userApiKey);
+  const reasoningLevel: ReasoningEffort = params.reasoningLevel || DEFAULT_REASONING_LEVEL;
+  const models = buildModelCascade(params.model);
+
+  const builtEntries = params.items.map((item, idx) =>
+    buildBatchItemPromptAndParts(params, item, idx, params.items.length)
+  );
+
+  const safeDisplayName = `zuzentzaile_${params.asignatura}_${params.date}_${Date.now()}`.replace(
+    /[^a-zA-Z0-9_-]/g,
+    '_'
+  );
+
+  let lastError: unknown = null;
+
+  for (let idx = 0; idx < models.length; idx++) {
+    const stepModel = models[idx];
+    const buildRequests = (includeThinkingConfig: boolean): InlinedRequest[] =>
+      builtEntries.map((entry, reqIdx) => {
+        const config: Record<string, unknown> = {
+          responseMimeType: 'application/json',
+          responseSchema: entry.usesRosterBatchSchema
+            ? BATCH_PDF_RESPONSE_SCHEMA
+            : EVALUATION_RESPONSE_SCHEMA,
+          maxOutputTokens: STANDARD_EVAL_MAX_OUTPUT_TOKENS,
+          temperature: 0.25,
+        };
+        if (includeThinkingConfig && supportsThinkingLevel(stepModel)) {
+          config.thinkingConfig = {
+            thinkingLevel: resolveThinkingLevel(reasoningLevel),
+          };
+        }
+        return {
+          contents: [{ role: 'user', parts: entry.parts }],
+          config,
+          metadata: {
+            requestIndex: String(reqIdx),
+            schemaMode: entry.usesRosterBatchSchema ? 'roster_batch' : 'single',
+          },
+        };
+      });
+
+    try {
+      let created;
+      try {
+        created = await withRequestTimeout(
+          ai.batches.create({
+            model: stepModel,
+            src: buildRequests(true),
+            config: { displayName: safeDisplayName },
+          }),
+          90000,
+          `batches.create:${stepModel}`
+        );
+      } catch (thinkingErr) {
+        if (supportsThinkingLevel(stepModel) && isThinkingConfigUnsupportedError(thinkingErr)) {
+          created = await withRequestTimeout(
+            ai.batches.create({
+              model: stepModel,
+              src: buildRequests(false),
+              config: { displayName: safeDisplayName },
+            }),
+            90000,
+            `batches.create:${stepModel}:noThinking`
+          );
+        } else {
+          throw thinkingErr;
+        }
+      }
+
+      if (!created?.name) {
+        throw new Error('La API Batch de Gemini no devolvió un identificador de trabajo (batchJobId).');
+      }
+
+      const now = new Date().toISOString();
+      const jobLocalId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? `pbatch-${crypto.randomUUID()}`
+          : `pbatch-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+      const lightweightItems: PendingBatchStudentItem[] = params.items.map((it, reqIdx) => ({
+        requestIndex: reqIdx,
+        label: it.label,
+        ...(it.studentId ? { studentId: it.studentId } : {}),
+        ...(it.studentName ? { studentName: it.studentName } : {}),
+        ...(it.sourceDocxFileName ? { sourceDocxFileName: it.sourceDocxFileName } : {}),
+        ...(it.extractedText ? { extractedText: it.extractedText } : {}),
+      }));
+
+      const pendingBatchJob: PendingBatchJob = {
+        id: jobLocalId,
+        batchJobId: created.name,
+        status: 'pending_batch',
+        modelUsed: stepModel,
+        actualModelUsed: stepModel,
+        reasoningLevel,
+        groupId: params.groupId,
+        groupName: params.groupName,
+        asignatura: params.asignatura,
+        language: params.evalLanguage,
+        skill: params.skill,
+        ...(params.typology ? { typology: params.typology } : {}),
+        ...(params.inguruneTopicId ? { inguruneTopicId: params.inguruneTopicId } : {}),
+        ...(params.inguruneTopicTitle ? { inguruneTopicTitle: params.inguruneTopicTitle } : {}),
+        ...(params.mathAxis ? { mathAxis: params.mathAxis } : {}),
+        ...(params.evaluatedAxes && params.evaluatedAxes.length > 0
+          ? { evaluatedAxes: params.evaluatedAxes }
+          : {}),
+        ...(params.mathTopicId ? { mathTopicId: params.mathTopicId } : {}),
+        ...(params.mathTopicTitle ? { mathTopicTitle: params.mathTopicTitle } : {}),
+        title: params.activityTitle.trim() || params.rubric.title,
+        date: params.date,
+        ...(params.exerciseContext?.trim() ? { context: params.exerciseContext.trim() } : {}),
+        rubric: params.rubric,
+        items: lightweightItems,
+        createdAt: now,
+        acknowledged: false,
+      };
+
+      return { pendingBatchJob, modelUsed: stepModel };
+    } catch (err) {
+      lastError = err;
+      const isLast = idx === models.length - 1;
+      if (isLast || !isRetryableGeminiError(err)) {
+        throw err;
+      }
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new Error(String(lastError || 'Batch creation failed'));
+}
+
+function extractTextFromGenerateContentResponse(resp?: GenerateContentResponse | null): string {
+  if (!resp) return '';
+  if (typeof resp.text === 'string' && resp.text.trim()) {
+    return resp.text;
+  }
+  const parts = resp.candidates?.[0]?.content?.parts;
+  if (Array.isArray(parts)) {
+    return parts
+      .map((p) => (typeof p?.text === 'string' ? p.text : ''))
+      .filter(Boolean)
+      .join('\n');
+  }
+  return '';
+}
+
+export interface BatchCheckResult {
+  status: 'pending_batch' | 'completed' | 'failed';
+  remoteState?: string;
+  entries?: Array<{ studentId: string; record: EvaluationRecord }>;
+  unmatchedCount?: number;
+  failedItemsCount?: number;
+  error?: string;
+}
+
+/**
+ * Checks the remote Gemini Batch API job status and, when complete, parses all responses
+ * into ready-to-save `EvaluationRecord` entries for Firestore & IndexedDB.
+ */
+export async function checkAndParseEvaluationBatchJob(params: {
+  userApiKey: string;
+  job: PendingBatchJob;
+  roster: Student[];
+}): Promise<BatchCheckResult> {
+  const apiKey = resolveGeminiApiKey(params.userApiKey);
+  const ai = createGeminiClient(apiKey);
+
+  const batchJob = await withRequestTimeout(
+    ai.batches.get({ name: params.job.batchJobId }),
+    35000,
+    `batches.get:${params.job.batchJobId}`
+  );
+
+  const state = batchJob.state;
+  const pendingStates = new Set<JobState | undefined>([
+    undefined,
+    JobState.JOB_STATE_UNSPECIFIED,
+    JobState.JOB_STATE_QUEUED,
+    JobState.JOB_STATE_PENDING,
+    JobState.JOB_STATE_RUNNING,
+    JobState.JOB_STATE_UPDATING,
+    JobState.JOB_STATE_PAUSED,
+  ]);
+
+  if (pendingStates.has(state)) {
+    return { status: 'pending_batch', remoteState: state ? String(state) : 'PENDING' };
+  }
+
+  if (
+    state === JobState.JOB_STATE_FAILED ||
+    state === JobState.JOB_STATE_CANCELLED ||
+    state === JobState.JOB_STATE_CANCELLING ||
+    state === JobState.JOB_STATE_EXPIRED
+  ) {
+    return {
+      status: 'failed',
+      remoteState: String(state),
+      error: batchJob.error?.message || `Batch state: ${state}`,
+    };
+  }
+
+  // Gather responses either from inlinedResponses or fallback JSONL download file
+  const rawResponses: Array<{ text: string; error?: string }> = [];
+
+  if (Array.isArray(batchJob.dest?.inlinedResponses) && batchJob.dest.inlinedResponses.length > 0) {
+    for (const item of batchJob.dest.inlinedResponses) {
+      if (item?.error?.message) {
+        rawResponses.push({ text: '', error: item.error.message });
+      } else {
+        rawResponses.push({ text: extractTextFromGenerateContentResponse(item?.response) });
+      }
+    }
+  } else if (batchJob.dest?.fileName) {
+    const fileUrl = `https://generativelanguage.googleapis.com/download/v1beta/${batchJob.dest.fileName}:download?alt=media&key=${encodeURIComponent(apiKey)}`;
+    const dlRes = await fetch(fileUrl);
+    if (!dlRes.ok) {
+      return {
+        status: 'failed',
+        error: `No se pudo descargar el archivo de resultados Batch (${dlRes.status}).`,
+      };
+    }
+    const jsonlText = await dlRes.text();
+    const lines = jsonlText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    for (const line of lines) {
+      try {
+        const obj = JSON.parse(line) as {
+          response?: GenerateContentResponse;
+          error?: { message?: string };
+        };
+        if (obj.error?.message) {
+          rawResponses.push({ text: '', error: obj.error.message });
+        } else {
+          rawResponses.push({ text: extractTextFromGenerateContentResponse(obj.response) });
+        }
+      } catch {
+        rawResponses.push({ text: '', error: 'Invalid JSONL line in batch result' });
+      }
+    }
+  }
+
+  if (rawResponses.length === 0) {
+    return {
+      status: 'failed',
+      error: 'El trabajo Batch finalizó pero no devolvió respuestas.',
+    };
+  }
+
+  const safeRoster = Array.isArray(params.roster) ? params.roster : [];
+  const validRosterIds = new Set(safeRoster.map((s) => s.id));
+  const safeRubricCriteria = Array.isArray(params.job.rubric?.criteria)
+    ? params.job.rubric.criteria
+    : [];
+
+  const entries: Array<{ studentId: string; record: EvaluationRecord }> = [];
+  let unmatchedCount = 0;
+  let failedItemsCount = 0;
+  const nowIso = new Date().toISOString();
+
+  const convertRawEvalToRecord = (
+    rawItem: AiEvaluationRawResponse,
+    matchedStudentId: string,
+    itemMeta?: PendingBatchStudentItem,
+    suffixIdx = 0
+  ): EvaluationRecord => {
+    const rawCriterios = Array.isArray(rawItem.criterios) ? rawItem.criterios : [];
+    const returnedById = new Map(
+      rawCriterios
+        .filter((c) => c && typeof c?.criterionId === 'string')
+        .map((c) => [c.criterionId, c])
+    );
+
+    const criteria: EvaluatedCriterionResult[] = safeRubricCriteria.map((rubCrit, idx) => {
+      const matched = returnedById.get(rubCrit.id) || rawCriterios[idx];
+      const rawLevel = typeof matched?.nivel === 'number' ? matched.nivel : 2;
+      const clampedLevel = Math.min(4, Math.max(1, Math.round(rawLevel))) as 1 | 2 | 3 | 4;
+      return {
+        criterionId: rubCrit.id,
+        code: rubCrit.code || `C${idx + 1}`,
+        name: rubCrit.name || `Criterio ${idx + 1}`,
+        weight: typeof rubCrit.weight === 'number' ? rubCrit.weight : 2,
+        level: clampedLevel,
+        justification:
+          typeof matched?.justificacion === 'string' ? matched.justificacion.trim() : '',
+      };
+    });
+
+    const overallScore = calculateWeightedScore(criteria);
+    const axisScores = buildAxisScoresFromEvaluation(
+      params.job.asignatura,
+      params.job.evaluatedAxes,
+      criteria,
+      overallScore
+    );
+
+    const criteriaScores: Record<string, number> = {};
+    for (const c of criteria) {
+      criteriaScores[c.criterionId] = c.level;
+    }
+
+    const rawCorrections = Array.isArray(rawItem.correccionLinguistica)
+      ? rawItem.correccionLinguistica
+      : [];
+    const linguisticCorrections: LinguisticCorrection[] = rawCorrections
+      .filter((c) => c && (c.original?.trim() || c.correccion?.trim()))
+      .map((c, idx) => {
+        const cat = typeof c.tipo === 'string' ? c.tipo.toLowerCase() : '';
+        const category: LinguisticCorrection['category'] =
+          cat === 'orthography' ||
+          cat === 'grammar' ||
+          cat === 'punctuation' ||
+          cat === 'vocabulary'
+            ? cat
+            : 'grammar';
+        return {
+          id: `lc-bapi-${Date.now()}-${suffixIdx}-${idx}`,
+          original: typeof c.original === 'string' ? c.original.trim() : '',
+          correction: typeof c.correccion === 'string' ? c.correccion.trim() : '',
+          explanation: typeof c.explicacion === 'string' ? c.explicacion.trim() : '',
+          category,
+        };
+      });
+
+    const matchedStudentObj = safeRoster.find((s) => s.id === matchedStudentId);
+    const isLangSubj =
+      params.job.asignatura === 'euskera' || params.job.asignatura === 'castellano';
+    const expectedPendingCourse =
+      isLangSubj && matchedStudentObj
+        ? params.job.language === 'eu'
+          ? matchedStudentObj.pendingSubjects?.euskera ?? null
+          : matchedStudentObj.pendingSubjects?.lengua ?? null
+        : null;
+    const pendingSubjectAssessment = normalizePendingAssessment(
+      rawItem.valoracionPendiente,
+      params.job.language,
+      expectedPendingCourse
+    );
+
+    const evalId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? `eval-${crypto.randomUUID()}`
+        : `eval-${Date.now()}-${suffixIdx}-${Math.random().toString(36).slice(2, 7)}`;
+
+    const isDocx = Boolean(itemMeta?.sourceDocxFileName);
+    const transcriptionText = isDocx
+      ? itemMeta?.extractedText?.trim() || rawItem.transcripcion?.trim() || ''
+      : rawItem.transcripcion?.trim() || itemMeta?.extractedText?.trim() || '';
+
+    return {
+      id: evalId,
+      studentId: matchedStudentId,
+      date: params.job.date,
+      title: params.job.title,
+      asignatura: params.job.asignatura,
+      language: params.job.language,
+      type: params.job.skill,
+      modalidad: params.job.skill === 'writing' ? 'expresion' : 'comprension',
+      ...(params.job.typology ? { typology: params.job.typology } : {}),
+      ...(params.job.inguruneTopicId ? { inguruneTopicId: params.job.inguruneTopicId } : {}),
+      ...(params.job.inguruneTopicTitle ? { topic: params.job.inguruneTopicTitle } : {}),
+      ...(params.job.mathAxis ? { mathAxis: params.job.mathAxis } : {}),
+      ...(params.job.evaluatedAxes && params.job.evaluatedAxes.length > 0
+        ? { evaluatedAxes: params.job.evaluatedAxes }
+        : {}),
+      ...(axisScores ? { axisScores } : {}),
+      ...(params.job.mathTopicId ? { mathTopicId: params.job.mathTopicId } : {}),
+      ...(params.job.mathTopicTitle ? { mathTopicTitle: params.job.mathTopicTitle } : {}),
+      rubricId: params.job.rubric.id,
+      rubricTitle: params.job.rubric.title,
+      ...(params.job.context ? { context: params.job.context } : {}),
+      inputMode: isDocx ? 'docx_batch' : 'photo_batch',
+      photoNumbers: String((itemMeta?.requestIndex ?? suffixIdx) + 1),
+      transcription: transcriptionText,
+      ...(isDocx && itemMeta?.extractedText ? { extractedText: itemMeta.extractedText } : {}),
+      ...(itemMeta?.sourceDocxFileName
+        ? { sourceDocxFileName: itemMeta.sourceDocxFileName }
+        : {}),
+      overallScore,
+      criteriaScores,
+      criteriaResults: criteria,
+      strengths: Array.isArray(rawItem.puntosFuertes)
+        ? rawItem.puntosFuertes.map((s) => String(s).trim()).filter(Boolean).slice(0, 3)
+        : [],
+      improvements: Array.isArray(rawItem.aspectosMejorar)
+        ? rawItem.aspectosMejorar.map((s) => String(s).trim()).filter(Boolean).slice(0, 3)
+        : [],
+      linguisticCorrections,
+      feedbackSummary:
+        typeof rawItem.feedbackAlumno === 'string' ? rawItem.feedbackAlumno.trim() : '',
+      ...(pendingSubjectAssessment ? { pendingSubjectAssessment } : {}),
+      modelUsed: params.job.modelUsed,
+      actualModelUsed: params.job.actualModelUsed || params.job.modelUsed,
+      reasoningLevel: params.job.reasoningLevel,
+      createdAt: nowIso,
+    };
+  };
+
+  for (let i = 0; i < rawResponses.length; i++) {
+    const resp = rawResponses[i];
+    const itemMeta = params.job.items[i];
+
+    if (resp.error || !resp.text.trim()) {
+      failedItemsCount += 1;
+      continue;
+    }
+
+    try {
+      const parsed = cleanAndParseJson<
+        BatchPdfRawResponse | BatchPdfRawItem[] | AiEvaluationRawResponse
+      >(resp.text, `batchJob[${i}]`);
+
+      // Case 1: Roster batch wrapper `{ evaluacionesLote: [...] }` or array
+      const batchList: BatchPdfRawItem[] | null = Array.isArray(parsed)
+        ? parsed
+        : parsed &&
+            typeof parsed === 'object' &&
+            'evaluacionesLote' in parsed &&
+            Array.isArray((parsed as BatchPdfRawResponse).evaluacionesLote)
+          ? (parsed as BatchPdfRawResponse).evaluacionesLote
+          : null;
+
+      if (batchList) {
+        for (let j = 0; j < batchList.length; j++) {
+          const bItem = batchList[j];
+          const rawId = typeof bItem?.studentId === 'string' ? bItem.studentId.trim() : '';
+          let matchedId: string | null =
+            rawId && validRosterIds.has(rawId)
+              ? rawId
+              : itemMeta?.studentId && validRosterIds.has(itemMeta.studentId)
+                ? itemMeta.studentId
+                : null;
+
+          if (!matchedId && bItem?.nombreDetectado) {
+            const fallback = fallbackMatchStudentByName(bItem.nombreDetectado, safeRoster);
+            if (fallback) matchedId = fallback.studentId;
+          }
+
+          if (!matchedId) {
+            unmatchedCount += 1;
+            continue;
+          }
+
+          entries.push({
+            studentId: matchedId,
+            record: convertRawEvalToRecord(bItem, matchedId, itemMeta, i * 100 + j),
+          });
+        }
+      } else if (parsed && typeof parsed === 'object' && 'criterios' in parsed) {
+        // Case 2: Direct single-student `EVALUATION_RESPONSE_SCHEMA`
+        const matchedId =
+          itemMeta?.studentId && validRosterIds.has(itemMeta.studentId)
+            ? itemMeta.studentId
+            : null;
+        if (!matchedId) {
+          unmatchedCount += 1;
+          continue;
+        }
+        entries.push({
+          studentId: matchedId,
+          record: convertRawEvalToRecord(parsed as AiEvaluationRawResponse, matchedId, itemMeta, i),
+        });
+      } else {
+        failedItemsCount += 1;
+      }
+    } catch {
+      failedItemsCount += 1;
+    }
+  }
+
+  return {
+    status: 'completed',
+    remoteState: String(state),
+    entries,
+    unmatchedCount,
+    failedItemsCount,
   };
 }

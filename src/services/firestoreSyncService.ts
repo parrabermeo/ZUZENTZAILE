@@ -14,6 +14,8 @@ import type {
   GeminiModelId,
   ImageQualityMode,
   Language,
+  PendingBatchJob,
+  ReasoningEffort,
   Rubric,
   SavedTestDefinition,
   StoredImageAsset,
@@ -34,6 +36,7 @@ export const FIRESTORE_COLLECTIONS = {
   TESTS: 'pruebas',
   EVALUATIONS: 'evaluaciones',
   RUBRICS: 'rubricas',
+  PENDING_BATCHES: 'lotes_batch',
   CONFIG: 'config',
 } as const;
 
@@ -42,13 +45,19 @@ export const FIRESTORE_TEACHER_SETTINGS_DOC = 'teacherSettings' as const;
 export interface CloudTeacherSettings {
   geminiApiKey?: string;
   geminiModel?: GeminiModelId;
+  reasoningLevel?: ReasoningEffort;
   imageQualityMode?: ImageQualityMode;
   language?: Language;
   updatedAt?: string;
 }
 
 function isValidCloudGeminiModel(val: unknown): val is GeminiModelId {
-  return val === 'gemini-4-hydrogen' || val === 'gemini-4-neon' || val === 'gemini-3.8-flash';
+  return (
+    val === 'gemini-4-helium' ||
+    val === 'gemini-4-hydrogen' ||
+    val === 'gemini-4-neon' ||
+    val === 'gemini-3.8-flash'
+  );
 }
 
 const MAX_BATCH_OPS = 350;
@@ -82,6 +91,7 @@ interface CollectionSnapshotMaps {
   pruebas: Map<string, string>;
   evaluaciones: Map<string, string>;
   rubricas: Map<string, string>;
+  lotes_batch: Map<string, string>;
 }
 
 function createEmptyMaps(): CollectionSnapshotMaps {
@@ -91,6 +101,7 @@ function createEmptyMaps(): CollectionSnapshotMaps {
     pruebas: new Map(),
     evaluaciones: new Map(),
     rubricas: new Map(),
+    lotes_batch: new Map(),
   };
 }
 
@@ -210,6 +221,7 @@ function computeCanonicalMapsHash(maps: CollectionSnapshotMaps): string {
     sortEntries(maps.pruebas),
     sortEntries(maps.evaluaciones),
     sortEntries(maps.rubricas),
+    sortEntries(maps.lotes_batch),
   ]);
 }
 
@@ -220,6 +232,7 @@ function serializeWorkspaceToDocMaps(state: WorkspaceState): {
     pruebas: Map<string, SavedTestDefinition>;
     evaluaciones: Map<string, EvaluationRecord>;
     rubricas: Map<string, Rubric>;
+    lotes_batch: Map<string, PendingBatchJob>;
   };
   serialized: CollectionSnapshotMaps;
 } {
@@ -229,6 +242,7 @@ function serializeWorkspaceToDocMaps(state: WorkspaceState): {
     pruebas: new Map<string, SavedTestDefinition>(),
     evaluaciones: new Map<string, EvaluationRecord>(),
     rubricas: new Map<string, Rubric>(),
+    lotes_batch: new Map<string, PendingBatchJob>(),
   };
 
   const serialized = createEmptyMaps();
@@ -262,6 +276,12 @@ function serializeWorkspaceToDocMaps(state: WorkspaceState): {
     const cleanRub = stripUndefinedAndDataUrlsDeep(rub);
     rawDocs.rubricas.set(cleanRub.id, cleanRub);
     serialized.rubricas.set(cleanRub.id, JSON.stringify(cleanRub));
+  }
+
+  for (const job of state.pendingBatches || []) {
+    const cleanJob = stripUndefinedAndDataUrlsDeep(job);
+    rawDocs.lotes_batch.set(cleanJob.id, cleanJob);
+    serialized.lotes_batch.set(cleanJob.id, JSON.stringify(cleanJob));
   }
 
   return { rawDocs, serialized };
@@ -306,6 +326,10 @@ export function subscribeToTeacherSettings(
       const remoteModel = isValidCloudGeminiModel(data?.geminiModel)
         ? data.geminiModel
         : undefined;
+      const remoteReasoning: ReasoningEffort | undefined =
+        data?.reasoningLevel === 'low' || data?.reasoningLevel === 'medium'
+          ? data.reasoningLevel
+          : undefined;
       const remoteQuality: ImageQualityMode | undefined =
         data?.imageQualityMode === 'high' || data?.imageQualityMode === 'economy'
           ? data.imageQualityMode
@@ -316,14 +340,16 @@ export function subscribeToTeacherSettings(
         onRemoteSettings({
           geminiApiKey: remoteKey,
           geminiModel: remoteModel,
+          reasoningLevel: remoteReasoning,
           imageQualityMode: remoteQuality,
         });
         return;
       }
 
-      if (remoteQuality || remoteModel) {
+      if (remoteQuality || remoteModel || remoteReasoning) {
         onRemoteSettings({
           geminiModel: remoteModel,
+          reasoningLevel: remoteReasoning,
           imageQualityMode: remoteQuality,
         });
       }
@@ -511,6 +537,7 @@ export function syncWorkspaceDiffToFirestore(state: WorkspaceState): Promise<voi
         { key: 'pruebas', name: FIRESTORE_COLLECTIONS.TESTS, map: rawDocs.pruebas },
         { key: 'evaluaciones', name: FIRESTORE_COLLECTIONS.EVALUATIONS, map: rawDocs.evaluaciones },
         { key: 'rubricas', name: FIRESTORE_COLLECTIONS.RUBRICS, map: rawDocs.rubricas },
+        { key: 'lotes_batch', name: FIRESTORE_COLLECTIONS.PENDING_BATCHES, map: rawDocs.lotes_batch },
       ];
 
       for (const col of collections) {
@@ -586,6 +613,7 @@ export function subscribeToFirestoreWorkspace(
   const testsMap = new Map<string, SavedTestDefinition>();
   const evalsMap = new Map<string, EvaluationRecord>();
   const rubricsMap = new Map<string, Rubric>();
+  const batchesMap = new Map<string, PendingBatchJob>();
 
   const ready = {
     grupos: false,
@@ -593,6 +621,7 @@ export function subscribeToFirestoreWorkspace(
     pruebas: false,
     evaluaciones: false,
     rubricas: false,
+    lotes_batch: false,
   };
 
   let initialEmissionDone = false;
@@ -633,7 +662,8 @@ export function subscribeToFirestoreWorkspace(
       !ready.alumnos ||
       !ready.pruebas ||
       !ready.evaluaciones ||
-      !ready.rubricas
+      !ready.rubricas ||
+      !ready.lotes_batch
     ) {
       return;
     }
@@ -677,12 +707,16 @@ export function subscribeToFirestoreWorkspace(
     const rubrics = Array.from(rubricsMap.values()).sort((a, b) =>
       (a.createdAt || '').localeCompare(b.createdAt || '')
     );
+    const pendingBatches = Array.from(batchesMap.values()).sort((a, b) =>
+      (b.createdAt || '').localeCompare(a.createdAt || '')
+    );
 
     const rawState: WorkspaceState = {
       groups: groups.length > 0 ? groups : createDefaultGroups(),
       students,
       rubrics,
       savedTests,
+      pendingBatches,
     };
 
     const { state: migrated } = migrateWorkspaceState(rawState);
@@ -800,6 +834,24 @@ export function subscribeToFirestoreWorkspace(
         scheduleEmit();
       },
       handleErr
+    ),
+    onSnapshot(
+      collection(db, FIRESTORE_COLLECTIONS.PENDING_BATCHES),
+      (snap) => {
+        batchesMap.clear();
+        snap.forEach((d) => {
+          const data = d.data() as PendingBatchJob;
+          batchesMap.set(d.id, { ...data, id: data.id || d.id });
+        });
+        ready.lotes_batch = true;
+        scheduleEmit();
+      },
+      (err) => {
+        // Never block workspace loading if a project's Firestore rules haven't added `lotes_batch` yet
+        console.warn('[Firestore lotes_batch onSnapshot]', err);
+        ready.lotes_batch = true;
+        scheduleEmit();
+      }
     ),
   ];
 

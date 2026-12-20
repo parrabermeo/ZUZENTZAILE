@@ -132,12 +132,12 @@ export function getQualitativeTooltip(
  * < 5.0 = GU, 5.0–5.9 = NA, 6.0–6.9 = O, 7.0–8.9 = OO, 9.0–10.0 = BI.
  */
 export function scoreToQualitativeCode(score: number): QualitativeGradeCode {
-  const rounded = Number(score.toFixed(1));
-  if (rounded >= 9.0) return 'BI';
-  if (rounded >= 7.0) return 'OO';
-  if (rounded >= 6.0) return 'O';
-  if (rounded >= 5.0) return 'NA';
-  return 'GU';
+  const clean = Number(score.toFixed(2));
+  if (clean < 5.0) return 'GU';
+  if (clean < 6.0) return 'NA';
+  if (clean < 7.0) return 'O';
+  if (clean < 9.0) return 'OO';
+  return 'BI';
 }
 
 export interface IndicatorCellValue {
@@ -153,8 +153,11 @@ export interface TermIndicatorSummary {
   PE: IndicatorCellValue;
   ZE: IndicatorCellValue;
   finalLabel: QualitativeFinalLabel | null;
+  globalCode: QualitativeGradeCode | null;
+  globalNumeric: number | null;
   finalIsProposal: boolean;
   hasOfficialRecord: boolean;
+  partialAxisWarning: 'OJ_ONLY' | 'OJE_ONLY' | null;
 }
 
 const EMPTY_CELL: IndicatorCellValue = {
@@ -224,18 +227,31 @@ export function computeTermIndicatorSummary(
       .filter((ev) => ev.source === 'official_term_grade')
       .sort((a, b) => b.date.localeCompare(a.date))[0] || null;
 
+  const officialFinalCode = (label?: QualitativeFinalLabel | null): QualitativeGradeCode | null => {
+    if (!label || label === 'Kalifikatu gabe') return null;
+    if (label === 'Bikain') return 'BI';
+    if (label === 'Oso ongi') return 'OO';
+    if (label === 'Ongi') return 'O';
+    if (label === 'Nahikoa') return 'NA';
+    return 'GU';
+  };
+
   // In 1. Ebaluazioa, strictly prioritize preloaded official records without overwriting them
   if (termFilter === '1eb') {
     const ind = officialEval?.officialIndicators;
+    const finalLbl = officialEval?.qualitativeFinal ?? null;
     return {
       OJ: makeOfficialCell(ind?.OJ),
       OJE: makeOfficialCell(ind?.OJE),
       ENE: makeOfficialCell(ind?.ENE),
       PE: makeOfficialCell(ind?.PE),
       ZE: makeOfficialCell(ind?.ZE),
-      finalLabel: officialEval?.qualitativeFinal ?? null,
+      finalLabel: finalLbl,
+      globalCode: officialFinalCode(finalLbl),
+      globalNumeric: null,
       finalIsProposal: false,
       hasOfficialRecord: Boolean(officialEval),
+      partialAxisWarning: null,
     };
   }
 
@@ -244,13 +260,30 @@ export function computeTermIndicatorSummary(
     (ev) => ev.source !== 'official_term_grade' && !ev.isUngraded
   );
 
-  // Ingurune proposals (OJ = knowledge criteria IN6.1–IN6.3, OJE = application criterion IN6.4; fallback overallScore)
+  // Ingurune proposals: respects explicit `axisScores` and `evaluatedAxes` (OJ 50% + OJE 50%)
   const ojScores: number[] = [];
   const ojeScores: number[] = [];
   if (subject === 'ingurune') {
     for (const ev of regularGraded) {
+      const explicitOj = ev.axisScores?.OJ;
+      const explicitOje = ev.axisScores?.OJE;
+      if (typeof explicitOj === 'number' || typeof explicitOje === 'number') {
+        if (typeof explicitOj === 'number' && Number.isFinite(explicitOj)) {
+          ojScores.push(explicitOj);
+        }
+        if (typeof explicitOje === 'number' && Number.isFinite(explicitOje)) {
+          ojeScores.push(explicitOje);
+        }
+        continue;
+      }
+
+      const axes = ev.evaluatedAxes;
+      const hasExplicitAxes = Array.isArray(axes) && axes.length > 0;
+      const includesOj = !hasExplicitAxes || axes.includes('OJ');
+      const includesOje = !hasExplicitAxes || axes.includes('OJE');
+
       const crits = ev.criteriaResults || [];
-      if (crits.length >= 2) {
+      if (includesOj && includesOje && crits.length >= 2) {
         const ojeCrits = crits.filter(
           (c) =>
             /\.4$/i.test(c.code.trim()) ||
@@ -271,19 +304,40 @@ export function computeTermIndicatorSummary(
         if (ojeVal !== null) ojeScores.push(ojeVal);
       } else {
         const s = Number(ev.overallScore) || 0;
-        ojScores.push(s);
-        ojeScores.push(s);
+        if (includesOj) ojScores.push(s);
+        if (includesOje) ojeScores.push(s);
       }
     }
   }
 
-  // Matematika proposals grouped by axis / block (ENE, PE, ZE)
+  // Matematika proposals: respects explicit `axisScores` and `evaluatedAxes` (ZE 1/3 + ENE 1/3 + PE 1/3)
   const eneScores: number[] = [];
   const peScores: number[] = [];
   const zeScores: number[] = [];
   if (subject === 'matematika') {
     for (const ev of regularGraded) {
+      const explicitZe = ev.axisScores?.ZE;
+      const explicitEne = ev.axisScores?.ENE;
+      const explicitPe = ev.axisScores?.PE;
+      if (
+        typeof explicitZe === 'number' ||
+        typeof explicitEne === 'number' ||
+        typeof explicitPe === 'number'
+      ) {
+        if (typeof explicitZe === 'number' && Number.isFinite(explicitZe)) zeScores.push(explicitZe);
+        if (typeof explicitEne === 'number' && Number.isFinite(explicitEne)) eneScores.push(explicitEne);
+        if (typeof explicitPe === 'number' && Number.isFinite(explicitPe)) peScores.push(explicitPe);
+        continue;
+      }
+
       const s = Number(ev.overallScore) || 0;
+      if (Array.isArray(ev.evaluatedAxes) && ev.evaluatedAxes.length > 0) {
+        if (ev.evaluatedAxes.includes('ZE')) zeScores.push(s);
+        if (ev.evaluatedAxes.includes('ENE')) eneScores.push(s);
+        if (ev.evaluatedAxes.includes('PE')) peScores.push(s);
+        continue;
+      }
+
       const axis =
         ev.mathAxis ||
         (resolveMathBlockNumber(ev) === 2
@@ -297,29 +351,68 @@ export function computeTermIndicatorSummary(
     }
   }
 
-  const allNumericAvg = meanScore(regularGraded.map((ev) => Number(ev.overallScore) || 0));
+  const ojAvg = meanScore(ojScores);
+  const ojeAvg = meanScore(ojeScores);
+  const eneAvg = meanScore(eneScores);
+  const peAvg = meanScore(peScores);
+  const zeAvg = meanScore(zeScores);
 
-  const proposedOJ = makeProposalCell(meanScore(ojScores));
-  const proposedOJE = makeProposalCell(meanScore(ojeScores));
-  const proposedENE = makeProposalCell(meanScore(eneScores));
-  const proposedPE = makeProposalCell(meanScore(peScores));
-  const proposedZE = makeProposalCell(meanScore(zeScores));
-  const proposedFinal: QualitativeFinalLabel | null =
-    allNumericAvg !== null ? QUALITATIVE_CODE_TO_LABEL[scoreToQualitativeCode(allNumericAvg)] : null;
+  const proposedOJ = makeProposalCell(ojAvg);
+  const proposedOJE = makeProposalCell(ojeAvg);
+  const proposedENE = makeProposalCell(eneAvg);
+  const proposedPE = makeProposalCell(peAvg);
+  const proposedZE = makeProposalCell(zeAvg);
 
-  // For '2eb' / '3eb': use official record only if one exists in that term, otherwise automatic proposals
+  // Weighted Globala calculation (excluding attitude/JP):
+  // - Ingurune: OJ 50% + OJE 50% (if only one axis has tests, use that axis and set partialAxisWarning)
+  // - Matematika: ZE 1/3 + ENE 1/3 + PE 1/3 (if any axis is missing, average available axes)
+  let weightedGlobalNumeric: number | null = null;
+  let partialAxisWarning: 'OJ_ONLY' | 'OJE_ONLY' | null = null;
+
+  if (subject === 'ingurune') {
+    if (ojAvg !== null && ojeAvg !== null) {
+      weightedGlobalNumeric = Number((ojAvg * 0.5 + ojeAvg * 0.5).toFixed(1));
+    } else if (ojAvg !== null) {
+      weightedGlobalNumeric = ojAvg;
+      partialAxisWarning = 'OJ_ONLY';
+    } else if (ojeAvg !== null) {
+      weightedGlobalNumeric = ojeAvg;
+      partialAxisWarning = 'OJE_ONLY';
+    }
+  } else if (subject === 'matematika') {
+    const avail = [zeAvg, eneAvg, peAvg].filter((v): v is number => v !== null);
+    if (avail.length > 0) {
+      weightedGlobalNumeric = Number(
+        (avail.reduce((acc, v) => acc + v, 0) / avail.length).toFixed(1)
+      );
+    }
+  } else {
+    weightedGlobalNumeric = meanScore(regularGraded.map((ev) => Number(ev.overallScore) || 0));
+  }
+
+  const proposedGlobalCode: QualitativeGradeCode | null =
+    weightedGlobalNumeric !== null ? scoreToQualitativeCode(weightedGlobalNumeric) : null;
+  const proposedFinal: QualitativeFinalLabel | null = proposedGlobalCode
+    ? QUALITATIVE_CODE_TO_LABEL[proposedGlobalCode]
+    : null;
+
+  // For '2eb' / '3eb': use official record only if one exists in that term, otherwise weighted automatic proposals
   if (termFilter === '2eb' || termFilter === '3eb') {
     if (officialEval) {
       const ind = officialEval.officialIndicators;
+      const finalLbl = officialEval.qualitativeFinal ?? null;
       return {
         OJ: makeOfficialCell(ind?.OJ),
         OJE: makeOfficialCell(ind?.OJE),
         ENE: makeOfficialCell(ind?.ENE),
         PE: makeOfficialCell(ind?.PE),
         ZE: makeOfficialCell(ind?.ZE),
-        finalLabel: officialEval.qualitativeFinal ?? null,
+        finalLabel: finalLbl,
+        globalCode: officialFinalCode(finalLbl),
+        globalNumeric: null,
         finalIsProposal: false,
         hasOfficialRecord: true,
+        partialAxisWarning: null,
       };
     }
     return {
@@ -329,24 +422,33 @@ export function computeTermIndicatorSummary(
       PE: proposedPE,
       ZE: proposedZE,
       finalLabel: proposedFinal,
+      globalCode: proposedGlobalCode,
+      globalNumeric: weightedGlobalNumeric,
       finalIsProposal: proposedFinal !== null,
       hasOfficialRecord: false,
+      partialAxisWarning,
     };
   }
 
   // termFilter === 'all': prefer official record if present (so 1. Ebaluazioa shows cleanly),
-  // falling back to automatic proposals for any indicator without an official value.
+  // falling back to weighted automatic proposals for any indicator without an official value.
   if (officialEval) {
     const ind = officialEval.officialIndicators;
+    const finalLbl = officialEval.qualitativeFinal ?? proposedFinal;
     return {
       OJ: ind?.OJ !== undefined ? makeOfficialCell(ind.OJ) : proposedOJ,
       OJE: ind?.OJE !== undefined ? makeOfficialCell(ind.OJE) : proposedOJE,
       ENE: ind?.ENE !== undefined ? makeOfficialCell(ind.ENE) : proposedENE,
       PE: ind?.PE !== undefined ? makeOfficialCell(ind.PE) : proposedPE,
       ZE: ind?.ZE !== undefined ? makeOfficialCell(ind.ZE) : proposedZE,
-      finalLabel: officialEval.qualitativeFinal ?? proposedFinal,
+      finalLabel: finalLbl,
+      globalCode: officialEval.qualitativeFinal
+        ? officialFinalCode(officialEval.qualitativeFinal)
+        : proposedGlobalCode,
+      globalNumeric: weightedGlobalNumeric,
       finalIsProposal: !officialEval.qualitativeFinal && proposedFinal !== null,
       hasOfficialRecord: true,
+      partialAxisWarning: officialEval.qualitativeFinal ? null : partialAxisWarning,
     };
   }
 
@@ -357,7 +459,10 @@ export function computeTermIndicatorSummary(
     PE: proposedPE,
     ZE: proposedZE,
     finalLabel: proposedFinal,
+    globalCode: proposedGlobalCode,
+    globalNumeric: weightedGlobalNumeric,
     finalIsProposal: proposedFinal !== null,
     hasOfficialRecord: false,
+    partialAxisWarning,
   };
 }

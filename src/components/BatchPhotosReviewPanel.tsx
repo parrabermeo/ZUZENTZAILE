@@ -24,10 +24,12 @@ import {
   MailCheck,
   FileText,
   Eye,
+  Layers,
 } from 'lucide-react';
 import type {
   AiEvaluationDraft,
   BatchEvaluationItem,
+  ExecutionMode,
   FailedBatchPhoto,
   GeminiModelId,
   Rubric,
@@ -69,6 +71,7 @@ interface BatchPhotosReviewPanelProps {
   groupStudents: Student[];
   activeRubric: Rubric;
   activeModelId?: GeminiModelId;
+  executionMode?: ExecutionMode;
   hasApiKey: boolean;
   processing: boolean;
   progress: BatchPhotoProgressState | null;
@@ -108,6 +111,7 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
   groupStudents,
   activeRubric,
   activeModelId = DEFAULT_GEMINI_MODEL,
+  executionMode = 'immediate',
   hasApiKey,
   processing,
   progress,
@@ -295,8 +299,17 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
                   onClick={(e) => e.stopPropagation()}
                   className="inline-flex items-center gap-1.5 rounded-full bg-slate-200 px-4 py-2 text-xs font-bold text-slate-500 cursor-not-allowed min-h-[38px]"
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  {t.evaluate.batchPhotos.processBtn}
+                  {executionMode === 'batch' ? (
+                    <>
+                      <Layers className="h-3.5 w-3.5" />
+                      Batch API
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-3.5 w-3.5" />
+                      {t.evaluate.batchPhotos.processBtn}
+                    </>
+                  )}
                 </button>
               </div>
             </div>
@@ -376,8 +389,17 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
                       highlightEvaluate ? 'ring-2 ring-[#00D09C]/60 cta-ready-pulse scale-[1.02]' : ''
                     }`}
                   >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    {t.evaluate.batchPhotos.processBtn}
+                    {executionMode === 'batch' ? (
+                      <>
+                        <Layers className="h-3.5 w-3.5" />
+                        Batch API · {t.evaluate.batchPhotos.processBtn}
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="h-3.5 w-3.5" />
+                        {t.evaluate.batchPhotos.processBtn}
+                      </>
+                    )}
                   </button>
                 )}
               </div>

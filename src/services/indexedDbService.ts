@@ -1,6 +1,7 @@
 import type {
   ClassGroup,
   EvaluationRecord,
+  PendingBatchJob,
   Rubric,
   SavedTestDefinition,
   StoredImageAsset,
@@ -44,6 +45,7 @@ export const IDB_WORKSPACE_KEYS = {
   RUBRICS: 'rubrics',
   SAVED_TESTS: 'savedTests',
   EVALUATIONS: 'evaluations',
+  PENDING_BATCHES: 'pendingBatches',
   IMAGE_INDEX: 'imageIndex', // Local-only Base64 archive for rehydrating Firestore snapshots
   META: 'meta',
 } as const;
@@ -68,6 +70,7 @@ export interface IdbWorkspacePayload {
   students: Student[];
   rubrics: Rubric[];
   savedTests: SavedTestDefinition[];
+  pendingBatches?: PendingBatchJob[];
 }
 
 export interface IdbWorkspaceMeta {
@@ -357,7 +360,7 @@ export async function readWorkspaceFromIdb(): Promise<IdbWorkspaceReadResult> {
   const tx = db.transaction(IDB_STORES.WORKSPACE, 'readonly');
   const store = tx.objectStore(IDB_STORES.WORKSPACE);
 
-  const [groups, students, rubrics, savedTests, flatEvaluations, imageIndex, meta] =
+  const [groups, students, rubrics, savedTests, flatEvaluations, pendingBatches, imageIndex, meta] =
     await Promise.all([
       requestToPromise<ClassGroup[] | undefined>(store.get(IDB_WORKSPACE_KEYS.GROUPS)),
       requestToPromise<Student[] | undefined>(store.get(IDB_WORKSPACE_KEYS.STUDENTS)),
@@ -366,6 +369,9 @@ export async function readWorkspaceFromIdb(): Promise<IdbWorkspaceReadResult> {
         store.get(IDB_WORKSPACE_KEYS.SAVED_TESTS)
       ),
       requestToPromise<EvaluationRecord[] | undefined>(store.get(IDB_WORKSPACE_KEYS.EVALUATIONS)),
+      requestToPromise<PendingBatchJob[] | undefined>(
+        store.get(IDB_WORKSPACE_KEYS.PENDING_BATCHES)
+      ),
       requestToPromise<LocalImageIndex | undefined>(store.get(IDB_WORKSPACE_KEYS.IMAGE_INDEX)),
       requestToPromise<IdbWorkspaceMeta | undefined>(store.get(IDB_WORKSPACE_KEYS.META)),
     ]);
@@ -394,6 +400,7 @@ export async function readWorkspaceFromIdb(): Promise<IdbWorkspaceReadResult> {
       students: normalizedStudents,
       rubrics: Array.isArray(rubrics) ? rubrics : [],
       savedTests: Array.isArray(savedTests) ? savedTests : [],
+      pendingBatches: Array.isArray(pendingBatches) ? pendingBatches : [],
     },
     imageIndex
   );
@@ -446,6 +453,7 @@ export async function saveWorkspaceToIdb(
   store.put(rehydratedState.rubrics, IDB_WORKSPACE_KEYS.RUBRICS);
   store.put(rehydratedState.savedTests, IDB_WORKSPACE_KEYS.SAVED_TESTS);
   store.put(flatEvaluations, IDB_WORKSPACE_KEYS.EVALUATIONS);
+  store.put(rehydratedState.pendingBatches || [], IDB_WORKSPACE_KEYS.PENDING_BATCHES);
   store.put(nextImageIndex, IDB_WORKSPACE_KEYS.IMAGE_INDEX);
   store.put(meta, IDB_WORKSPACE_KEYS.META);
 

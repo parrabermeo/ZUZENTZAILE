@@ -109,6 +109,7 @@ export const EmailReportButtons: React.FC<EmailReportButtonsProps> = ({
         to: built.to,
         subject: built.subject,
         body: built.body,
+        htmlBody: built.htmlBody,
       });
 
       console.log('[Email] Correo enviado con éxito vía Gmail API:', {

@@ -33,6 +33,7 @@ import type {
   GroupColor,
   Language,
   NavTab,
+  PendingBatchJob,
   PendingSubjects,
   Rubric,
   SavedTestDefinition,
@@ -64,7 +65,11 @@ import {
   subscribeToTeacherSettings,
   syncWorkspaceDiffToFirestore,
 } from './services/firestoreSyncService';
-import { getEnvGeminiApiKey, setSyncedGeminiApiKey } from './services/geminiService';
+import {
+  checkAndParseEvaluationBatchJob,
+  getEnvGeminiApiKey,
+  setSyncedGeminiApiKey,
+} from './services/geminiService';
 import {
   clearGmailAccessToken,
   extractAndStoreGmailTokenFromResult,
@@ -122,6 +127,10 @@ export function App() {
   const [students, setStudents] = useState<Student[]>(initialLocal.students);
   const [rubrics, setRubrics] = useState<Rubric[]>(initialLocal.rubrics);
   const [savedTests, setSavedTests] = useState<SavedTestDefinition[]>(initialLocal.savedTests || []);
+  const [pendingBatches, setPendingBatches] = useState<PendingBatchJob[]>(
+    initialLocal.pendingBatches || []
+  );
+  const [checkingBatchIds, setCheckingBatchIds] = useState<Record<string, boolean>>({});
   const [storageMode, setStorageMode] = useState<StorageMode>('indexeddb');
   const [pcAutoSave, setPcAutoSave] = useState<PcAutoSaveState>(() => ({
     supported: isFileSystemAccessSupported(),
@@ -153,6 +162,12 @@ export function App() {
   const pcPulseTimerRef = useRef<number | null>(null);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const studentsRef = useRef(students);
+  studentsRef.current = students;
+  const pendingBatchesRef = useRef(pendingBatches);
+  pendingBatchesRef.current = pendingBatches;
+  const activeBatchPollRef = useRef<Set<string>>(new Set());
+  const lastAutoPollAtRef = useRef<number>(0);
 
   const lang = settings.language;
   const t = translations[lang];
@@ -287,18 +302,18 @@ export function App() {
       (remoteConfig) => {
         if (cancelled) return;
         const incomingKey = remoteConfig.geminiApiKey?.trim();
-        if (!incomingKey) return;
-
         if (incomingKey) {
           setSyncedGeminiApiKey(incomingKey);
         }
         setSettings((prev) => {
           const nextKey = incomingKey || prev.geminiApiKey;
           const nextModel = remoteConfig.geminiModel || prev.geminiModel;
+          const nextReasoning = remoteConfig.reasoningLevel || prev.reasoningLevel || 'low';
           const nextQuality = remoteConfig.imageQualityMode || prev.imageQualityMode || 'economy';
           if (
             prev.geminiApiKey === nextKey &&
             prev.geminiModel === nextModel &&
+            (prev.reasoningLevel || 'low') === nextReasoning &&
             (prev.imageQualityMode || 'economy') === nextQuality
           ) {
             return prev;
@@ -307,6 +322,7 @@ export function App() {
             ...prev,
             geminiApiKey: nextKey,
             geminiModel: nextModel,
+            reasoningLevel: nextReasoning,
             imageQualityMode: nextQuality,
           };
           saveSettings(updated);
@@ -337,6 +353,7 @@ export function App() {
       setStudents(localWorkspaceToUse.students);
       setRubrics(localWorkspaceToUse.rubrics);
       setSavedTests(localWorkspaceToUse.savedTests || []);
+      setPendingBatches(localWorkspaceToUse.pendingBatches || []);
       setStorageMode(localResult.mode);
       setPcAutoSave((prev) => ({
         ...linkedState,
@@ -389,6 +406,7 @@ export function App() {
             setStudents(finalRemote.students);
             setRubrics(finalRemote.rubrics);
             setSavedTests(finalRemote.savedTests || []);
+            setPendingBatches(finalRemote.pendingBatches || []);
             setStorageMode('firestore');
             hydratedRef.current = true;
 
@@ -428,7 +446,7 @@ export function App() {
     }
 
     let cancelled = false;
-    const workspaceSnapshot = { groups, students, rubrics, savedTests };
+    const workspaceSnapshot = { groups, students, rubrics, savedTests, pendingBatches };
 
     // 1. Immediate atomic write to local IndexedDB (preserving full Base64 images locally)
     saveWorkspace(workspaceSnapshot, { ...settings, firebaseConfig: undefined }).catch((idbErr) => {
@@ -508,7 +526,7 @@ export function App() {
         window.clearTimeout(pcSaveTimerRef.current);
       }
     };
-  }, [authUser, groups, students, rubrics, savedTests, settings, triggerPcSavedPulse]);
+  }, [authUser, groups, students, rubrics, savedTests, pendingBatches, settings, triggerPcSavedPulse]);
 
   // Cleanup timers on unmount
   useEffect(() => {
@@ -540,6 +558,7 @@ export function App() {
       void saveTeacherSettingsToFirestore({
         geminiApiKey: cleanKey,
         geminiModel: normalized.geminiModel,
+        reasoningLevel: normalized.reasoningLevel || 'low',
         imageQualityMode: normalized.imageQualityMode || 'economy',
         language: normalized.language,
       }).catch((err) => {
@@ -757,6 +776,244 @@ export function App() {
 
     pushToast(t.toasts.batchPdfSaved(entries.length));
   };
+
+  // Batch API Job Management & Automatic Polling
+  const handleCreatePendingBatchJob = useCallback(
+    (job: PendingBatchJob) => {
+      setPendingBatches((prev) => [job, ...prev.filter((item) => item.id !== job.id)]);
+      pushToast(
+        settingsRef.current.language === 'eu'
+          ? `Batch lana bidali da (${job.items.length} entrega). Proben Historialean ikus dezakezu.`
+          : `Lote Batch enviado (${job.items.length} entregas). Puedes seguirlo en Historial de pruebas.`,
+        'success'
+      );
+    },
+    [pushToast]
+  );
+
+  const handleDeletePendingBatchJob = useCallback(
+    (jobId: string) => {
+      setPendingBatches((prev) => prev.filter((item) => item.id !== jobId));
+      pushToast(
+        settingsRef.current.language === 'eu'
+          ? 'Batch lana zerrendatik kendu da.'
+          : 'Lote Batch eliminado de la lista.',
+        'info'
+      );
+    },
+    [pushToast]
+  );
+
+  const handleCheckBatchJob = useCallback(
+    async (jobId: string, manual = false) => {
+      if (activeBatchPollRef.current.has(jobId)) return;
+      const job = pendingBatchesRef.current.find((item) => item.id === jobId);
+      if (!job || job.status !== 'pending_batch') return;
+
+      const apiKey = settingsRef.current.geminiApiKey.trim() || getEnvGeminiApiKey();
+      if (!apiKey) {
+        if (manual) {
+          pushToast(
+            settingsRef.current.language === 'eu'
+              ? 'Konfiguratu Gemini API gakoa Ezarpenetan emaitzak egiaztatzeko.'
+              : 'Configura tu clave API de Gemini en Ajustes para comprobar resultados.',
+            'warning'
+          );
+        }
+        return;
+      }
+
+      activeBatchPollRef.current.add(jobId);
+      setCheckingBatchIds((prev) => ({ ...prev, [jobId]: true }));
+
+      try {
+        const groupRoster = studentsRef.current.filter((s) => s.groupId === job.groupId);
+        const res = await checkAndParseEvaluationBatchJob({
+          userApiKey: apiKey,
+          job,
+          roster: groupRoster.length > 0 ? groupRoster : studentsRef.current,
+        });
+
+        if (res.status === 'pending_batch') {
+          if (manual) {
+            pushToast(
+              settingsRef.current.language === 'eu'
+                ? `"${job.title}" prozesuan dago oraindik (${res.remoteState || 'PENDING'}).`
+                : `"${job.title}" aún está en proceso (${res.remoteState || 'PENDING'}).`,
+              'info'
+            );
+          }
+          return;
+        }
+
+        if (res.status === 'failed') {
+          setPendingBatches((prev) =>
+            prev.map((item) =>
+              item.id === jobId
+                ? {
+                    ...item,
+                    status: 'failed',
+                    errorMessage: res.error || 'Batch job failed',
+                  }
+                : item
+            )
+          );
+          pushToast(
+            settingsRef.current.language === 'eu'
+              ? `Errorea "${job.title}" Batch lanean: ${res.error || 'Huts egin du'}`
+              : `Error en el lote Batch "${job.title}": ${res.error || 'Falló'}`,
+            'error'
+          );
+          return;
+        }
+
+        // Batch job succeeded -> save all evaluated student records immediately!
+        const entries = res.entries || [];
+        if (entries.length > 0) {
+          const byStudentId = new Map(
+            entries.map((e) => [
+              e.studentId,
+              normalizeEvaluationRecord({ ...e.record, studentId: e.studentId }),
+            ])
+          );
+          const nowIso = new Date().toISOString();
+          setStudents((prev) =>
+            prev.map((s) => {
+              const record = byStudentId.get(s.id);
+              if (!record) return s;
+              const sameIdx = s.evaluations.findIndex(
+                (ev) =>
+                  ev.date === record.date &&
+                  ev.type === record.type &&
+                  resolveEvaluationSubject(ev) === resolveEvaluationSubject(record) &&
+                  ev.title.trim().toLowerCase() === record.title.trim().toLowerCase()
+              );
+              const nextEvals =
+                sameIdx >= 0
+                  ? s.evaluations.map((ev, i) => (i === sameIdx ? record : ev))
+                  : [...s.evaluations, record];
+              return { ...s, evaluations: nextEvals, updatedAt: nowIso };
+            })
+          );
+        }
+
+        setPendingBatches((prev) =>
+          prev.map((item) =>
+            item.id === jobId
+              ? {
+                  ...item,
+                  status: 'completed',
+                  completedAt: new Date().toISOString(),
+                  savedCount: entries.length,
+                  acknowledged: false,
+                  errorMessage: undefined,
+                }
+              : item
+          )
+        );
+
+        pushToast(
+          settingsRef.current.language === 'eu'
+            ? `Batch amaituta: "${job.title}" (${entries.length} ikasle gordeta)!`
+            : `Batch completado: "${job.title}" (${entries.length} alumnos guardados)!`,
+          'success'
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error('[BatchPoll]', err);
+        if (manual) {
+          pushToast(
+            settingsRef.current.language === 'eu'
+              ? `Ezin izan da Batch egoera egiaztatu: ${msg}`
+              : `No se pudo comprobar el lote Batch: ${msg}`,
+            'error'
+          );
+        }
+      } finally {
+        activeBatchPollRef.current.delete(jobId);
+        setCheckingBatchIds((prev) => {
+          const next = { ...prev };
+          delete next[jobId];
+          return next;
+        });
+      }
+    },
+    [pushToast]
+  );
+
+  const checkAllPendingBatchesIfDue = useCallback(
+    (force = false) => {
+      const activeJobs = pendingBatchesRef.current.filter((j) => j.status === 'pending_batch');
+      if (activeJobs.length === 0) return;
+      const now = Date.now();
+      if (!force && now - lastAutoPollAtRef.current < 25000) return;
+      lastAutoPollAtRef.current = now;
+      for (const job of activeJobs) {
+        void handleCheckBatchJob(job.id, false);
+      }
+    },
+    [handleCheckBatchJob]
+  );
+
+  const hasActivePendingBatch = useMemo(
+    () => pendingBatches.some((j) => j.status === 'pending_batch'),
+    [pendingBatches]
+  );
+
+  useEffect(() => {
+    if (!authUser || !hasActivePendingBatch) return;
+
+    const timer = window.setTimeout(() => {
+      checkAllPendingBatchesIfDue(true);
+    }, 1500);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        checkAllPendingBatchesIfDue(false);
+      }
+    };
+    const onFocus = () => checkAllPendingBatchesIfDue(false);
+
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    const interval = window.setInterval(() => checkAllPendingBatchesIfDue(false), 60000);
+
+    return () => {
+      window.clearTimeout(timer);
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [authUser, hasActivePendingBatch, checkAllPendingBatchesIfDue]);
+
+  const handleOpenCompletedBatch = useCallback(
+    (job: PendingBatchJob) => {
+      setPendingBatches((prev) =>
+        prev.map((item) => (item.id === job.id ? { ...item, acknowledged: true } : item))
+      );
+      const sessions = buildTestSessions(groups, students, savedTests);
+      const normTitle = job.title.trim().toLowerCase();
+      const matched = sessions.find(
+        (s) =>
+          s.groupId === job.groupId &&
+          s.asignatura === job.asignatura &&
+          s.date === job.date &&
+          s.title.trim().toLowerCase() === normTitle
+      );
+
+      setActiveDossierStudentId(null);
+      setActiveTab('history');
+      if (matched) {
+        setHistoryFocusTarget({
+          groupId: matched.groupId,
+          type: matched.type,
+          sessionKey: matched.key,
+          nonce: Date.now(),
+        });
+      }
+    },
+    [groups, students, savedTests]
+  );
 
   // Update a single saved evaluation inside a student's full-screen dossier
   const handleUpdateEvaluation = (studentId: string, rawUpdated: EvaluationRecord) => {
@@ -1091,12 +1348,15 @@ export function App() {
 
   // Backup Export, Import & Real-Time PC File Sync
   const handleExportBackup = () => {
-    downloadBackupJson({ groups, students, rubrics, savedTests }, settings);
+    downloadBackupJson({ groups, students, rubrics, savedTests, pendingBatches }, settings);
     pushToast(t.toasts.backupExported);
   };
 
   const handleLinkPcMasterFile = async () => {
-    const payload = buildBackupPayload({ groups, students, rubrics, savedTests }, settings);
+    const payload = buildBackupPayload(
+      { groups, students, rubrics, savedTests, pendingBatches },
+      settings
+    );
     const result = await linkMasterBackupFile(payload);
     if (result.cancelled) return;
     if (result.ok && result.fileName) {
@@ -1116,7 +1376,10 @@ export function App() {
   };
 
   const handleReauthorizeOrSavePcFile = async () => {
-    const payload = buildBackupPayload({ groups, students, rubrics, savedTests }, settings);
+    const payload = buildBackupPayload(
+      { groups, students, rubrics, savedTests, pendingBatches },
+      settings
+    );
     setPcAutoSave((prev) => ({ ...prev, status: 'saving' }));
     const res = await reauthorizeAndWriteMasterFile(payload);
     if (res.status === 'saved' && res.fileName) {
@@ -1156,11 +1419,13 @@ export function App() {
   const handleImportBackup = (payload: BackupPayload, mode: 'replace' | 'merge') => {
     const incomingRubrics = payload.rubrics || [];
     const incomingTests = payload.savedTests || [];
+    const incomingBatches = payload.pendingBatches || [];
     if (mode === 'replace') {
       setGroups(payload.groups);
       setStudents(payload.students);
       setRubrics(incomingRubrics);
       setSavedTests(incomingTests);
+      setPendingBatches(incomingBatches);
     } else {
       setGroups((prev) => {
         const existingIds = new Set(prev.map((g) => g.id));
@@ -1180,6 +1445,11 @@ export function App() {
       setSavedTests((prev) => {
         const existingIds = new Set(prev.map((tItem) => tItem.id));
         const additions = incomingTests.filter((tItem) => !existingIds.has(tItem.id));
+        return [...prev, ...additions];
+      });
+      setPendingBatches((prev) => {
+        const existingIds = new Set(prev.map((b) => b.id));
+        const additions = incomingBatches.filter((b) => !existingIds.has(b.id));
         return [...prev, ...additions];
       });
     }
@@ -1230,7 +1500,6 @@ export function App() {
         }}
         language={settings.language}
         onChangeLanguage={handleLanguageChange}
-        onOpenSettings={() => setSettingsOpen(true)}
         studentCount={students.length}
         testSessionCount={testSessionCount}
         t={t}
@@ -1344,11 +1613,12 @@ export function App() {
               </button>
             )}
 
-            {/* Pending Evaluation Emails Bell Popover (Direct per-test sequential Gmail sending) */}
+            {/* Pending Evaluation Emails & Completed Batches Bell Popover */}
             <PendingEmailsBellPopover
               groups={groups}
               students={students}
               savedTests={savedTests}
+              pendingBatches={pendingBatches}
               teacherEmail={authUser.email}
               lang={lang}
               t={t}
@@ -1363,6 +1633,12 @@ export function App() {
                   nonce: Date.now(),
                 });
               }}
+              onOpenCompletedBatch={handleOpenCompletedBatch}
+              onDismissCompletedBatch={(jobId) =>
+                setPendingBatches((prev) =>
+                  prev.map((item) => (item.id === jobId ? { ...item, acknowledged: true } : item))
+                )
+              }
               onNotify={pushToast}
             />
 
@@ -1481,6 +1757,7 @@ export function App() {
                   t={t}
                   onSaveEvaluation={handleSaveEvaluation}
                   onSaveBatchEvaluations={handleSaveBatchEvaluations}
+                  onCreatePendingBatchJob={handleCreatePendingBatchJob}
                   onSaveTestWithoutWork={handleSaveTestWithoutWork}
                   onOpenSettings={() => setSettingsOpen(true)}
                   onGoToStudents={() => handleSelectNavTab('students')}
@@ -1495,6 +1772,8 @@ export function App() {
                   students={students}
                   savedTests={savedTests}
                   savedRubrics={rubrics}
+                  pendingBatches={pendingBatches}
+                  checkingBatchIds={checkingBatchIds}
                   settings={settings}
                   teacherEmail={authUser.email}
                   activeSubjectFilter={activeSubjectFilter}
@@ -1503,6 +1782,8 @@ export function App() {
                   t={t}
                   onSaveEvaluation={handleSaveEvaluation}
                   onSaveBatchEvaluations={handleSaveBatchEvaluations}
+                  onCheckBatchJob={(jobId) => void handleCheckBatchJob(jobId, true)}
+                  onDeletePendingBatchJob={handleDeletePendingBatchJob}
                   onUpdateEvaluation={handleUpdateEvaluation}
                   onEditStudent={(st) => setDossierEditStudentModal(st)}
                   onUpdateTestSession={handleUpdateTestSession}
@@ -1555,7 +1836,7 @@ export function App() {
         open={settingsOpen}
         settings={settings}
         storageMode={storageMode}
-        workspaceState={{ groups, students, rubrics, savedTests }}
+        workspaceState={{ groups, students, rubrics, savedTests, pendingBatches }}
         pcAutoSave={pcAutoSave}
         authUserEmail={authUser.email}
         groupCount={groups.length}

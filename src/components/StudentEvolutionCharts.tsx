@@ -116,36 +116,40 @@ export const StudentEvolutionCharts: React.FC<StudentEvolutionChartsProps> = ({
     [evaluations, lang, isLang]
   );
 
-  // Subject-native breakdown cards for Ingurune (4 topics) and Matematika (3 textbook blocks)
+  // Subject-native breakdown cards for Ingurune (4 topics, including official 1eb Europa eta migrazioak) and Matematika (3 textbook blocks)
   const nonLangBreakdown = useMemo(() => {
-    const graded = evaluations.filter(
-      (ev) => ev.source !== 'official_term_grade' && !ev.isUngraded
-    );
+    const graded = evaluations.filter((ev) => !ev.isUngraded);
     if (subject === 'ingurune') {
       return INGURUNE_TOPICS.map((topic) => {
         const list = graded.filter(
           (ev) => (ev.inguruneTopicId || 'europa_migrazioak') === topic.id
         );
+        const numericOnly = list.filter((ev) => ev.source !== 'official_term_grade');
+        const officialOnly = list.find((ev) => ev.source === 'official_term_grade');
         const avg =
-          list.length > 0
+          numericOnly.length > 0
             ? Number(
                 (
-                  list.reduce((acc, ev) => acc + (Number(ev.overallScore) || 0), 0) /
-                  list.length
+                  numericOnly.reduce((acc, ev) => acc + (Number(ev.overallScore) || 0), 0) /
+                  numericOnly.length
                 ).toFixed(1)
               )
-            : null;
+            : officialOnly
+              ? Number((Number(officialOnly.overallScore) || 0).toFixed(1))
+              : null;
         return {
           key: topic.id,
           title: topic.title,
           count: list.length,
           avg,
+          qualitativeLabel: numericOnly.length === 0 ? officialOnly?.qualitativeFinal : undefined,
         };
       });
     }
     if (subject === 'matematika') {
+      const mathRegular = graded.filter((ev) => ev.source !== 'official_term_grade');
       return MATH_TOPIC_BLOCKS.map((block) => {
-        const list = graded.filter(
+        const list = mathRegular.filter(
           (ev) => resolveMathBlockNumber(ev) === block.blockNumber
         );
         const avg =
@@ -162,6 +166,7 @@ export const StudentEvolutionCharts: React.FC<StudentEvolutionChartsProps> = ({
           title: block.label,
           count: list.length,
           avg,
+          qualitativeLabel: undefined as string | undefined,
         };
       });
     }
@@ -438,7 +443,15 @@ export const StudentEvolutionCharts: React.FC<StudentEvolutionChartsProps> = ({
                       {t.students.evaluationsCount(item.count)}
                     </p>
                   </div>
-                  {item.avg !== null ? (
+                  {item.qualitativeLabel ? (
+                    <span
+                      className={`shrink-0 rounded-full border px-3 py-1 text-xs font-extrabold ${getScoreBadgeClasses(
+                        item.avg ?? 0
+                      )}`}
+                    >
+                      {item.qualitativeLabel}
+                    </span>
+                  ) : item.avg !== null ? (
                     <span
                       className={`shrink-0 rounded-full border px-3 py-1 text-xs font-extrabold tabular-nums ${getScoreBadgeClasses(
                         item.avg

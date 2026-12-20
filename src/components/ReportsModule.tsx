@@ -7,6 +7,7 @@ import {
   ArrowUpDown,
   ExternalLink,
   Sparkles,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -52,6 +53,7 @@ import {
   getQualitativeBadgeClasses,
   getQualitativeTooltip,
   getTermLabel,
+  scoreToQualitativeCode,
   type IndicatorCellValue,
   type TermFilterValue,
 } from '../utils/evaluationTerms';
@@ -81,9 +83,84 @@ interface SubjectTestColumn {
   topicSubtitle: string;
   blockLabel?: string;
   axisShort?: string;
+  evaluatedAxes?: string[];
   scoresByStudentId: Map<string, number>;
   classAvg: number | null;
 }
+
+interface ClassEvolutionPoint {
+  key: string;
+  date: string;
+  displayDate: string;
+  xLabel: string;
+  title: string;
+  topic?: string;
+  termShort: string;
+  classAvg: number;
+  evaluatedCount: number;
+  isEquivalentScale: boolean;
+}
+
+function formatIsoToShortDate(iso: string): string {
+  const parts = iso.split('-');
+  if (parts.length !== 3) return iso;
+  return `${parts[2]}/${parts[1]}`;
+}
+
+function formatIsoToDisplayDate(iso: string): string {
+  const parts = iso.split('-');
+  if (parts.length !== 3) return iso;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+interface CustomClassTooltipProps {
+  active?: boolean;
+  payload?: Array<{ payload: ClassEvolutionPoint }>;
+  lang: Language;
+  t: Translations;
+}
+
+const CustomClassEvolutionTooltip: React.FC<CustomClassTooltipProps> = ({
+  active,
+  payload,
+  lang,
+  t,
+}) => {
+  if (!active || !payload || payload.length === 0) return null;
+  const point = payload[0].payload;
+  return (
+    <div className="rounded-2xl bg-[#111A21] p-3.5 shadow-xl text-xs max-w-xs text-white border border-white/10 space-y-1.5">
+      <div className="flex items-center justify-between gap-3">
+        <span className="font-mono text-[10px] font-bold text-[#00D09C] tabular-nums">
+          {point.displayDate}
+        </span>
+        <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-extrabold text-slate-200">
+          {point.termShort}
+        </span>
+      </div>
+      <p className="font-extrabold text-white leading-snug">{point.title}</p>
+      {point.topic && (
+        <span className="inline-block rounded-full bg-[#00D09C]/15 border border-[#00D09C]/30 px-2.5 py-0.5 text-[10px] font-bold text-[#00D09C]">
+          {point.topic}
+        </span>
+      )}
+      <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-4">
+        <span className="text-slate-300 font-semibold">
+          {lang === 'eu' ? 'Gelaren batez bestekoa' : 'Media de clase'}
+        </span>
+        <span className="text-sm font-extrabold text-[#00D09C] tabular-nums">
+          {point.classAvg.toFixed(2)} / 10
+        </span>
+      </div>
+      <div className="flex items-center justify-between gap-3 text-[10px] text-slate-400">
+        <span>{t.students.studentCount(point.evaluatedCount)}</span>
+        {point.isEquivalentScale && (
+          <span>{lang === 'eu' ? 'Eskala baliokidea' : 'Escala equivalente'}</span>
+        )}
+      </div>
+    </div>
+  );
+};
 
 function formatScoreCell(score: number | null | undefined): string {
   if (score === null || score === undefined) return '—';
@@ -239,6 +316,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
         topicSubtitle: string;
         blockLabel?: string;
         axisShort?: string;
+        evaluatedAxes?: string[];
         scoresByStudentId: Map<string, number>;
       }
     >();
@@ -276,6 +354,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
             topicSubtitle,
             blockLabel,
             axisShort,
+            evaluatedAxes: ev.evaluatedAxes ? [...ev.evaluatedAxes] : undefined,
             scoresByStudentId: new Map<string, number>(),
           };
           colMap.set(key, col);
@@ -319,6 +398,95 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
     return false;
   }, [isLangSubj, indicatorByStudentId]);
 
+  const ingurunePartialWarningKind = useMemo<'OJ_ONLY' | 'OJE_ONLY' | null>(() => {
+    if (!isIngurune) return null;
+    for (const summary of indicatorByStudentId.values()) {
+      if (summary.partialAxisWarning) return summary.partialAxisWarning;
+    }
+    return null;
+  }, [isIngurune, indicatorByStudentId]);
+
+  // Chronological per-test class average evolution points (sorted oldest -> newest)
+  const classEvolutionPoints = useMemo<ClassEvolutionPoint[]>(() => {
+    const bucketMap = new Map<
+      string,
+      {
+        key: string;
+        date: string;
+        title: string;
+        topic?: string;
+        scores: number[];
+        isEquivalentScale: boolean;
+      }
+    >();
+
+    for (const row of matrix.rows) {
+      for (const ev of row.student.evaluations || []) {
+        if (resolveEvaluationSubject(ev) !== selectedSubject) continue;
+        if (ev.isUngraded) continue;
+        if (termFilter !== 'all' && getEvaluationTermByDate(ev.date) !== termFilter) continue;
+
+        const normTitle = ev.title.trim().toLowerCase();
+        const key = `${ev.date}::${normTitle}`;
+        let bucket = bucketMap.get(key);
+        if (!bucket) {
+          let topic: string | undefined;
+          if (selectedSubject === 'ingurune') {
+            topic =
+              ev.topic ||
+              ev.inguruneTopicTitle ||
+              getInguruneTopicTitle(ev.inguruneTopicId);
+          } else if (selectedSubject === 'matematika' && ev.source !== 'official_term_grade') {
+            const blockLabel = getMathBlockShortLabel(resolveMathBlockNumber(ev));
+            const topicMeta = getMathTopicById(ev.mathTopicId);
+            const topicName = topicMeta?.title || ev.mathTopicTitle;
+            topic = topicName ? `${blockLabel} · ${topicName}` : blockLabel;
+          }
+          bucket = {
+            key,
+            date: ev.date,
+            title: ev.title.trim(),
+            topic,
+            scores: [],
+            isEquivalentScale: ev.source === 'official_term_grade',
+          };
+          bucketMap.set(key, bucket);
+        }
+
+        const score = Number(ev.overallScore);
+        if (Number.isFinite(score)) {
+          bucket.scores.push(score);
+        }
+      }
+    }
+
+    return Array.from(bucketMap.values())
+      .filter((b) => b.scores.length > 0)
+      .sort((a, b) => {
+        const d = a.date.localeCompare(b.date);
+        return d !== 0 ? d : a.title.localeCompare(b.title);
+      })
+      .map((b) => {
+        const avgVal = Number(
+          (b.scores.reduce((acc, v) => acc + v, 0) / b.scores.length).toFixed(2)
+        );
+        const shortTitle = b.title.length > 16 ? `${b.title.slice(0, 15)}…` : b.title;
+        const term = getEvaluationTermByDate(b.date);
+        return {
+          key: b.key,
+          date: b.date,
+          displayDate: formatIsoToDisplayDate(b.date),
+          xLabel: `${formatIsoToShortDate(b.date)} · ${shortTitle}`,
+          title: b.title,
+          topic: b.topic,
+          termShort: getTermLabel(term, lang, true),
+          classAvg: avgVal,
+          evaluatedCount: b.scores.length,
+          isEquivalentScale: b.isEquivalentScale,
+        };
+      });
+  }, [matrix.rows, selectedSubject, termFilter, lang]);
+
   const activeGroupLabel =
     effectiveGroupId === 'all'
       ? t.reports.allGroups
@@ -343,8 +511,8 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
       return;
     }
 
-    // Subject-specific CSV export for Ingurune (OJ, OJE + tests) and Matematika (ENE, PE, ZE + tests) — NO Irakurmena / Globala / JP
-    const paramHeaders = isIngurune ? ['OJ', 'OJE'] : ['ENE', 'PE', 'ZE'];
+    // Subject-specific CSV export for Ingurune (OJ, OJE, Globala + tests) and Matematika (ENE, PE, ZE, Globala + tests) — NO Irakurmena / JP
+    const paramHeaders = isIngurune ? ['OJ', 'OJE', 'Globala'] : ['ENE', 'PE', 'ZE', 'Globala'];
     const testHeaders = subjectTestColumns.map((col) =>
       col.blockLabel
         ? `${col.title} (${col.blockLabel} - ${col.topicSubtitle})`
@@ -359,9 +527,14 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
 
     const dataRows = sortedRows.map((row) => {
       const ind = indicatorByStudentId.get(row.student.id);
+      const globalCellText = ind?.finalLabel
+        ? ind.globalNumeric !== null && ind.finalIsProposal
+          ? `${ind.globalCode || ''} (${ind.globalNumeric.toFixed(1)})`.trim()
+          : ind.finalLabel
+        : '—';
       const paramCells = isIngurune
-        ? [ind?.OJ.code ?? '—', ind?.OJE.code ?? '—']
-        : [ind?.ENE.code ?? '—', ind?.PE.code ?? '—', ind?.ZE.code ?? '—'];
+        ? [ind?.OJ.code ?? '—', ind?.OJE.code ?? '—', globalCellText]
+        : [ind?.ENE.code ?? '—', ind?.PE.code ?? '—', ind?.ZE.code ?? '—', globalCellText];
       const testCells = subjectTestColumns.map((col) => {
         const s = col.scoresByStudentId.get(row.student.id);
         return s !== undefined ? s.toFixed(1).replace('.', ',') : '';
@@ -437,8 +610,8 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
           )}
         </span>
         {cell.isProposal && (
-          <span className="text-[9px] font-bold uppercase tracking-tight text-slate-400 leading-none">
-            {proposalLabel}
+          <span className="text-[9px] font-bold text-slate-500 tabular-nums leading-none">
+            {cell.numericAvg !== null ? cell.numericAvg.toFixed(1) : proposalLabel}
           </span>
         )}
       </div>
@@ -598,39 +771,54 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
         </div>
       </div>
 
-      {/* Live Chronological Group Evolution Chart */}
+      {/* Live Chronological Class Average Evolution Chart (per test over time) */}
       <div className="rounded-3xl bg-white p-5 sm:p-6 shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05]">
-        <div className="mb-4">
-          <h3 className="text-sm font-extrabold text-[#111A21]">
-            {t.reports.chartTitle} · {activeSubjectLabel} · {activeGroupLabel}
-          </h3>
-          <p className="text-xs text-slate-500 mt-0.5">{t.reports.chartSubtitle}</p>
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-extrabold text-[#111A21]">
+              {lang === 'eu'
+                ? `Gelaren batez bestekoaren bilakaera · ${activeSubjectLabel} · ${activeGroupLabel}`
+                : `Evolución de la media de clase · ${activeSubjectLabel} · ${activeGroupLabel}`}
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {lang === 'eu'
+                ? 'Egindako proba bakoitzeko gelaren batez bestekoa ordena kronologikoan (0 - 10)'
+                : 'Media de la clase en cada prueba realizada ordenada cronológicamente (0 - 10)'}
+            </p>
+          </div>
+          <span className="rounded-full bg-[#111A21] px-3 py-1 text-[10px] font-extrabold text-[#00D09C]">
+            {activeTermLabel}
+          </span>
         </div>
 
-        {matrix.timeline.length === 0 ? (
+        {classEvolutionPoints.length === 0 ? (
           <div className="flex h-52 items-center justify-center rounded-2xl bg-[#F2F4F7] text-xs text-slate-500 px-4 text-center">
             {t.reports.chartEmpty}
           </div>
         ) : (
-          <div className="w-full h-[300px] min-h-[300px] max-h-[300px] overflow-hidden relative">
-            <ResponsiveContainer width="100%" height={300}>
-              <AreaChart data={matrix.timeline} margin={{ top: 10, right: 20, left: -14, bottom: 0 }}>
+          <div className="w-full h-[310px] min-h-[310px] max-h-[310px] overflow-hidden relative">
+            <ResponsiveContainer width="100%" height={310}>
+              <AreaChart
+                data={classEvolutionPoints}
+                margin={{ top: 12, right: 22, left: -14, bottom: 24 }}
+              >
                 <defs>
                   <linearGradient id="reportMintFill" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#00D09C" stopOpacity={0.34} />
-                    <stop offset="95%" stopColor="#00D09C" stopOpacity={0.01} />
-                  </linearGradient>
-                  <linearGradient id="reportCharcoalFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#111A21" stopOpacity={0.14} />
-                    <stop offset="95%" stopColor="#111A21" stopOpacity={0.01} />
+                    <stop offset="95%" stopColor="#00D09C" stopOpacity={0.02} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E7ECF0" vertical={false} />
                 <XAxis
-                  dataKey="dateLabel"
-                  tick={{ fontSize: 12, fill: '#64748b' }}
+                  dataKey="xLabel"
+                  interval={0}
+                  angle={classEvolutionPoints.length > 4 ? -20 : 0}
+                  textAnchor={classEvolutionPoints.length > 4 ? 'end' : 'middle'}
+                  height={classEvolutionPoints.length > 4 ? 56 : 32}
+                  tick={{ fontSize: 11, fill: '#64748b', fontWeight: 600 }}
                   axisLine={{ stroke: '#E7ECF0' }}
                   tickLine={false}
+                  tickMargin={8}
                 />
                 <YAxis
                   domain={[0, 10]}
@@ -639,55 +827,24 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                   axisLine={false}
                   tickLine={false}
                 />
-                <Tooltip
-                  formatter={(value: number) => `${Number(value).toFixed(1)} / 10`}
-                  contentStyle={{
-                    borderRadius: '14px',
-                    border: 'none',
-                    backgroundColor: '#111A21',
-                    color: '#ffffff',
-                    fontSize: '12px',
-                  }}
+                <Tooltip content={<CustomClassEvolutionTooltip lang={lang} t={t} />} />
+                <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '4px' }} />
+                <Area
+                  type="monotone"
+                  dataKey="classAvg"
+                  name={
+                    lang === 'eu'
+                      ? `Gelaren batez bestekoa (${activeSubjectLabel})`
+                      : `Media de clase (${activeSubjectLabel})`
+                  }
+                  stroke="#00D09C"
+                  strokeWidth={3}
+                  fill="url(#reportMintFill)"
+                  connectNulls
+                  isAnimationActive={false}
+                  dot={{ r: 5.5, fill: '#111A21', stroke: '#00D09C', strokeWidth: 2.5 }}
+                  activeDot={{ r: 7.5, fill: '#00D09C', stroke: '#111A21', strokeWidth: 2.5 }}
                 />
-                <Legend wrapperStyle={{ fontSize: '12px' }} />
-                {isLangSubj ? (
-                  <>
-                    <Area
-                      type="monotone"
-                      dataKey="readingAvg"
-                      name={t.reports.readingSeries}
-                      stroke="#111A21"
-                      strokeWidth={2.5}
-                      fill="url(#reportCharcoalFill)"
-                      connectNulls
-                      isAnimationActive={false}
-                      dot={{ r: 4.5, fill: '#111A21', stroke: '#ffffff', strokeWidth: 2 }}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="writingAvg"
-                      name={t.reports.writingSeries}
-                      stroke="#00D09C"
-                      strokeWidth={3}
-                      fill="url(#reportMintFill)"
-                      connectNulls
-                      isAnimationActive={false}
-                      dot={{ r: 4.5, fill: '#00D09C', stroke: '#ffffff', strokeWidth: 2 }}
-                    />
-                  </>
-                ) : (
-                  <Area
-                    type="monotone"
-                    dataKey="overallAvg"
-                    name={activeSubjectLabel}
-                    stroke="#00D09C"
-                    strokeWidth={3}
-                    fill="url(#reportMintFill)"
-                    connectNulls
-                    isAnimationActive={false}
-                    dot={{ r: 4.5, fill: '#111A21', stroke: '#00D09C', strokeWidth: 2 }}
-                  />
-                )}
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -711,6 +868,18 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                   {lang === 'eu'
                     ? 'Proposamen automatikoa (2. / 3. Eb.)'
                     : 'Propuesta automática (2ª / 3ª Ev.)'}
+                </span>
+              )}
+              {ingurunePartialWarningKind && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-[10px] font-extrabold text-amber-800">
+                  <AlertTriangle className="h-3 w-3 shrink-0" />
+                  {ingurunePartialWarningKind === 'OJ_ONLY'
+                    ? lang === 'eu'
+                      ? 'Oharra: hiruhileko honetan OJ probak bakarrik daude (OJE falta da)'
+                      : 'Aviso: en este trimestre solo hay pruebas de OJ (falta OJE)'
+                    : lang === 'eu'
+                      ? 'Oharra: hiruhileko honetan OJE probak bakarrik daude (OJ falta da)'
+                      : 'Aviso: en este trimestre solo hay pruebas de OJE (falta OJ)'}
                 </span>
               )}
             </div>
@@ -924,16 +1093,22 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                       >
                         <div>{t.subjects.studentColumns.oj}</div>
                         <div className="text-[9px] font-semibold normal-case text-slate-400">
-                          Oinarrizko Jakintzak
+                          Oinarrizko Jakintzak (50%)
                         </div>
                       </th>
                       <th
-                        className="py-3.5 px-3 text-center text-[#008663] whitespace-nowrap border-r border-slate-200/70"
+                        className="py-3.5 px-3 text-center text-[#008663] whitespace-nowrap"
                         title={t.subjects.terms.ojeFull}
                       >
                         <div>{t.subjects.studentColumns.oje}</div>
                         <div className="text-[9px] font-semibold normal-case text-slate-400">
-                          Jakintzen erabilera
+                          Jakintzen erabilera (50%)
+                        </div>
+                      </th>
+                      <th className="py-3.5 px-3 text-center text-[#111A21] whitespace-nowrap border-r border-slate-200/70 bg-[#E6FBF5]/60">
+                        <div>{t.reports.colGlobal}</div>
+                        <div className="text-[9px] font-semibold normal-case text-[#007D5E]">
+                          OJ 50% + OJE 50%
                         </div>
                       </th>
                     </>
@@ -947,7 +1122,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                       >
                         <div>{t.subjects.studentColumns.ene}</div>
                         <div className="text-[9px] font-semibold normal-case text-slate-400">
-                          Espazioa / Neurria
+                          Espazioa / Neurria (1/3)
                         </div>
                       </th>
                       <th
@@ -956,16 +1131,22 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                       >
                         <div>{t.subjects.studentColumns.problemak}</div>
                         <div className="text-[9px] font-semibold normal-case text-slate-400">
-                          Problemak
+                          Problemak (1/3)
                         </div>
                       </th>
                       <th
-                        className="py-3.5 px-3 text-center text-[#111A21] whitespace-nowrap border-r border-slate-200/70"
+                        className="py-3.5 px-3 text-center text-[#111A21] whitespace-nowrap"
                         title={t.subjects.terms.zeFull}
                       >
                         <div>{t.subjects.studentColumns.zenbakikuntza}</div>
                         <div className="text-[9px] font-semibold normal-case text-slate-400">
-                          Zenbakikuntza
+                          Zenbakikuntza (1/3)
+                        </div>
+                      </th>
+                      <th className="py-3.5 px-3 text-center text-[#111A21] whitespace-nowrap border-r border-slate-200/70 bg-[#E6FBF5]/60">
+                        <div>{t.reports.colGlobal}</div>
+                        <div className="text-[9px] font-semibold normal-case text-[#007D5E]">
+                          ZE + ENE + PE (1/3)
                         </div>
                       </th>
                     </>
@@ -999,6 +1180,11 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                           )}
                           <span className="truncate">{col.topicSubtitle}</span>
                         </span>
+                        {col.evaluatedAxes && col.evaluatedAxes.length > 0 && (
+                          <span className="text-[9px] font-extrabold text-[#008663]">
+                            {col.evaluatedAxes.join(' · ')}
+                          </span>
+                        )}
                       </div>
                     </th>
                   ))}
@@ -1031,8 +1217,35 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                           <td className="py-3 px-3 text-center">
                             {renderIndicatorCell(ind?.OJ)}
                           </td>
-                          <td className="py-3 px-3 text-center border-r border-slate-100">
+                          <td className="py-3 px-3 text-center">
                             {renderIndicatorCell(ind?.OJE)}
+                          </td>
+                          <td className="py-3 px-3 text-center border-r border-slate-100 bg-[#E6FBF5]/25">
+                            {ind?.finalLabel ? (
+                              <div className="inline-flex flex-col items-center gap-0.5">
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${
+                                    ind.finalIsProposal ? 'border-dashed' : ''
+                                  } ${getQualitativeBadgeClasses(ind.globalCode || ind.finalLabel)}`}
+                                >
+                                  <span>
+                                    {ind.finalIsProposal && ind.globalCode
+                                      ? ind.globalCode
+                                      : ind.finalLabel}
+                                  </span>
+                                  {ind.partialAxisWarning && (
+                                    <AlertTriangle className="h-2.5 w-2.5 text-amber-600" />
+                                  )}
+                                </span>
+                                {ind.globalNumeric !== null && ind.finalIsProposal && (
+                                  <span className="text-[9px] font-bold text-slate-500 tabular-nums leading-none">
+                                    {ind.globalNumeric.toFixed(1)}
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-slate-300">—</span>
+                            )}
                           </td>
                         </>
                       )}
@@ -1045,24 +1258,55 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                           <td className="py-3 px-3 text-center">
                             {renderIndicatorCell(ind?.PE)}
                           </td>
-                          <td className="py-3 px-3 text-center border-r border-slate-100">
+                          <td className="py-3 px-3 text-center">
                             {renderIndicatorCell(ind?.ZE)}
+                          </td>
+                          <td className="py-3 px-3 text-center border-r border-slate-100 bg-[#E6FBF5]/25">
+                            {ind?.finalLabel ? (
+                              <div className="inline-flex flex-col items-center gap-0.5">
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${
+                                    ind.finalIsProposal ? 'border-dashed' : ''
+                                  } ${getQualitativeBadgeClasses(ind.globalCode || ind.finalLabel)}`}
+                                >
+                                  {ind.finalIsProposal && ind.globalCode
+                                    ? ind.globalCode
+                                    : ind.finalLabel}
+                                </span>
+                                {ind.globalNumeric !== null && ind.finalIsProposal && (
+                                  <span className="text-[9px] font-bold text-slate-500 tabular-nums leading-none">
+                                    {ind.globalNumeric.toFixed(1)}
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-slate-300">—</span>
+                            )}
                           </td>
                         </>
                       )}
 
                       {subjectTestColumns.map((col) => {
                         const score = col.scoresByStudentId.get(row.student.id);
+                        const qual = score !== undefined ? scoreToQualitativeCode(score) : null;
                         return (
                           <td key={col.key} className="py-3 px-3 text-center tabular-nums">
-                            {score !== undefined ? (
-                              <span
-                                className={`inline-flex items-center justify-center rounded-full border px-2.5 py-0.5 text-xs font-extrabold ${getScoreBadgeClasses(
-                                  score
-                                )}`}
+                            {score !== undefined && qual ? (
+                              <div
+                                className="inline-flex flex-col items-center gap-0.5"
+                                title={`${score.toFixed(1)} / 10 · ${getQualitativeTooltip(qual)}`}
                               >
-                                {score.toFixed(1)}
-                              </span>
+                                <span
+                                  className={`inline-flex items-center justify-center rounded-full border px-2.5 py-0.5 text-xs font-extrabold ${getScoreBadgeClasses(
+                                    score
+                                  )}`}
+                                >
+                                  {score.toFixed(1)}
+                                </span>
+                                <span className="text-[9px] font-extrabold text-slate-500 leading-none">
+                                  {qual}
+                                </span>
+                              </div>
                             ) : (
                               <span className="text-slate-300">—</span>
                             )}
@@ -1083,7 +1327,8 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                     {isIngurune && (
                       <>
                         <td className="py-3.5 px-3 text-center text-slate-400">—</td>
-                        <td className="py-3.5 px-3 text-center text-slate-400 border-r border-white/10">
+                        <td className="py-3.5 px-3 text-center text-slate-400">—</td>
+                        <td className="py-3.5 px-3 text-center text-[#00D09C] border-r border-white/10">
                           —
                         </td>
                       </>
@@ -1092,7 +1337,8 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                       <>
                         <td className="py-3.5 px-3 text-center text-slate-400">—</td>
                         <td className="py-3.5 px-3 text-center text-slate-400">—</td>
-                        <td className="py-3.5 px-3 text-center text-slate-400 border-r border-white/10">
+                        <td className="py-3.5 px-3 text-center text-slate-400">—</td>
+                        <td className="py-3.5 px-3 text-center text-[#00D09C] border-r border-white/10">
                           —
                         </td>
                       </>

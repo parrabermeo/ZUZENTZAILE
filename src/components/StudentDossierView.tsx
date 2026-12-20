@@ -65,6 +65,7 @@ import { computeStudentTrend } from '../utils/analytics';
 import { getAllowedSubjectsForClass } from '../config/teacherPermissions';
 import {
   EVALUATION_TERMS,
+  computeTermIndicatorSummary,
   getEvaluationTermByDate,
   getQualitativeBadgeClasses,
   getQualitativeTooltip,
@@ -319,13 +320,16 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
   const subjectTrend = useMemo(() => computeStudentTrend(subjectEvals), [subjectEvals]);
   const isLangSubject = isLanguageSubject(activeSubject);
 
+  const activeTermIndicators = useMemo(
+    () => computeTermIndicatorSummary(student.evaluations || [], activeSubject, termFilter),
+    [student.evaluations, activeSubject, termFilter]
+  );
+
   const visibleEvals = useMemo(() => {
     if (activeSubject === 'ingurune') {
       if (activeInguruneTopicFilter === 'all') return allSortedEvals;
       return allSortedEvals.filter(
-        (ev) =>
-          ev.source !== 'official_term_grade' &&
-          (ev.inguruneTopicId || 'europa_migrazioak') === activeInguruneTopicFilter
+        (ev) => (ev.inguruneTopicId || 'europa_migrazioak') === activeInguruneTopicFilter
       );
     }
     if (activeSubject === 'matematika') {
@@ -904,9 +908,19 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
                   {ev.title}
                 </h3>
                 {ev.source === 'official_term_grade' ? (
-                  <span className="inline-flex items-center rounded-full bg-[#111A21] px-2.5 py-0.5 text-[10px] font-extrabold text-[#00D09C] shrink-0">
-                    {t.subjects.sourceBadges.officialTermGrade}
-                  </span>
+                  <>
+                    <span className="inline-flex items-center rounded-full bg-[#111A21] px-2.5 py-0.5 text-[10px] font-extrabold text-[#00D09C] shrink-0">
+                      {t.subjects.sourceBadges.officialTermGrade}
+                    </span>
+                    {evSubject === 'ingurune' && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 shrink-0">
+                        <Leaf className="h-3 w-3 shrink-0" />
+                        {ev.topic ||
+                          ev.inguruneTopicTitle ||
+                          getInguruneTopicTitle(ev.inguruneTopicId)}
+                      </span>
+                    )}
+                  </>
                 ) : evSubject === 'ingurune' ? (
                   <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800 shrink-0">
                     <Leaf className="h-3 w-3 shrink-0" />
@@ -1265,39 +1279,49 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
             </p>
           </div>
           <div className="flex items-center gap-2.5 text-center shrink-0">
-            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5">
-              <p className="text-[9px] font-bold uppercase text-slate-600">{t.dossier.readingAvg}</p>
-              <p className="text-sm font-extrabold text-[#111A21] tabular-nums">
-                {readingAvg !== null ? `${readingAvg.toFixed(1)}/10` : '—'}
-              </p>
-            </div>
-            <div className="rounded-xl border border-[#00D09C]/35 bg-[#00D09C]/10 px-3 py-1.5">
-              <p className="text-[9px] font-bold uppercase text-[#008663]">{t.dossier.writingAvg}</p>
-              <p className="text-sm font-extrabold text-[#0B5A46] tabular-nums">
-                {writingAvg !== null ? `${writingAvg.toFixed(1)}/10` : '—'}
-              </p>
-            </div>
+            {isLangSubject ? (
+              <>
+                <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5">
+                  <p className="text-[9px] font-bold uppercase text-slate-600">{t.dossier.readingAvg}</p>
+                  <p className="text-sm font-extrabold text-[#111A21] tabular-nums">
+                    {readingAvg !== null ? `${readingAvg.toFixed(1)}/10` : '—'}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[#00D09C]/35 bg-[#00D09C]/10 px-3 py-1.5">
+                  <p className="text-[9px] font-bold uppercase text-[#008663]">{t.dossier.writingAvg}</p>
+                  <p className="text-sm font-extrabold text-[#0B5A46] tabular-nums">
+                    {writingAvg !== null ? `${writingAvg.toFixed(1)}/10` : '—'}
+                  </p>
+                </div>
+              </>
+            ) : (
+              <div className="rounded-xl border border-[#00D09C]/35 bg-[#00D09C]/10 px-3.5 py-1.5">
+                <p className="text-[9px] font-bold uppercase text-[#008663]">{t.reports.colGlobal}</p>
+                <p className="text-sm font-extrabold text-[#0B5A46] tabular-nums">
+                  {activeTermIndicators.hasOfficialRecord && activeTermIndicators.finalLabel
+                    ? activeTermIndicators.finalLabel
+                    : subjectAvg !== null
+                      ? `${subjectAvg.toFixed(1)}/10`
+                      : activeTermIndicators.finalLabel || '—'}
+                </p>
+              </div>
+            )}
           </div>
         </div>
       </div>
 
-      {/* Dark Charcoal Full-Width Student Hero Card (Global Stats + Subject Averages + Trend) */}
+      {/* Dark Charcoal Full-Width Student Hero Card (Clean Header without student code/class + Prominent Globala) */}
       <div className="no-print dossier-non-boletin rounded-3xl bg-[#111A21] p-6 text-white shadow-lg shadow-[#111A21]/10 space-y-5">
-        <div className="flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex items-start gap-4 min-w-0">
             <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-[#00D09C] text-xl font-extrabold text-[#0B1F1A] shadow-sm">
               {getInitials(student.fullName)}
             </div>
             <div className="min-w-0 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <code className="rounded-full bg-[#18222B] border border-white/10 px-2.5 py-0.5 font-mono text-xs font-bold text-[#00D09C]">
-                  {student.code}
-                </code>
-                {group && (
-                  <span className="rounded-full bg-[#18222B] border border-white/10 px-3 py-0.5 text-xs font-bold text-white">
-                    {group.name} · {group.academicYear}
-                  </span>
-                )}
+                <h2 className="text-2xl font-extrabold tracking-tight text-white break-words">
+                  {student.fullName}
+                </h2>
                 {subjectTrend.direction !== 'none' && subjectTrend.delta !== null && (
                   <span
                     className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold tabular-nums ${
@@ -1315,11 +1339,6 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
                         : `→ ${t.reports.trendStable} (${subjectTrend.delta.toFixed(1)})`}
                   </span>
                 )}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-2xl font-extrabold tracking-tight text-white break-words">
-                  {student.fullName}
-                </h2>
                 {student.pendingSubjects?.euskera && (
                   <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/40 bg-amber-400/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-200">
                     <AlertTriangle className="h-3 w-3 text-amber-300 shrink-0" />
@@ -1361,43 +1380,136 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
             </div>
           </div>
 
-          {/* INDEPENDENT SUBJECT SUMMARY BLOCK(S) — Strictly scoped to teacher's allowed subject(s) in this class */}
-          <div
-            className={`grid grid-cols-1 ${
-              allowedSubjects.length >= 2 ? 'sm:grid-cols-2' : ''
-            } ${allowedSubjects.length >= 3 ? 'xl:grid-cols-3' : ''} gap-3 shrink-0`}
-          >
+          {/* Prominent Globala Spotlight for Active Ingurune / Matematika Subject */}
+          {!isLangSubject && (
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <div className="rounded-2xl border border-[#00D09C]/50 bg-[#00D09C]/15 px-4 py-2.5 text-center min-w-[130px]">
+                <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#00D09C]">
+                  {t.reports.colGlobal} · {activeSubjectLabel}
+                </p>
+                <p className="mt-0.5 text-lg font-extrabold text-white leading-tight tabular-nums">
+                  {activeTermIndicators.hasOfficialRecord &&
+                  activeTermIndicators.finalLabel &&
+                  (termFilter === '1eb' || activeTermIndicators.globalNumeric === null)
+                    ? activeTermIndicators.finalLabel
+                    : activeTermIndicators.globalNumeric !== null
+                      ? `${activeTermIndicators.globalNumeric.toFixed(1)} / 10`
+                      : subjectAvg !== null
+                        ? `${subjectAvg.toFixed(1)} / 10`
+                        : activeTermIndicators.finalLabel || '—'}
+                </p>
+                {activeTermIndicators.finalIsProposal && activeTermIndicators.finalLabel && (
+                  <p className="text-[10px] font-bold text-[#00D09C]/90">
+                    {activeTermIndicators.globalCode ? `${activeTermIndicators.globalCode} · ` : ''}
+                    {activeTermIndicators.finalLabel}
+                  </p>
+                )}
+                {activeTermIndicators.partialAxisWarning && (
+                  <p className="mt-0.5 text-[9px] font-bold text-amber-300">
+                    {activeTermIndicators.partialAxisWarning === 'OJ_ONLY'
+                      ? lang === 'eu'
+                        ? '⚠ OJ bakarrik (OJE falta)'
+                        : '⚠ Solo OJ (falta OJE)'
+                      : lang === 'eu'
+                        ? '⚠ OJE bakarrik (OJ falta)'
+                        : '⚠ Solo OJE (falta OJ)'}
+                  </p>
+                )}
+              </div>
+
+              {activeSubject === 'ingurune' ? (
+                <div className="flex items-center gap-2">
+                  <div
+                    className="rounded-2xl border border-white/10 bg-[#18222B] px-3.5 py-2.5 text-center min-w-[66px]"
+                    title={t.subjects.terms.ojFull}
+                  >
+                    <p className="text-[10px] font-extrabold uppercase text-slate-400">
+                      {t.subjects.studentColumns.oj}
+                    </p>
+                    <p className="mt-0.5 text-base font-extrabold text-white">
+                      {activeTermIndicators.OJ.code ?? '—'}
+                    </p>
+                  </div>
+                  <div
+                    className="rounded-2xl border border-white/10 bg-[#18222B] px-3.5 py-2.5 text-center min-w-[66px]"
+                    title={t.subjects.terms.ojeFull}
+                  >
+                    <p className="text-[10px] font-extrabold uppercase text-slate-400">
+                      {t.subjects.studentColumns.oje}
+                    </p>
+                    <p className="mt-0.5 text-base font-extrabold text-white">
+                      {activeTermIndicators.OJE.code ?? '—'}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <div
+                    className="rounded-2xl border border-white/10 bg-[#18222B] px-3 py-2.5 text-center min-w-[60px]"
+                    title={t.subjects.terms.eneFull}
+                  >
+                    <p className="text-[10px] font-extrabold uppercase text-slate-400">ENE</p>
+                    <p className="mt-0.5 text-base font-extrabold text-white">
+                      {activeTermIndicators.ENE.code ?? '—'}
+                    </p>
+                  </div>
+                  <div
+                    className="rounded-2xl border border-white/10 bg-[#18222B] px-3 py-2.5 text-center min-w-[60px]"
+                    title={t.subjects.terms.peFull}
+                  >
+                    <p className="text-[10px] font-extrabold uppercase text-slate-400">PE</p>
+                    <p className="mt-0.5 text-base font-extrabold text-white">
+                      {activeTermIndicators.PE.code ?? '—'}
+                    </p>
+                  </div>
+                  <div
+                    className="rounded-2xl border border-white/10 bg-[#18222B] px-3 py-2.5 text-center min-w-[60px]"
+                    title={t.subjects.terms.zeFull}
+                  >
+                    <p className="text-[10px] font-extrabold uppercase text-slate-400">ZE</p>
+                    <p className="mt-0.5 text-base font-extrabold text-white">
+                      {activeTermIndicators.ZE.code ?? '—'}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* INDEPENDENT SUBJECT SUMMARY BLOCK(S) — Strictly scoped to teacher's allowed subject(s) in this class */}
+        <div
+          className={`grid grid-cols-1 ${
+            allowedSubjects.length >= 2 ? 'sm:grid-cols-2' : ''
+          } ${allowedSubjects.length >= 3 ? 'lg:grid-cols-3' : ''} gap-3`}
+        >
             {allowedSubjects.map((subj) => {
               const list = evalsBySubject[subj] || [];
               const globalScore = computeAvg(list);
               const isSelected = activeSubject === subj;
+              const subjTermInd = computeTermIndicatorSummary(
+                student.evaluations || [],
+                subj,
+                termFilter
+              );
 
-              const col2Label =
-                subj === 'matematika'
-                  ? t.subjects.studentColumns.zenbakikuntza
-                  : t.reports.readingSeries;
-              const col2Val =
-                subj === 'matematika'
-                  ? computeAvg(list.filter((e) => (e.mathAxis || 'zenbakikuntza') === 'zenbakikuntza'))
-                  : computeAvg(list.filter((e) => e.type === 'reading'));
+              const col2Label = t.reports.readingSeries;
+              const col2Val = computeAvg(list.filter((e) => e.type === 'reading'));
+              const col3Label = t.reports.writingSeries;
+              const col3Val = computeAvg(list.filter((e) => e.type === 'writing'));
 
-              const col3Label =
-                subj === 'matematika'
-                  ? t.subjects.studentColumns.ene
-                  : t.reports.writingSeries;
-              const col3Val =
-                subj === 'matematika'
-                  ? computeAvg(list.filter((e) => e.mathAxis === 'ene'))
-                  : computeAvg(list.filter((e) => e.type === 'writing'));
-
-              const mathProbVal =
-                subj === 'matematika'
-                  ? computeAvg(list.filter((e) => e.mathAxis === 'problemak'))
-                  : null;
-
-              const officialEv = list.find((e) => e.source === 'official_term_grade') || null;
-              const officialFinalLabel = officialEv?.qualitativeFinal ?? null;
-              const officialInds = officialEv?.officialIndicators ?? null;
+              const formatGlobalDisplay = () => {
+                if (
+                  subjTermInd.hasOfficialRecord &&
+                  subjTermInd.finalLabel &&
+                  (termFilter === '1eb' || globalScore === null)
+                ) {
+                  return subjTermInd.finalLabel;
+                }
+                if (globalScore !== null) return `${globalScore.toFixed(1)}`;
+                if (subjTermInd.finalLabel) return subjTermInd.finalLabel;
+                return '—';
+              };
 
               return (
                 <button
@@ -1420,90 +1532,58 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
                   </div>
 
                   {subj === 'ingurune' ? (
-                    <div className="grid grid-cols-3 gap-1.5 text-center">
-                      <div className="rounded-xl bg-[#111A21] px-2 py-1.5">
-                        <p className="text-[8px] font-bold text-slate-400 truncate">
+                    <div className="grid grid-cols-12 gap-1.5 text-center">
+                      <div className="col-span-6 rounded-xl bg-[#111A21] px-2.5 py-1.5">
+                        <p className="text-[9px] font-bold uppercase text-slate-400">
                           {t.reports.colGlobal}
                         </p>
-                        <p className="text-xs font-extrabold text-[#00D09C] truncate tabular-nums">
-                          {termFilter === '1eb' && officialFinalLabel
-                            ? officialFinalLabel === 'Kalifikatu gabe'
-                              ? 'KG'
-                              : officialFinalLabel
-                            : globalScore !== null
-                              ? globalScore.toFixed(1)
-                              : officialFinalLabel
-                                ? officialFinalLabel === 'Kalifikatu gabe'
-                                  ? 'KG'
-                                  : officialFinalLabel
-                                : '—'}
+                        <p className="text-xs font-extrabold text-[#00D09C] tabular-nums">
+                          {formatGlobalDisplay()}
                         </p>
                       </div>
-                      <div className="rounded-xl bg-[#111A21] px-2 py-1.5">
-                        <p className="text-[8px] font-bold text-slate-400 truncate">
+                      <div className="col-span-3 rounded-xl bg-[#111A21] px-2 py-1.5">
+                        <p className="text-[9px] font-bold uppercase text-slate-400">
                           {t.subjects.studentColumns.oj}
                         </p>
                         <p className="text-xs font-extrabold text-white tabular-nums">
-                          {officialInds?.OJ ?? '—'}
+                          {subjTermInd.OJ.code ?? '—'}
                         </p>
                       </div>
-                      <div className="rounded-xl bg-[#111A21] px-2 py-1.5">
-                        <p className="text-[8px] font-bold text-slate-400 truncate">
+                      <div className="col-span-3 rounded-xl bg-[#111A21] px-2 py-1.5">
+                        <p className="text-[9px] font-bold uppercase text-slate-400">
                           {t.subjects.studentColumns.oje}
                         </p>
                         <p className="text-xs font-extrabold text-white tabular-nums">
-                          {officialInds?.OJE ?? '—'}
+                          {subjTermInd.OJE.code ?? '—'}
                         </p>
                       </div>
                     </div>
                   ) : subj === 'matematika' ? (
-                    <div className="grid grid-cols-4 gap-1.5 text-center">
-                      <div className="rounded-xl bg-[#111A21] px-2 py-1.5">
-                        <p className="text-[8px] font-bold text-slate-400 truncate">
+                    <div className="grid grid-cols-12 gap-1.5 text-center">
+                      <div className="col-span-6 rounded-xl bg-[#111A21] px-2.5 py-1.5">
+                        <p className="text-[9px] font-bold uppercase text-slate-400">
                           {t.reports.colGlobal}
                         </p>
-                        <p className="text-xs font-extrabold text-[#00D09C] truncate tabular-nums">
-                          {termFilter === '1eb' && officialFinalLabel
-                            ? officialFinalLabel === 'Kalifikatu gabe'
-                              ? 'KG'
-                              : officialFinalLabel
-                            : globalScore !== null
-                              ? globalScore.toFixed(1)
-                              : officialFinalLabel
-                                ? officialFinalLabel === 'Kalifikatu gabe'
-                                  ? 'KG'
-                                  : officialFinalLabel
-                                : '—'}
+                        <p className="text-xs font-extrabold text-[#00D09C] tabular-nums">
+                          {formatGlobalDisplay()}
                         </p>
                       </div>
-                      <div className="rounded-xl bg-[#111A21] px-2 py-1.5">
-                        <p className="text-[8px] font-bold text-slate-400 truncate">ZE</p>
+                      <div className="col-span-2 rounded-xl bg-[#111A21] px-1.5 py-1.5">
+                        <p className="text-[8px] font-bold uppercase text-slate-400">ENE</p>
                         <p className="text-xs font-extrabold text-white tabular-nums">
-                          {termFilter === '1eb' && officialInds?.ZE
-                            ? officialInds.ZE
-                            : col2Val !== null
-                              ? col2Val.toFixed(1)
-                              : officialInds?.ZE ?? '—'}
+                          {subjTermInd.ENE.code ?? '—'}
                         </p>
                       </div>
-                      <div className="rounded-xl bg-[#111A21] px-2 py-1.5">
-                        <p className="text-[8px] font-bold text-slate-400 truncate">ENE</p>
+                      <div className="col-span-2 rounded-xl bg-[#111A21] px-1.5 py-1.5">
+                        <p className="text-[8px] font-bold uppercase text-slate-400">PE</p>
                         <p className="text-xs font-extrabold text-white tabular-nums">
-                          {termFilter === '1eb' && officialInds?.ENE
-                            ? officialInds.ENE
-                            : col3Val !== null
-                              ? col3Val.toFixed(1)
-                              : officialInds?.ENE ?? '—'}
+                          {subjTermInd.PE.code ?? '—'}
                         </p>
                       </div>
-                      <div className="rounded-xl bg-[#111A21] px-2 py-1.5">
-                        <p className="text-[8px] font-bold text-slate-400 truncate">PE</p>
+                      <div className="col-span-2 rounded-xl bg-[#111A21] px-1.5 py-1.5">
+                        <p className="text-[8px] font-bold uppercase text-slate-400">ZE</p>
                         <p className="text-xs font-extrabold text-white tabular-nums">
-                          {termFilter === '1eb' && officialInds?.PE
-                            ? officialInds.PE
-                            : mathProbVal !== null
-                              ? mathProbVal.toFixed(1)
-                              : officialInds?.PE ?? '—'}
+                          {subjTermInd.ZE.code ?? '—'}
                         </p>
                       </div>
                     </div>
@@ -1535,7 +1615,6 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
               );
             })}
           </div>
-        </div>
 
         {/* Pedagogical Notes Strip (if any) */}
         {student.notes && (
@@ -1755,9 +1834,7 @@ export const StudentDossierView: React.FC<StudentDossierViewProps> = ({
           </button>
           {INGURUNE_TOPICS.map((topic) => {
             const count = subjectEvals.filter(
-              (ev) =>
-                ev.source !== 'official_term_grade' &&
-                (ev.inguruneTopicId || 'europa_migrazioak') === topic.id
+              (ev) => (ev.inguruneTopicId || 'europa_migrazioak') === topic.id
             ).length;
             const active = activeInguruneTopicFilter === topic.id;
             return (

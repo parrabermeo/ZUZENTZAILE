@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { CheckCircle2, ClipboardEdit, Save, Trash2 } from 'lucide-react';
-import type { Language, Student } from '../types';
+import type { AxisIndicatorId, Language, Student } from '../types';
 import type { Translations } from '../i18n/translations';
 import { compareStudentsBySurname } from '../utils/studentSort';
 import { getScoreBadgeClasses } from '../utils/scoreStyles';
@@ -8,11 +8,13 @@ import { getScoreBadgeClasses } from '../utils/scoreStyles';
 export interface ManualGradeSubmissionItem {
   studentId: string;
   score: number;
+  axisScores?: Partial<Record<AxisIndicatorId, number>>;
   note: string;
 }
 
 interface ManualGradeEntryPanelProps {
   groupStudents: Student[];
+  evaluatedAxes?: AxisIndicatorId[];
   lang: Language;
   t: Translations;
   onSaveManualGrades: (items: ManualGradeSubmissionItem[]) => boolean;
@@ -28,11 +30,16 @@ function parseScoreInput(raw: string): number | null {
 
 export const ManualGradeEntryPanel: React.FC<ManualGradeEntryPanelProps> = ({
   groupStudents,
+  evaluatedAxes = [],
   lang,
   t,
   onSaveManualGrades,
 }) => {
+  const isMultiAxis = evaluatedAxes.length > 1;
   const [scoresByStudent, setScoresByStudent] = useState<Record<string, string>>({});
+  const [axisInputsByStudent, setAxisInputsByStudent] = useState<
+    Record<string, Partial<Record<AxisIndicatorId, string>>>
+  >({});
   const [notesByStudent, setNotesByStudent] = useState<Record<string, string>>({});
 
   const sortedStudents = useMemo(
@@ -43,17 +50,43 @@ export const ManualGradeEntryPanel: React.FC<ManualGradeEntryPanelProps> = ({
   const validEntries = useMemo(() => {
     const list: ManualGradeSubmissionItem[] = [];
     for (const st of sortedStudents) {
-      const parsed = parseScoreInput(scoresByStudent[st.id] || '');
-      if (parsed !== null) {
-        list.push({
-          studentId: st.id,
-          score: parsed,
-          note: (notesByStudent[st.id] || '').trim(),
-        });
+      if (isMultiAxis) {
+        const rawMap = axisInputsByStudent[st.id] || {};
+        const parsedMap: Partial<Record<AxisIndicatorId, number>> = {};
+        const validNums: number[] = [];
+        for (const axis of evaluatedAxes) {
+          const val = parseScoreInput(rawMap[axis] || '');
+          if (val !== null) {
+            parsedMap[axis] = val;
+            validNums.push(val);
+          }
+        }
+        if (validNums.length > 0) {
+          const avg = Number(
+            (validNums.reduce((acc, n) => acc + n, 0) / validNums.length).toFixed(1)
+          );
+          list.push({
+            studentId: st.id,
+            score: avg,
+            axisScores: parsedMap,
+            note: (notesByStudent[st.id] || '').trim(),
+          });
+        }
+      } else {
+        const parsed = parseScoreInput(scoresByStudent[st.id] || '');
+        if (parsed !== null) {
+          const singleAxis = evaluatedAxes[0];
+          list.push({
+            studentId: st.id,
+            score: parsed,
+            ...(singleAxis ? { axisScores: { [singleAxis]: parsed } } : {}),
+            note: (notesByStudent[st.id] || '').trim(),
+          });
+        }
       }
     }
     return list;
-  }, [sortedStudents, scoresByStudent, notesByStudent]);
+  }, [sortedStudents, isMultiAxis, evaluatedAxes, axisInputsByStudent, scoresByStudent, notesByStudent]);
 
   const classAvg = useMemo(() => {
     if (validEntries.length === 0) return null;
@@ -66,12 +99,14 @@ export const ManualGradeEntryPanel: React.FC<ManualGradeEntryPanelProps> = ({
     const saved = onSaveManualGrades(validEntries);
     if (saved) {
       setScoresByStudent({});
+      setAxisInputsByStudent({});
       setNotesByStudent({});
     }
   };
 
   const handleClear = () => {
     setScoresByStudent({});
+    setAxisInputsByStudent({});
     setNotesByStudent({});
   };
 
@@ -127,15 +162,42 @@ export const ManualGradeEntryPanel: React.FC<ManualGradeEntryPanelProps> = ({
       {/* Responsive Alphabetical Student Roster Table */}
       <div className="space-y-1.5">
         <div className="hidden sm:grid sm:grid-cols-12 items-center gap-3 px-4 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-          <div className="col-span-5">{t.students.columns.student}</div>
-          <div className="col-span-2 text-center">{t.subjects.evalModes.gradedScanScoreCol} (0–10)</div>
-          <div className="col-span-5">{t.subjects.evalModes.manualNotePlaceholder}</div>
+          <div className={isMultiAxis ? 'col-span-4' : 'col-span-5'}>
+            {t.students.columns.student}
+          </div>
+          <div className={isMultiAxis ? 'col-span-4 text-center' : 'col-span-2 text-center'}>
+            {evaluatedAxes.length > 0
+              ? `${evaluatedAxes.join(' / ')} (0–10)`
+              : `${t.subjects.evalModes.gradedScanScoreCol} (0–10)`}
+          </div>
+          <div className={isMultiAxis ? 'col-span-4' : 'col-span-5'}>
+            {t.subjects.evalModes.manualNotePlaceholder}
+          </div>
         </div>
 
         {sortedStudents.map((student, index) => {
           const rawScore = scoresByStudent[student.id] ?? '';
-          const parsedScore = parseScoreInput(rawScore);
-          const isInvalid = rawScore.trim() !== '' && parsedScore === null;
+          const studentAxisRaw = axisInputsByStudent[student.id] || {};
+          const parsedAxisVals = evaluatedAxes
+            .map((ax) => parseScoreInput(studentAxisRaw[ax] || ''))
+            .filter((v): v is number => v !== null);
+          const hasInvalidAxis =
+            isMultiAxis &&
+            evaluatedAxes.some((ax) => {
+              const raw = (studentAxisRaw[ax] || '').trim();
+              return raw !== '' && parseScoreInput(raw) === null;
+            });
+
+          const parsedScore = isMultiAxis
+            ? parsedAxisVals.length > 0
+              ? Number(
+                  (parsedAxisVals.reduce((a, b) => a + b, 0) / parsedAxisVals.length).toFixed(1)
+                )
+              : null
+            : parseScoreInput(rawScore);
+          const isInvalid = isMultiAxis
+            ? hasInvalidAxis
+            : rawScore.trim() !== '' && parsedScore === null;
 
           return (
             <div
@@ -148,7 +210,11 @@ export const ManualGradeEntryPanel: React.FC<ManualGradeEntryPanelProps> = ({
                     : 'border-transparent bg-[#F2F4F7]'
               }`}
             >
-              <div className="sm:col-span-5 flex items-center gap-2.5 min-w-0 mb-2 sm:mb-0">
+              <div
+                className={`${
+                  isMultiAxis ? 'sm:col-span-4' : 'sm:col-span-5'
+                } flex items-center gap-2.5 min-w-0 mb-2 sm:mb-0`}
+              >
                 <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#111A21] font-mono text-[10px] font-extrabold text-[#00D09C] tabular-nums">
                   {index + 1}
                 </span>
@@ -169,32 +235,78 @@ export const ManualGradeEntryPanel: React.FC<ManualGradeEntryPanelProps> = ({
                 )}
               </div>
 
-              <div className="sm:col-span-2 flex items-center gap-2 mb-2 sm:mb-0">
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  max={10}
-                  step={0.1}
-                  value={rawScore}
-                  onChange={(e) =>
-                    setScoresByStudent((prev) => ({
-                      ...prev,
-                      [student.id]: e.target.value,
-                    }))
-                  }
-                  placeholder={t.subjects.evalModes.manualScorePlaceholder}
-                  className={`w-full rounded-xl border px-3 py-2 text-center text-sm font-extrabold tabular-nums focus:outline-none focus:ring-2 ${
-                    isInvalid
-                      ? 'border-[#E55353] bg-white text-[#C93B3B] focus:ring-[#E55353]/25'
-                      : parsedScore !== null
-                        ? 'border-[#00D09C] bg-[#00D09C]/10 text-[#0B1F1A] focus:ring-[#00D09C]/25'
-                        : 'border-slate-200 bg-white text-[#111A21] focus:border-[#00D09C] focus:ring-[#00D09C]/25'
-                  }`}
-                />
-              </div>
+              {isMultiAxis ? (
+                <div className="sm:col-span-4 grid grid-cols-2 sm:flex sm:items-center gap-2 mb-2 sm:mb-0">
+                  {evaluatedAxes.map((axis) => {
+                    const axRaw = studentAxisRaw[axis] ?? '';
+                    const axParsed = parseScoreInput(axRaw);
+                    const axInvalid = axRaw.trim() !== '' && axParsed === null;
+                    return (
+                      <div key={axis} className="flex-1 min-w-0">
+                        <label className="block text-[9px] font-extrabold uppercase tracking-wider text-slate-500 mb-0.5 text-center">
+                          {axis}
+                        </label>
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          min={0}
+                          max={10}
+                          step={0.1}
+                          value={axRaw}
+                          onChange={(e) =>
+                            setAxisInputsByStudent((prev) => ({
+                              ...prev,
+                              [student.id]: {
+                                ...(prev[student.id] || {}),
+                                [axis]: e.target.value,
+                              },
+                            }))
+                          }
+                          placeholder={axis}
+                          className={`w-full rounded-xl border px-2 py-1.5 text-center text-xs font-extrabold tabular-nums focus:outline-none focus:ring-2 ${
+                            axInvalid
+                              ? 'border-[#E55353] bg-white text-[#C93B3B] focus:ring-[#E55353]/25'
+                              : axParsed !== null
+                                ? 'border-[#00D09C] bg-[#00D09C]/10 text-[#0B1F1A] focus:ring-[#00D09C]/25'
+                                : 'border-slate-200 bg-white text-[#111A21] focus:border-[#00D09C] focus:ring-[#00D09C]/25'
+                          }`}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="sm:col-span-2 flex items-center gap-2 mb-2 sm:mb-0">
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    max={10}
+                    step={0.1}
+                    value={rawScore}
+                    onChange={(e) =>
+                      setScoresByStudent((prev) => ({
+                        ...prev,
+                        [student.id]: e.target.value,
+                      }))
+                    }
+                    placeholder={
+                      evaluatedAxes[0]
+                        ? `${evaluatedAxes[0]} (0-10)`
+                        : t.subjects.evalModes.manualScorePlaceholder
+                    }
+                    className={`w-full rounded-xl border px-3 py-2 text-center text-sm font-extrabold tabular-nums focus:outline-none focus:ring-2 ${
+                      isInvalid
+                        ? 'border-[#E55353] bg-white text-[#C93B3B] focus:ring-[#E55353]/25'
+                        : parsedScore !== null
+                          ? 'border-[#00D09C] bg-[#00D09C]/10 text-[#0B1F1A] focus:ring-[#00D09C]/25'
+                          : 'border-slate-200 bg-white text-[#111A21] focus:border-[#00D09C] focus:ring-[#00D09C]/25'
+                    }`}
+                  />
+                </div>
+              )}
 
-              <div className="sm:col-span-5 flex items-center gap-2">
+              <div className={`${isMultiAxis ? 'sm:col-span-4' : 'sm:col-span-5'} flex items-center gap-2`}>
                 <input
                   type="text"
                   value={notesByStudent[student.id] ?? ''}

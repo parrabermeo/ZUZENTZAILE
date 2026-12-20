@@ -27,17 +27,23 @@ import {
   Languages,
   ClipboardEdit,
   ScanLine,
+  Layers,
 } from 'lucide-react';
 import type {
   AiEvaluationDraft,
   AppSettings,
+  AxisIndicatorId,
   BatchEvaluationItem,
   ClassGroup,
   EvaluationRecord,
+  ExecutionMode,
   FailedBatchPhoto,
+  InguruneIndicatorId,
   InguruneTopicId,
   Language,
   MathAxisId,
+  MathIndicatorId,
+  PendingBatchJob,
   ReasoningEffort,
   Rubric,
   SavedTestDefinition,
@@ -76,11 +82,14 @@ import {
   getAllowedSubjectsForTeacher,
 } from '../config/teacherPermissions';
 import {
+  buildAxisScoresFromEvaluation,
   calculateWeightedScore,
   evaluateBatchDocxWithAI,
   evaluateBatchPhotoWithAI,
   evaluateStudentWorkWithAI,
   resolveGeminiApiKey,
+  submitEvaluationBatchJob,
+  type BatchJobSubmissionItem,
   type UploadedImageInput,
 } from '../services/geminiService';
 import {
@@ -137,6 +146,7 @@ interface EvaluateModuleProps {
   onSaveBatchEvaluations: (
     entries: Array<{ studentId: string; record: EvaluationRecord }>
   ) => void;
+  onCreatePendingBatchJob?: (job: PendingBatchJob) => void;
   onSaveTestWithoutWork: (testDef: SavedTestDefinition) => void;
   onOpenSettings: () => void;
   onGoToStudents: () => void;
@@ -271,6 +281,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
   t,
   onSaveEvaluation,
   onSaveBatchEvaluations,
+  onCreatePendingBatchJob,
   onSaveTestWithoutWork,
   onOpenSettings,
   onGoToStudents,
@@ -293,8 +304,13 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
   const [selectedGroupId, setSelectedGroupId] = useState<string>('');
   const [selectedSkill, setSelectedSkill] = useState<SkillMode | null>(null);
   const [selectedInguruneTopic, setSelectedInguruneTopic] = useState<InguruneTopicId | null>(null);
+  const [selectedInguruneAxes, setSelectedInguruneAxes] = useState<InguruneIndicatorId[]>([
+    'OJ',
+    'OJE',
+  ]);
   const [selectedMathBlock, setSelectedMathBlock] = useState<MathBlockNumber | null>(null);
   const [selectedMathAxis, setSelectedMathAxis] = useState<MathAxisId>('zenbakikuntza');
+  const [selectedMathAxes, setSelectedMathAxes] = useState<MathIndicatorId[]>(['ZE']);
   const [selectedMathTopicId, setSelectedMathTopicId] = useState<string>('');
   const [subjectEvalMode, setSubjectEvalMode] = useState<'manual' | 'graded_scan' | 'ai_rubric'>(
     'manual'
@@ -328,7 +344,53 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
   const [individualDocx, setIndividualDocx] = useState<IndividualDocxState | null>(null);
   const [docxPreviewOpen, setDocxPreviewOpen] = useState<boolean>(false);
   const [parsingDocx, setParsingDocx] = useState<boolean>(false);
-  const [reasoningLevel, setReasoningLevel] = useState<ReasoningEffort>('medium');
+  const [reasoningLevel, setReasoningLevel] = useState<ReasoningEffort>(() =>
+    settings.reasoningLevel === 'medium' ? 'medium' : 'low'
+  );
+  const [executionMode, setExecutionMode] = useState<ExecutionMode>('batch');
+
+  useEffect(() => {
+    setReasoningLevel(settings.reasoningLevel === 'medium' ? 'medium' : 'low');
+  }, [settings.reasoningLevel]);
+
+  const mathAxisToIndicator = (axis: MathAxisId): MathIndicatorId =>
+    axis === 'ene' ? 'ENE' : axis === 'problemak' ? 'PE' : 'ZE';
+
+  const indicatorToMathAxis = (ind: MathIndicatorId): MathAxisId =>
+    ind === 'ENE' ? 'ene' : ind === 'PE' ? 'problemak' : 'zenbakikuntza';
+
+  const activeEvaluatedAxes = useMemo<AxisIndicatorId[]>(() => {
+    if (activeSubject === 'ingurune') return selectedInguruneAxes;
+    if (activeSubject === 'matematika') return selectedMathAxes;
+    return [];
+  }, [activeSubject, selectedInguruneAxes, selectedMathAxes]);
+
+  const toggleInguruneAxis = (axis: InguruneIndicatorId) => {
+    setSelectedInguruneAxes((prev) => {
+      if (prev.includes(axis)) {
+        if (prev.length <= 1) return prev;
+        return prev.filter((a) => a !== axis);
+      }
+      return axis === 'OJ' ? ['OJ', ...prev] : [...prev, 'OJE'];
+    });
+  };
+
+  const toggleMathAxisIndicator = (axis: MathIndicatorId) => {
+    setSelectedMathAxes((prev) => {
+      let next: MathIndicatorId[];
+      if (prev.includes(axis)) {
+        if (prev.length <= 1) return prev;
+        next = prev.filter((a) => a !== axis);
+      } else {
+        const order: MathIndicatorId[] = ['ZE', 'ENE', 'PE'];
+        next = order.filter((code) => code === axis || prev.includes(code));
+      }
+      if (next.length > 0) {
+        setSelectedMathAxis(indicatorToMathAxis(next[0]));
+      }
+      return next;
+    });
+  };
 
   // 4. Individual AI Evaluation State
   const [evaluating, setEvaluating] = useState<boolean>(false);
@@ -399,9 +461,11 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
     setSelectedGroupId('');
     setSelectedSkill(null);
     setSelectedInguruneTopic(null);
+    setSelectedInguruneAxes(['OJ', 'OJE']);
     setSelectedMathBlock(null);
     setSelectedMathTopicId('');
     setSelectedMathAxis('zenbakikuntza');
+    setSelectedMathAxes(['ZE']);
     setActivityTitle('');
     setTitleError(false);
     setSelectedRubricId('base');
@@ -420,9 +484,11 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
     setSelectedGroupId(nextGroupId);
     setSelectedSkill(null);
     setSelectedInguruneTopic(null);
+    setSelectedInguruneAxes(['OJ', 'OJE']);
     setSelectedMathBlock(null);
     setSelectedMathTopicId('');
     setSelectedMathAxis('zenbakikuntza');
+    setSelectedMathAxes(['ZE']);
     setActivityTitle('');
     setTitleError(false);
     setSelectedRubricId('base');
@@ -776,6 +842,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
       inguruneTopicId: activeSubject === 'ingurune' ? effectiveInguruneTopic : undefined,
       inguruneTopicTitle: inguruneMeta?.title,
       mathAxis: activeSubject === 'matematika' ? selectedMathAxis : undefined,
+      ...(activeEvaluatedAxes.length > 0 ? { evaluatedAxes: activeEvaluatedAxes } : {}),
       mathTopicId: mathTopicMeta?.id,
       mathTopicTitle: mathTopicMeta?.fullLabel,
       language: evalLang,
@@ -859,6 +926,55 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
 
       if (isReusingTranscription) {
         onNotify(t.evaluate.reusedTranscriptionNotice, 'info');
+      }
+
+      if (executionMode === 'batch' && onCreatePendingBatchJob) {
+        const inguruneMeta =
+          activeSubject === 'ingurune' ? getInguruneTopicById(effectiveInguruneTopic) : undefined;
+        const mathTopicMeta =
+          activeSubject === 'matematika' ? getMathTopicById(selectedMathTopicId) : undefined;
+        const grp = groups.find((g) => g.id === selectedGroupId);
+
+        const batchItem: BatchJobSubmissionItem = {
+          label: isUsingDocx ? individualDocx.fileName : selectedStudent.fullName,
+          studentId: selectedStudent.id,
+          studentName: selectedStudent.fullName,
+          ...(isUsingDocx ? { sourceDocxFileName: individualDocx.fileName } : {}),
+          ...(combinedText ? { extractedText: combinedText } : {}),
+          ...(!isUsingDocx && !isReusingTranscription && inputMode === 'image' && images.length > 0
+            ? { images }
+            : {}),
+        };
+
+        const { pendingBatchJob } = await submitEvaluationBatchJob({
+          userApiKey: settings.geminiApiKey,
+          model: settings.geminiModel,
+          reasoningLevel,
+          groupId: selectedGroupId,
+          groupName: grp?.name || 'LH 6',
+          asignatura: activeSubject,
+          evalLanguage: evalLang,
+          skill,
+          typology: isLanguageSubject(activeSubject) && skill === 'writing' ? typology : undefined,
+          typologyLabel: typologyMeta ? typologyMeta.title[evalLang] : undefined,
+          inguruneTopicId: activeSubject === 'ingurune' ? effectiveInguruneTopic : undefined,
+          inguruneTopicTitle: inguruneMeta?.title,
+          mathAxis: activeSubject === 'matematika' ? selectedMathAxis : undefined,
+          evaluatedAxes: activeEvaluatedAxes.length > 0 ? activeEvaluatedAxes : undefined,
+          mathTopicId: mathTopicMeta?.id,
+          mathTopicTitle: mathTopicMeta?.fullLabel,
+          activityTitle: effectiveTitle,
+          date: deliveryDate,
+          exerciseContext,
+          referenceImages: referencePhotos.length > 0 ? referencePhotos : undefined,
+          rubric: activeRubric,
+          roster: groupStudents,
+          items: [batchItem],
+        });
+
+        onCreatePendingBatchJob(pendingBatchJob);
+        clearWorkForNextStudent();
+        return;
       }
 
       const result = await evaluateStudentWorkWithAI({
@@ -950,6 +1066,12 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
         activeSubject === 'ingurune' ? getInguruneTopicById(effectiveInguruneTopic) : undefined;
       const mathTopicMeta =
         activeSubject === 'matematika' ? getMathTopicById(selectedMathTopicId) : undefined;
+      const computedAxisScores = buildAxisScoresFromEvaluation(
+        activeSubject,
+        activeEvaluatedAxes.length > 0 ? activeEvaluatedAxes : undefined,
+        draft.criteria,
+        draft.finalScore
+      );
       const record: EvaluationRecord = {
       id: recordId,
       studentId: selectedStudent.id,
@@ -962,6 +1084,8 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
       inguruneTopicId: activeSubject === 'ingurune' ? effectiveInguruneTopic : undefined,
       inguruneTopicTitle: inguruneMeta?.title,
       mathAxis: activeSubject === 'matematika' ? selectedMathAxis : undefined,
+      ...(activeEvaluatedAxes.length > 0 ? { evaluatedAxes: activeEvaluatedAxes } : {}),
+      ...(computedAxisScores ? { axisScores: computedAxisScores } : {}),
       mathTopicId: mathTopicMeta?.id,
       mathTopicTitle: mathTopicMeta?.fullLabel,
       source: 'ai_rubric',
@@ -1001,6 +1125,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
         : {}),
       ...(draft.emailSentAt ? { emailSentAt: draft.emailSentAt } : {}),
       modelUsed: settings.geminiModel,
+      actualModelUsed: draft.actualModelUsed || settings.geminiModel,
       reasoningLevel,
       createdAt: new Date().toISOString(),
     };
@@ -1286,6 +1411,8 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
 
           const docxResults = await evaluateBatchDocxWithAI({
             userApiKey: settings.geminiApiKey,
+            model: settings.geminiModel,
+            reasoningLevel,
             itemNumber: photoNumber,
             totalItems: totalPhotosCount,
             fileName: photo.name,
@@ -1359,6 +1486,8 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
 
           const photoResults = await evaluateBatchPhotoWithAI({
             userApiKey: settings.geminiApiKey,
+            model: settings.geminiModel,
+            reasoningLevel,
             photoNumber,
             totalPhotos: totalPhotosCount,
             base64Data: optimized.base64Data,
@@ -1485,6 +1614,99 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
     setBatchItems([]);
 
     try {
+      if (executionMode === 'batch' && onCreatePendingBatchJob) {
+        const typologyMeta = TEXT_TYPOLOGIES.find((item) => item.id === typology);
+        const effectiveTitle = activityTitle.trim() || activeRubric.title;
+        const inguruneMeta =
+          activeSubject === 'ingurune' ? getInguruneTopicById(effectiveInguruneTopic) : undefined;
+        const mathTopicMeta =
+          activeSubject === 'matematika' ? getMathTopicById(selectedMathTopicId) : undefined;
+        const grp = groups.find((g) => g.id === selectedGroupId);
+        const qualityMode = settings.imageQualityMode || 'economy';
+
+        const submissionItems: BatchJobSubmissionItem[] = [];
+        for (let i = 0; i < batchPhotos.length; i++) {
+          const item = batchPhotos[i];
+          setBatchProgress({
+            currentPhoto: i + 1,
+            totalPhotos: batchPhotos.length,
+            percent: Math.round(((i + 1) / batchPhotos.length) * 100),
+            detectedSoFar: 0,
+            activeModelName: settings.geminiModel,
+          });
+
+          if (item.kind === 'docx') {
+            let extractedText = item.extractedText || '';
+            if (!extractedText.trim()) {
+              const parsedDoc = await extractTextFromDocx(item.file);
+              extractedText = parsedDoc.extractedText;
+            }
+            const filenameMatch = matchStudentByDocxFileName(item.name, groupStudents);
+            const matchedStu = item.preMatchedStudentId
+              ? groupStudents.find((s) => s.id === item.preMatchedStudentId) || filenameMatch?.student
+              : filenameMatch?.student;
+
+            submissionItems.push({
+              label: item.name,
+              studentId: matchedStu?.id || null,
+              studentName: matchedStu?.fullName,
+              sourceDocxFileName: item.name,
+              extractedText,
+            });
+          } else {
+            let optimized = item.optimizedResult || optimizedCacheRef.current.get(item.id);
+            if (!optimized) {
+              optimized = await optimizeJpegForGemini(item.file, {
+                qualityMode,
+                quality: 0.75,
+                enhanceDocument: true,
+              });
+              optimizedCacheRef.current.set(item.id, optimized);
+            }
+            submissionItems.push({
+              label: item.name,
+              images: [
+                {
+                  mimeType: 'image/jpeg',
+                  base64Data: optimized.base64Data,
+                  fileName: item.name,
+                },
+              ],
+            });
+          }
+        }
+
+        const { pendingBatchJob } = await submitEvaluationBatchJob({
+          userApiKey: settings.geminiApiKey,
+          model: settings.geminiModel,
+          reasoningLevel,
+          groupId: selectedGroupId,
+          groupName: grp?.name || 'LH 6',
+          asignatura: activeSubject,
+          evalLanguage: evalLang,
+          skill,
+          typology: isLanguageSubject(activeSubject) && skill === 'writing' ? typology : undefined,
+          typologyLabel: typologyMeta ? typologyMeta.title[evalLang] : undefined,
+          inguruneTopicId: activeSubject === 'ingurune' ? effectiveInguruneTopic : undefined,
+          inguruneTopicTitle: inguruneMeta?.title,
+          mathAxis: activeSubject === 'matematika' ? selectedMathAxis : undefined,
+          evaluatedAxes: activeEvaluatedAxes.length > 0 ? activeEvaluatedAxes : undefined,
+          mathTopicId: mathTopicMeta?.id,
+          mathTopicTitle: mathTopicMeta?.fullLabel,
+          activityTitle: effectiveTitle,
+          date: deliveryDate,
+          exerciseContext,
+          referenceImages: referencePhotos.length > 0 ? referencePhotos : undefined,
+          rubric: activeRubric,
+          roster: groupStudents,
+          items: submissionItems,
+        });
+
+        onCreatePendingBatchJob(pendingBatchJob);
+        handleClearBatchPhotos();
+        return;
+      }
+
       const entries = batchPhotos.map((photo, idx) => ({
         photo,
         photoNumber: idx + 1,
@@ -1582,6 +1804,13 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
           ? `eval-${crypto.randomUUID()}`
           : `eval-batch-${Date.now()}-${idx}`;
 
+      const computedAxisScores = buildAxisScoresFromEvaluation(
+        activeSubject,
+        activeEvaluatedAxes.length > 0 ? activeEvaluatedAxes : undefined,
+        item.draft.criteria,
+        item.draft.finalScore
+      );
+
       const record: EvaluationRecord = {
         id: recordId,
         studentId,
@@ -1594,6 +1823,8 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
         inguruneTopicId: activeSubject === 'ingurune' ? effectiveInguruneTopic : undefined,
         inguruneTopicTitle: inguruneMeta?.title,
         mathAxis: activeSubject === 'matematika' ? selectedMathAxis : undefined,
+        ...(activeEvaluatedAxes.length > 0 ? { evaluatedAxes: activeEvaluatedAxes } : {}),
+        ...(computedAxisScores ? { axisScores: computedAxisScores } : {}),
         mathTopicId: mathTopicMeta?.id,
         mathTopicTitle: mathTopicMeta?.fullLabel,
         source: 'ai_rubric',
@@ -1633,7 +1864,8 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
           : {}),
         ...(item.draft.emailSentAt ? { emailSentAt: item.draft.emailSentAt } : {}),
         modelUsed: settings.geminiModel,
-        reasoningLevel: 'low',
+        actualModelUsed: item.actualModelUsed || item.draft.actualModelUsed || settings.geminiModel,
+        reasoningLevel,
         createdAt: now,
       };
 
@@ -1667,6 +1899,15 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
           : `eval-manual-${Date.now()}-${idx}`;
       newSessionScores[item.studentId] = item.score;
 
+      const manualAxisScores =
+        item.axisScores ||
+        buildAxisScoresFromEvaluation(
+          activeSubject,
+          activeEvaluatedAxes.length > 0 ? activeEvaluatedAxes : undefined,
+          [],
+          item.score
+        );
+
       const record: EvaluationRecord = {
         id: recordId,
         studentId: item.studentId,
@@ -1678,6 +1919,8 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
         inguruneTopicId: activeSubject === 'ingurune' ? effectiveInguruneTopic : undefined,
         inguruneTopicTitle: inguruneMeta?.title,
         mathAxis: activeSubject === 'matematika' ? selectedMathAxis : undefined,
+        ...(activeEvaluatedAxes.length > 0 ? { evaluatedAxes: activeEvaluatedAxes } : {}),
+        ...(manualAxisScores ? { axisScores: manualAxisScores } : {}),
         mathTopicId: mathTopicMeta?.id,
         mathTopicTitle: mathTopicMeta?.fullLabel,
         source: 'manual',
@@ -1728,6 +1971,13 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
           : `eval-gscan-${Date.now()}-${idx}`;
       newSessionScores[item.studentId] = item.score;
 
+      const scannedAxisScores = buildAxisScoresFromEvaluation(
+        activeSubject,
+        activeEvaluatedAxes.length > 0 ? activeEvaluatedAxes : undefined,
+        [],
+        item.score
+      );
+
       const record: EvaluationRecord = {
         id: recordId,
         studentId: item.studentId,
@@ -1739,6 +1989,8 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
         inguruneTopicId: activeSubject === 'ingurune' ? effectiveInguruneTopic : undefined,
         inguruneTopicTitle: inguruneMeta?.title,
         mathAxis: activeSubject === 'matematika' ? selectedMathAxis : undefined,
+        ...(activeEvaluatedAxes.length > 0 ? { evaluatedAxes: activeEvaluatedAxes } : {}),
+        ...(scannedAxisScores ? { axisScores: scannedAxisScores } : {}),
         mathTopicId: mathTopicMeta?.id,
         mathTopicTitle: mathTopicMeta?.fullLabel,
         source: 'teacher_graded_scan',
@@ -2166,6 +2418,64 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                   );
                 })}
               </div>
+
+              {/* Ingurune Parameters Checkboxes (OJ & OJE BOTH checked by default, toggleable) */}
+              {selectedInguruneTopic && (
+                <div className="panel-slide-down space-y-2 pt-3 border-t border-slate-100">
+                  <p className="text-[11px] font-bold text-slate-600">
+                    {lang === 'eu'
+                      ? 'Ebaluatuko diren adierazleak (biak markatuta lehenetsiz):'
+                      : 'Parámetros evaluados en esta prueba (ambos marcados por defecto):'}
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {(
+                      [
+                        {
+                          id: 'OJ' as const,
+                          title: 'OJ — Oinarrizko Jakintzak',
+                          desc:
+                            lang === 'eu'
+                              ? 'Kontzeptuak, edukiak eta ezagutza zientifikoa'
+                              : 'Conceptos y conocimientos básicos',
+                        },
+                        {
+                          id: 'OJE' as const,
+                          title: 'OJE — Oinarrizko jakintzen erabilera',
+                          desc:
+                            lang === 'eu'
+                              ? 'Aplikazio praktikoa, mapak, eskemak eta argudiaketa'
+                              : 'Aplicación práctica, mapas, esquemas y argumentación',
+                        },
+                      ] as const
+                    ).map((param) => {
+                      const checked = selectedInguruneAxes.includes(param.id);
+                      const isOnlyOne = checked && selectedInguruneAxes.length === 1;
+                      return (
+                        <label
+                          key={param.id}
+                          className={`flex items-start gap-2.5 rounded-2xl border p-3 cursor-pointer transition ${
+                            checked
+                              ? 'border-[#00D09C] bg-[#00D09C]/10 text-[#111A21]'
+                              : 'border-slate-200 bg-[#F2F4F7]/70 text-slate-500 hover:bg-[#F2F4F7]'
+                          } ${isOnlyOne ? 'cursor-not-allowed' : ''}`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={isOnlyOne}
+                            onChange={() => toggleInguruneAxis(param.id)}
+                            className="mt-0.5 h-4 w-4 rounded accent-[#111A21]"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-xs font-extrabold text-[#111A21]">{param.title}</p>
+                            <p className="text-[11px] text-slate-500 mt-0.5">{param.desc}</p>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           ) : selectedSubject === 'matematika' ? (
             <div className="space-y-3.5">
@@ -2247,6 +2557,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                         const found = getMathTopicById(nextId);
                         if (found) {
                           setSelectedMathAxis(found.defaultAxis);
+                          setSelectedMathAxes([mathAxisToIndicator(found.defaultAxis)]);
                           setSelectedSkill('reading');
                           setSelectedRubricId('base');
                           setDraft(null);
@@ -2264,34 +2575,50 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                   </div>
 
                   {selectedMathTopicId && (
-                    <div className="panel-slide-down space-y-1.5">
-                      <p className="text-[11px] font-bold text-slate-500">
-                        {t.subjects.mathAxisLabel}{' '}
-                        <span className="font-normal text-slate-400">
-                          · {t.subjects.mathAutoAxisHint}
-                        </span>
+                    <div className="panel-slide-down space-y-2">
+                      <p className="text-[11px] font-bold text-slate-600">
+                        {lang === 'eu'
+                          ? 'Ebaluatuko diren ardatzak (bat baino gehiago hauta dezakezu):'
+                          : 'Eje(s) que evalúa esta prueba (puedes seleccionar varios):'}
                       </p>
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         {MATH_AXES.map((axis) => {
-                          const active = selectedMathAxis === axis.id;
+                          const code = mathAxisToIndicator(axis.id);
+                          const checked = selectedMathAxes.includes(code);
+                          const isOnlyOne = checked && selectedMathAxes.length === 1;
                           return (
-                            <button
+                            <label
                               key={axis.id}
-                              type="button"
-                              onClick={() => {
-                                setSelectedMathAxis(axis.id);
-                                setSelectedRubricId('base');
-                                setDraft(null);
-                              }}
-                              className={`flex items-center justify-between gap-2 rounded-full border px-4 py-2 text-xs font-extrabold transition ${
-                                active
+                              className={`flex items-center gap-2.5 rounded-2xl border px-3.5 py-2.5 cursor-pointer transition ${
+                                checked
                                   ? 'border-[#111A21] bg-[#111A21] text-white shadow-xs'
                                   : 'border-transparent bg-[#F2F4F7] text-[#111A21] hover:bg-[#E7ECF0]'
-                              }`}
+                              } ${isOnlyOne ? 'cursor-not-allowed' : ''}`}
                             >
-                              <span className="truncate">{axis.title[lang]}</span>
-                              {active && <Check className="h-3.5 w-3.5 shrink-0 text-[#00D09C]" />}
-                            </button>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                disabled={isOnlyOne}
+                                onChange={() => {
+                                  toggleMathAxisIndicator(code);
+                                  setSelectedRubricId('base');
+                                  setDraft(null);
+                                }}
+                                className="h-4 w-4 rounded accent-[#00D09C]"
+                              />
+                              <div className="min-w-0">
+                                <span
+                                  className={`inline-block rounded-md px-1.5 py-0.5 text-[10px] font-extrabold mr-1.5 ${
+                                    checked
+                                      ? 'bg-[#00D09C] text-[#0B1F1A]'
+                                      : 'bg-white text-[#111A21]'
+                                  }`}
+                                >
+                                  {code}
+                                </span>
+                                <span className="text-xs font-extrabold">{axis.title[lang]}</span>
+                              </div>
+                            </label>
                           );
                         })}
                       </div>
@@ -2905,9 +3232,99 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
               </div>
             )}
 
+            {/* AI Execution Mode (Batch API default vs. Immediate) & Effort Level (low default / medium) */}
+            {(!isNonLanguage || subjectEvalMode === 'ai_rubric') && (
+              <div className="rounded-2xl bg-[#111A21] p-3.5 sm:p-4 text-white space-y-3">
+                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                  {/* Execution Mode Selector */}
+                  <div className="space-y-1.5">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                      {lang === 'eu' ? 'Exekuzio modua' : 'Modo de ejecución IA'}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setExecutionMode('batch')}
+                        className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
+                          executionMode === 'batch'
+                            ? 'bg-[#00D09C] text-[#0B1F1A] shadow-xs'
+                            : 'bg-[#18222B] text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        <Layers className="h-3.5 w-3.5" />
+                        <span>
+                          {lang === 'eu'
+                            ? 'Batch API (Merkeagoa)'
+                            : 'Batch API (Más económico)'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setExecutionMode('immediate')}
+                        className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-extrabold transition ${
+                          executionMode === 'immediate'
+                            ? 'bg-white text-[#111A21] shadow-xs'
+                            : 'bg-[#18222B] text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        <Zap className="h-3.5 w-3.5" />
+                        <span>{lang === 'eu' ? 'Berehalakoa' : 'Inmediato'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Gemini 4 Helium Thinking Effort Toggle (low / medium) */}
+                  <div className="space-y-1.5">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                      {lang === 'eu'
+                        ? `Arrazoiketa (${settings.geminiModel})`
+                        : `Pensamiento (${settings.geminiModel})`}
+                    </span>
+                    <div className="inline-flex items-center rounded-full bg-[#18222B] p-1 border border-white/10">
+                      <button
+                        type="button"
+                        onClick={() => setReasoningLevel('low')}
+                        className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-extrabold transition ${
+                          reasoningLevel === 'low'
+                            ? 'bg-[#00D09C] text-[#0B1F1A]'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        <Zap className="h-3 w-3" />
+                        <span>Low</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setReasoningLevel('medium')}
+                        className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-extrabold transition ${
+                          reasoningLevel === 'medium'
+                            ? 'bg-white text-[#111A21]'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        <Brain className="h-3 w-3" />
+                        <span>Medium</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-slate-300 leading-relaxed">
+                  {executionMode === 'batch'
+                    ? lang === 'eu'
+                      ? 'Batch API aktibatuta: lanak atzeko planoan bidaltzen dira (-%50 merkeagoa), Proben Historialean "Batch zain" gisa agertuko dira eta amaitutakoan goiko kanpaian abisatuko zaitu.'
+                      : 'Modo Batch API activo: las entregas se envían en segundo plano (50% más económico), aparecerán en Historial como "Batch en proceso" y te avisaremos en la campana superior al terminar.'
+                    : lang === 'eu'
+                      ? 'Berehalako modua: emaitzak zuzenean pantailan sortuko dira unean bertan (gemini-4-helium → gemini-4-hydrogen → gemini-3.8-flash babesarekin).'
+                      : 'Modo inmediato: los resultados se generan en directo ahora mismo (con respaldo automático gemini-4-helium → gemini-4-hydrogen → gemini-3.8-flash).'}
+                </p>
+              </div>
+            )}
+
             {isNonLanguage && subjectEvalMode === 'manual' ? (
               <ManualGradeEntryPanel
                 groupStudents={groupStudents}
+                evaluatedAxes={activeEvaluatedAxes}
                 lang={lang}
                 t={t}
                 onSaveManualGrades={handleSaveManualGrades}
@@ -2930,6 +3347,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                 groupStudents={groupStudents}
                 activeRubric={activeRubric}
                 activeModelId={settings.geminiModel}
+                executionMode={executionMode}
                 hasApiKey={hasApiKey}
                 processing={batchProcessing}
                 progress={batchProgress}
@@ -3226,7 +3644,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
 
                   {/* Evaluate Action Bar with Reasoning Level Selector */}
                   <div className="flex flex-col gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
-                    {/* Reasoning Level Toggle (medium / high) */}
+                    {/* Reasoning Level Toggle (low / medium) */}
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-bold text-slate-600">
                         {t.evaluate.reasoningLabel}:
@@ -3234,27 +3652,27 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                       <div className="inline-flex rounded-xl bg-slate-100 p-1">
                         <button
                           type="button"
-                          onClick={() => setReasoningLevel('medium')}
+                          onClick={() => setReasoningLevel('low')}
                           className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                            reasoningLevel === 'medium'
-                              ? 'bg-white text-teal-800 shadow-2xs'
+                            reasoningLevel === 'low'
+                              ? 'bg-[#111A21] text-[#00D09C] shadow-2xs'
                               : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
                           <Zap className="h-3.5 w-3.5" />
-                          {t.evaluate.reasoningMedium}
+                          Low
                         </button>
                         <button
                           type="button"
-                          onClick={() => setReasoningLevel('high')}
+                          onClick={() => setReasoningLevel('medium')}
                           className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                            reasoningLevel === 'high'
-                              ? 'bg-white text-indigo-800 shadow-2xs'
+                            reasoningLevel === 'medium'
+                              ? 'bg-[#111A21] text-white shadow-2xs'
                               : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
                           <Brain className="h-3.5 w-3.5" />
-                          {t.evaluate.reasoningHigh}
+                          Medium
                         </button>
                       </div>
                     </div>
@@ -3285,6 +3703,11 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                           <>
                             <Loader2 className="h-4 w-4 animate-spin" />
                             {t.evaluate.evaluatingBtn}
+                          </>
+                        ) : executionMode === 'batch' ? (
+                          <>
+                            <Layers className="h-4 w-4" />
+                            {lang === 'eu' ? 'Bidali Batch API-ra' : 'Enviar a Batch API'}
                           </>
                         ) : (
                           <>

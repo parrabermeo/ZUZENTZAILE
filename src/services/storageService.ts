@@ -6,12 +6,13 @@ import type {
   ClassGroup,
   EvaluationRecord,
   FirebaseRuntimeConfig,
+  PendingBatchJob,
   Rubric,
   SavedTestDefinition,
   StorageMode,
   Student,
 } from '../types';
-import { DEFAULT_GEMINI_MODEL } from './geminiService';
+import { DEFAULT_GEMINI_MODEL, DEFAULT_REASONING_LEVEL } from './geminiService';
 import { createDefaultGroups } from '../data/sampleData';
 import { findMatchingStudentEmail } from '../data/studentEmailDirectory';
 import { languageToSubject, skillToModalityEs } from '../utils/subjects';
@@ -30,6 +31,7 @@ const STORAGE_KEYS = {
   STUDENTS: 'lh6_ebaluatzailea_students_v1',
   RUBRICS: 'lh6_ebaluatzailea_rubrics_v1',
   TESTS: 'lh6_ebaluatzailea_tests_v1',
+  PENDING_BATCHES: 'lh6_ebaluatzailea_pending_batches_v1',
   SETTINGS: 'lh6_ebaluatzailea_settings_v1',
 } as const;
 
@@ -42,6 +44,7 @@ export interface WorkspaceState {
   students: Student[];
   rubrics: Rubric[];
   savedTests: SavedTestDefinition[];
+  pendingBatches?: PendingBatchJob[];
 }
 
 export interface StorageLoadResult {
@@ -117,10 +120,15 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-const CURRENT_SETTINGS_VERSION = 2;
+const CURRENT_SETTINGS_VERSION = 3;
 
 function isValidGeminiModel(val: unknown): val is AppSettings['geminiModel'] {
-  return val === 'gemini-4-hydrogen' || val === 'gemini-4-neon' || val === 'gemini-3.8-flash';
+  return (
+    val === 'gemini-4-helium' ||
+    val === 'gemini-4-hydrogen' ||
+    val === 'gemini-4-neon' ||
+    val === 'gemini-3.8-flash'
+  );
 }
 
 export function loadSettings(): AppSettings {
@@ -135,9 +143,15 @@ export function loadSettings(): AppSettings {
           : DEFAULT_GEMINI_MODEL
         : DEFAULT_GEMINI_MODEL;
 
+      const resolvedReasoning =
+        parsed.reasoningLevel === 'medium' || parsed.reasoningLevel === 'low'
+          ? parsed.reasoningLevel
+          : DEFAULT_REASONING_LEVEL;
+
       const normalized: AppSettings = {
         language: parsed.language === 'es' ? 'es' : 'eu',
         geminiModel: resolvedModel,
+        reasoningLevel: resolvedReasoning,
         geminiApiKey: typeof parsed.geminiApiKey === 'string' ? parsed.geminiApiKey : '',
         imageQualityMode: parsed.imageQualityMode === 'high' ? 'high' : 'economy',
         firebaseConfig: parsed.firebaseConfig,
@@ -155,6 +169,7 @@ export function loadSettings(): AppSettings {
   return {
     language: 'eu',
     geminiModel: DEFAULT_GEMINI_MODEL,
+    reasoningLevel: DEFAULT_REASONING_LEVEL,
     geminiApiKey: '',
     imageQualityMode: 'economy',
   };
@@ -262,8 +277,12 @@ export function migrateWorkspaceState(state: WorkspaceState): {
           students: migratedStudents,
           rubrics: migratedRubrics,
           savedTests: state.savedTests || [],
+          pendingBatches: state.pendingBatches || [],
         }
-      : state,
+      : {
+          ...state,
+          pendingBatches: state.pendingBatches || [],
+        },
     migrated,
   };
 }
@@ -287,17 +306,20 @@ export function loadLocalWorkspace(options?: { persistMigrationToLocalStorage?: 
     const rawStudents = localStorage.getItem(STORAGE_KEYS.STUDENTS);
     const rawRubrics = localStorage.getItem(STORAGE_KEYS.RUBRICS);
     const rawTests = localStorage.getItem(STORAGE_KEYS.TESTS);
+    const rawBatches = localStorage.getItem(STORAGE_KEYS.PENDING_BATCHES);
 
     const groups: ClassGroup[] = rawGroups ? JSON.parse(rawGroups) : createDefaultGroups();
     const students: Student[] = rawStudents ? JSON.parse(rawStudents) : [];
     const rubrics: Rubric[] = rawRubrics ? JSON.parse(rawRubrics) : [];
     const savedTests: SavedTestDefinition[] = rawTests ? JSON.parse(rawTests) : [];
+    const pendingBatches: PendingBatchJob[] = rawBatches ? JSON.parse(rawBatches) : [];
 
     const baseState: WorkspaceState = {
       groups: Array.isArray(groups) && groups.length > 0 ? groups : createDefaultGroups(),
       students: Array.isArray(students) ? students : [],
       rubrics: Array.isArray(rubrics) ? rubrics : [],
       savedTests: Array.isArray(savedTests) ? savedTests : [],
+      pendingBatches: Array.isArray(pendingBatches) ? pendingBatches : [],
     };
 
     const { state: migratedState, migrated } = migrateWorkspaceState(baseState);
@@ -311,6 +333,7 @@ export function loadLocalWorkspace(options?: { persistMigrationToLocalStorage?: 
       students: [],
       rubrics: [],
       savedTests: [],
+      pendingBatches: [],
     };
   }
 }
@@ -321,6 +344,10 @@ export function saveLocalWorkspace(state: WorkspaceState): void {
     localStorage.setItem(STORAGE_KEYS.STUDENTS, JSON.stringify(state.students));
     localStorage.setItem(STORAGE_KEYS.RUBRICS, JSON.stringify(state.rubrics));
     localStorage.setItem(STORAGE_KEYS.TESTS, JSON.stringify(state.savedTests || []));
+    localStorage.setItem(
+      STORAGE_KEYS.PENDING_BATCHES,
+      JSON.stringify(state.pendingBatches || [])
+    );
   } catch {
     // If localStorage quota (~5MB) is exceeded due to many stored images,
     // gracefully prune image blobs from older evaluations while preserving 100% of grades & feedback.
@@ -404,6 +431,7 @@ export async function loadWorkspace(settings: AppSettings): Promise<StorageLoadR
           students: idbRead.state?.students ?? [],
           rubrics: idbRead.state?.rubrics ?? [],
           savedTests: idbRead.state?.savedTests ?? [],
+          pendingBatches: idbRead.state?.pendingBatches ?? [],
         };
 
         const { state: migratedState, migrated } = migrateWorkspaceState(rawIdbState);
@@ -563,9 +591,11 @@ export function buildBackupPayload(state: WorkspaceState, settings: AppSettings)
     students: state.students,
     rubrics: state.rubrics,
     savedTests: state.savedTests || [],
+    pendingBatches: state.pendingBatches || [],
     settings: {
       language: settings.language,
       geminiModel: settings.geminiModel,
+      reasoningLevel: settings.reasoningLevel || DEFAULT_REASONING_LEVEL,
     },
   };
 }
@@ -705,11 +735,14 @@ export function parseAndValidateBackupJson(rawText: string): BackupPayload | nul
       students: migratedBackup.students,
       rubrics: migratedBackup.rubrics,
       savedTests: migratedBackup.savedTests,
+      pendingBatches: Array.isArray(parsed.pendingBatches) ? parsed.pendingBatches : [],
       settings: {
         language: parsed.settings?.language === 'es' ? 'es' : 'eu',
         geminiModel: isValidGeminiModel(parsed.settings?.geminiModel)
           ? parsed.settings.geminiModel
           : DEFAULT_GEMINI_MODEL,
+        reasoningLevel:
+          parsed.settings?.reasoningLevel === 'medium' ? 'medium' : DEFAULT_REASONING_LEVEL,
       },
     };
   } catch {

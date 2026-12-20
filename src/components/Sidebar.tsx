@@ -5,7 +5,6 @@ import {
   Sparkles,
   History,
   BarChart3,
-  Settings,
   BookOpenCheck,
   BookOpen,
   Languages,
@@ -25,7 +24,6 @@ interface SidebarProps {
   onChangeSubjectFilter: (subject: SubjectId | 'all') => void;
   language: Language;
   onChangeLanguage: (lang: Language) => void;
-  onOpenSettings: () => void;
   studentCount: number;
   testSessionCount: number;
   t: Translations;
@@ -41,7 +39,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onChangeSubjectFilter,
   language,
   onChangeLanguage,
-  onOpenSettings,
   studentCount,
   testSessionCount,
   t,
@@ -254,21 +251,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           </div>
         )}
-      </div>
-
-      {/* Dark Settings Footer */}
-      <div className="border-t border-white/[0.07] p-3.5">
-        <button
-          type="button"
-          onClick={() => {
-            onOpenSettings();
-            onCloseMobile();
-          }}
-          className="flex w-full min-h-[44px] md:min-h-0 items-center justify-center gap-2 rounded-full border border-white/10 bg-[#18222B] px-4 py-2.5 text-xs font-bold text-white transition hover:border-[#00D09C]/40 hover:bg-[#22303C]"
-        >
-          <Settings className="h-4 w-4 shrink-0 text-[#00D09C]" />
-          <span className="truncate">{t.sidebar.settings}</span>
-        </button>
       </div>
     </div>
   );

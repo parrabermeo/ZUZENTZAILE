@@ -29,6 +29,7 @@ import type {
   FirebaseRuntimeConfig,
   GeminiModelId,
   ImageQualityMode,
+  ReasoningEffort,
   StorageMode,
 } from '../types';
 import type { Translations } from '../i18n/translations';
@@ -106,6 +107,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const backupFileRef = useRef<HTMLInputElement>(null);
 
   const [model, setModel] = useState<GeminiModelId>(settings.geminiModel);
+  const [reasoningLevel, setReasoningLevel] = useState<ReasoningEffort>(
+    settings.reasoningLevel === 'medium' ? 'medium' : 'low'
+  );
   const [imageQualityMode, setImageQualityMode] = useState<ImageQualityMode>(
     settings.imageQualityMode || 'economy'
   );
@@ -144,6 +148,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     let cancelled = false;
     setNewApiKey('');
     setModel(settings.geminiModel);
+    setReasoningLevel(settings.reasoningLevel === 'medium' ? 'medium' : 'low');
     setImageQualityMode(settings.imageQualityMode || 'economy');
     setFbConfig(settings.firebaseConfig || EMPTY_FB);
     setTestResult(null);
@@ -182,10 +187,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleTest = async () => {
     setTesting(true);
     setTestResult(null);
-    const res = await testGeminiConnection(effectiveKey, model);
+    const res = await testGeminiConnection(effectiveKey, model, reasoningLevel);
     setTesting(false);
     if (res.ok) {
-      setTestResult({ ok: true, message: t.settings.connectionOk });
+      setTestResult({
+        ok: true,
+        message: `${t.settings.connectionOk}${res.modelUsed ? ` (${res.modelUsed})` : ''}`,
+      });
     } else {
       setTestResult({ ok: false, message: `${t.settings.connectionError} ${res.error}` });
     }
@@ -273,6 +281,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     onSave({
       ...settings,
       geminiModel: model,
+      reasoningLevel,
       imageQualityMode,
       geminiApiKey: nextGeminiApiKey,
       firebaseConfig: cleanedFb,
@@ -601,24 +610,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onChange={(e) => setModel(e.target.value as GeminiModelId)}
                 className="w-full rounded-2xl border border-[#E5E9EF] bg-[#F2F4F7] px-4 py-2.5 text-xs font-bold text-[#111A21] focus:border-[#00D09C] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#00D09C]/25"
               >
-                <option value="gemini-4-hydrogen">
-                  gemini-4-hydrogen — {t.settings.defaultMediumPill}
+                <option value="gemini-4-helium">
+                  gemini-4-helium — Gemini 4 Helium ({settings.language === 'eu' ? 'Lehenetsia' : 'Por defecto'})
                 </option>
-                <option value="gemini-4-neon">gemini-4-neon — Gemini 4 Neon</option>
-                <option value="gemini-3.8-flash">gemini-3.8-flash — Gemini 3.8 Flash</option>
+                <option value="gemini-4-hydrogen">
+                  gemini-4-hydrogen — Gemini 4 Hydrogen ({settings.language === 'eu' ? 'Ordezkoa 1' : 'Respaldo 1'})
+                </option>
+                <option value="gemini-3.8-flash">
+                  gemini-3.8-flash — Gemini 3.8 Flash ({settings.language === 'eu' ? 'Ordezkoa 2' : 'Respaldo 2'})
+                </option>
               </select>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 {GEMINI_MODELS.map((opt) => {
                   const selected = model === opt.id;
+                  const isHelium = opt.id === 'gemini-4-helium';
                   const isHydrogen = opt.id === 'gemini-4-hydrogen';
                   const isFlash = opt.id === 'gemini-3.8-flash';
-                  const Icon = isHydrogen || isFlash ? Zap : Brain;
-                  const description = isHydrogen
-                    ? t.settings.hydrogenDesc
-                    : isFlash
-                      ? t.settings.flashDesc
-                      : t.settings.neonDesc;
+                  const Icon = isHelium || isFlash ? Zap : Brain;
+                  const description = isHelium
+                    ? settings.language === 'eu'
+                      ? 'Motor nagusia (low/medium). Emaitza zehatzak eta Batch API eraginkorra.'
+                      : 'Motor principal (low/medium). Alta precisión y óptimo con Batch API.'
+                    : isHydrogen
+                      ? t.settings.hydrogenDesc
+                      : t.settings.flashDesc;
                   return (
                     <button
                       key={opt.id}
@@ -643,7 +659,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       >
                         {opt.id}
                       </code>
-                      {isHydrogen && (
+                      {isHelium && (
                         <span
                           className={`mt-1.5 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold ${
                             selected
@@ -651,7 +667,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               : 'bg-[#00D09C]/15 text-[#008663]'
                           }`}
                         >
-                          {t.settings.defaultMediumPill}
+                          {settings.language === 'eu' ? 'Lehenetsia · low/medium' : 'Por defecto · low/medium'}
                         </span>
                       )}
                       <p
@@ -664,6 +680,66 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </button>
                   );
                 })}
+              </div>
+              <p className="text-[11px] text-slate-500">
+                {settings.language === 'eu'
+                  ? 'Babes automatikoa: gemini-4-helium → gemini-4-hydrogen → gemini-3.8-flash.'
+                  : 'Respaldo automático: gemini-4-helium → gemini-4-hydrogen → gemini-3.8-flash.'}
+              </p>
+            </div>
+
+            {/* Thinking / Reasoning Effort Selector (low default / medium) */}
+            <div className="space-y-2">
+              <label className="flex items-center gap-1.5 text-xs font-bold text-[#111A21]">
+                <Brain className="h-3.5 w-3.5 text-[#00A87E]" />
+                <span>
+                  {settings.language === 'eu'
+                    ? 'Arrazoiketa-maila (Gemini 4 Helium)'
+                    : 'Nivel de pensamiento / esfuerzo (Gemini 4 Helium)'}
+                </span>
+              </label>
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setReasoningLevel('low')}
+                  className={`flex flex-col items-start rounded-2xl border p-3 text-left transition-all ${
+                    reasoningLevel === 'low'
+                      ? 'border-[#00D09C] bg-[#00D09C]/12 ring-1 ring-[#00D09C]'
+                      : 'border-[#E5E9EF] bg-[#F2F4F7]/60 hover:bg-[#F2F4F7]'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-extrabold text-[#111A21]">Low</span>
+                    <span className="rounded-full bg-[#00D09C] px-2 py-0.5 text-[10px] font-extrabold text-[#0B1F1A]">
+                      {settings.language === 'eu' ? 'Lehenetsia' : 'Por defecto'}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-600">
+                    {settings.language === 'eu'
+                      ? 'Azkarra eta ekonomikoa ohiko zuzenketetarako.'
+                      : 'Rápido y económico para correcciones diarias.'}
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReasoningLevel('medium')}
+                  className={`flex flex-col items-start rounded-2xl border p-3 text-left transition-all ${
+                    reasoningLevel === 'medium'
+                      ? 'border-[#111A21] bg-[#111A21] text-white shadow-sm'
+                      : 'border-[#E5E9EF] bg-[#F2F4F7]/60 text-[#111A21] hover:bg-[#F2F4F7]'
+                  }`}
+                >
+                  <span className="text-xs font-extrabold">Medium</span>
+                  <p
+                    className={`mt-1 text-[11px] ${
+                      reasoningLevel === 'medium' ? 'text-slate-300' : 'text-slate-600'
+                    }`}
+                  >
+                    {settings.language === 'eu'
+                      ? 'Analisi sakonagoa testu luze edo konplexuetarako.'
+                      : 'Análisis más profundo para textos largos o complejos.'}
+                  </p>
+                </button>
               </div>
             </div>
 

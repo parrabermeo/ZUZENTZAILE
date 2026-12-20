@@ -207,6 +207,7 @@ function buildInguruneOfficialEvaluation(
 ): EvaluationRecord {
   const isUngraded = row.final === 'Kalifikatu gabe';
   const summaryParts = [
+    'Europa eta migrazioak',
     `OJ: ${row.OJ ?? '—'}`,
     `OJE: ${row.OJE ?? '—'}`,
     `Azken nota: ${row.final}`,
@@ -219,6 +220,9 @@ function buildInguruneOfficialEvaluation(
     asignatura: 'ingurune',
     modalidad: 'comprension',
     type: 'reading',
+    inguruneTopicId: 'europa_migrazioak',
+    inguruneTopicTitle: 'Europa eta migrazioak',
+    topic: 'Europa eta migrazioak',
     source: 'official_term_grade',
     inputMode: 'official_term_grade',
     officialIndicators: {
@@ -228,7 +232,7 @@ function buildInguruneOfficialEvaluation(
     qualitativeFinal: row.final,
     isUngraded,
     language: 'eu',
-    title: '1. Ebaluazioa · Nota ofiziala (Ingurune)',
+    title: '1. Ebaluazioa · Europa eta migrazioak (Ingurune)',
     overallScore: QUALITATIVE_FINAL_TO_APPROX_SCORE[row.final] ?? 0,
     criteriaScores: {},
     feedbackSummary: summaryParts.join(' · '),
@@ -245,6 +249,14 @@ function officialRecordNeedsSync(
   if (existing.overallScore !== canonical.overallScore) return true;
   if (Boolean(existing.isUngraded) !== Boolean(canonical.isUngraded)) return true;
   if (existing.feedbackSummary !== canonical.feedbackSummary) return true;
+  if (existing.title !== canonical.title) return true;
+  if ((existing.topic ?? undefined) !== (canonical.topic ?? undefined)) return true;
+  if ((existing.inguruneTopicId ?? undefined) !== (canonical.inguruneTopicId ?? undefined)) {
+    return true;
+  }
+  if ((existing.inguruneTopicTitle ?? undefined) !== (canonical.inguruneTopicTitle ?? undefined)) {
+    return true;
+  }
   const exInd = existing.officialIndicators || {};
   const canInd = canonical.officialIndicators || {};
   const keys: Array<keyof NonNullable<EvaluationRecord['officialIndicators']>> = [

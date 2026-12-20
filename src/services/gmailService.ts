@@ -115,12 +115,49 @@ function utf8ToBase64Url(input: string): string {
 /**
  * Builds a valid RFC 2822 UTF-8 MIME message with RFC 2047 Base64-encoded Subject
  * (`=?UTF-8?B?...?=`) to preserve accents, ñ, ç, and Basque/Spanish characters cleanly.
+ * When `htmlBody` is provided, generates a proper `multipart/alternative` email with both
+ * `text/plain` and `text/html` parts (compatible with Gmail Web & Mobile).
  */
-function buildRfc2822RawMessage(params: { to: string; subject: string; body: string }): string {
+function buildRfc2822RawMessage(params: {
+  to: string;
+  subject: string;
+  body: string;
+  htmlBody?: string;
+}): string {
   const cleanTo = params.to.replace(/[\r\n]+/g, '').trim();
   const cleanSubject = params.subject.replace(/[\r\n]+/g, ' ').trim();
   const encodedSubject = `=?UTF-8?B?${utf8ToBase64(cleanSubject)}?=`;
   const normalizedBody = params.body.replace(/\r?\n/g, '\r\n');
+
+  if (params.htmlBody && params.htmlBody.trim()) {
+    const boundary = `zuzentzaile_alt_${Date.now().toString(36)}_${Math.random()
+      .toString(36)
+      .slice(2, 10)}`;
+    const normalizedHtml = params.htmlBody.replace(/\r?\n/g, '\r\n');
+
+    const lines = [
+      `To: ${cleanTo}`,
+      `Subject: ${encodedSubject}`,
+      'MIME-Version: 1.0',
+      `Content-Type: multipart/alternative; boundary="${boundary}"`,
+      '',
+      `--${boundary}`,
+      'Content-Type: text/plain; charset="UTF-8"',
+      'Content-Transfer-Encoding: base64',
+      '',
+      utf8ToBase64(normalizedBody),
+      '',
+      `--${boundary}`,
+      'Content-Type: text/html; charset="UTF-8"',
+      'Content-Transfer-Encoding: base64',
+      '',
+      utf8ToBase64(normalizedHtml),
+      '',
+      `--${boundary}--`,
+    ];
+
+    return lines.join('\r\n');
+  }
 
   const lines = [
     `To: ${cleanTo}`,
@@ -139,6 +176,7 @@ export interface SendEvaluationEmailParams {
   to: string;
   subject: string;
   body: string;
+  htmlBody?: string;
 }
 
 export interface SendEvaluationEmailResult {
@@ -174,6 +212,7 @@ export async function sendEvaluationEmail(
     to: cleanTo,
     subject: params.subject,
     body: params.body,
+    htmlBody: params.htmlBody,
   });
   const rawBase64Url = utf8ToBase64Url(rawMime);
 

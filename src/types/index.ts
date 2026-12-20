@@ -10,6 +10,12 @@ export type InguruneTopicId =
 
 export type MathAxisId = 'zenbakikuntza' | 'ene' | 'problemak';
 
+export type InguruneIndicatorId = 'OJ' | 'OJE';
+export type MathIndicatorId = 'ZE' | 'ENE' | 'PE';
+export type AxisIndicatorId = InguruneIndicatorId | MathIndicatorId;
+
+export type ExecutionMode = 'batch' | 'immediate';
+
 export type EvaluationSource =
   | 'ai_rubric'
   | 'manual'
@@ -40,7 +46,11 @@ export type ModalityEs = 'comprension' | 'expresion';
 
 export type NavTab = 'students' | 'rubrics' | 'evaluate' | 'history' | 'reports';
 
-export type GeminiModelId = 'gemini-4-hydrogen' | 'gemini-4-neon' | 'gemini-3.8-flash';
+export type GeminiModelId =
+  | 'gemini-4-helium'
+  | 'gemini-4-hydrogen'
+  | 'gemini-4-neon'
+  | 'gemini-3.8-flash';
 
 export type ImageQualityMode = 'economy' | 'high';
 
@@ -134,6 +144,7 @@ export interface AiEvaluationDraft {
   improvements: string[];
   linguisticCorrections: LinguisticCorrection[];
   studentFeedback: string;
+  actualModelUsed?: string;
   pendingSubjectAssessment?: PendingSubjectAssessment;
   emailSentAt?: string;
 }
@@ -187,7 +198,9 @@ export interface SavedTestDefinition {
   typology?: TextTypologyId;
   inguruneTopicId?: InguruneTopicId;
   inguruneTopicTitle?: string;
+  topic?: string;
   mathAxis?: MathAxisId;
+  evaluatedAxes?: AxisIndicatorId[];
   mathTopicId?: string;
   mathTopicTitle?: string;
   source?: EvaluationSource;
@@ -215,7 +228,10 @@ export interface EvaluationRecord {
   typology?: TextTypologyId;
   inguruneTopicId?: InguruneTopicId;
   inguruneTopicTitle?: string;
+  topic?: string;
   mathAxis?: MathAxisId;
+  evaluatedAxes?: AxisIndicatorId[];
+  axisScores?: Partial<Record<AxisIndicatorId, number>>;
   mathTopicId?: string;
   mathTopicTitle?: string;
   source?: EvaluationSource; // 'ai_rubric' | 'manual' | 'teacher_graded_scan' | 'official_term_grade'
@@ -258,8 +274,51 @@ export interface EvaluationRecord {
   pendingSubjectAssessment?: PendingSubjectAssessment;
   emailSentAt?: string;
   modelUsed: GeminiModelId;
+  actualModelUsed?: string;
   reasoningLevel?: ReasoningEffort;
   createdAt?: string;
+}
+
+export type PendingBatchStatus = 'pending_batch' | 'completed' | 'failed';
+
+export interface PendingBatchStudentItem {
+  requestIndex: number;
+  label: string;
+  studentId?: string | null;
+  studentName?: string;
+  sourceDocxFileName?: string;
+  extractedText?: string;
+}
+
+export interface PendingBatchJob {
+  id: string;
+  batchJobId: string;
+  status: PendingBatchStatus;
+  modelUsed: GeminiModelId;
+  actualModelUsed?: string;
+  reasoningLevel: ReasoningEffort;
+  groupId: string;
+  groupName: string;
+  asignatura: SubjectId;
+  language: Language;
+  skill: SkillMode;
+  typology?: TextTypologyId;
+  inguruneTopicId?: InguruneTopicId;
+  inguruneTopicTitle?: string;
+  mathAxis?: MathAxisId;
+  evaluatedAxes?: AxisIndicatorId[];
+  mathTopicId?: string;
+  mathTopicTitle?: string;
+  title: string;
+  date: string;
+  context?: string;
+  rubric: Rubric;
+  items: PendingBatchStudentItem[];
+  createdAt: string;
+  completedAt?: string;
+  errorMessage?: string;
+  savedCount?: number;
+  acknowledged?: boolean;
 }
 
 export interface Student {
@@ -288,6 +347,7 @@ export interface FirebaseRuntimeConfig {
 export interface AppSettings {
   language: Language;
   geminiModel: GeminiModelId;
+  reasoningLevel?: ReasoningEffort;
   geminiApiKey: string;
   imageQualityMode?: ImageQualityMode;
   firebaseConfig?: FirebaseRuntimeConfig;
@@ -301,9 +361,11 @@ export interface BackupPayload {
   students: Student[];
   rubrics?: Rubric[];
   savedTests?: SavedTestDefinition[];
+  pendingBatches?: PendingBatchJob[];
   settings: {
     language: Language;
     geminiModel: GeminiModelId;
+    reasoningLevel?: ReasoningEffort;
   };
 }
 
