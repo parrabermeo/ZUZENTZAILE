@@ -5,7 +5,9 @@ import { optimizeJpegForGemini, type OptimizedJpegResult } from '../utils/imageO
 export const DOCX_MIME_TYPE =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
-export const STUDENT_UPLOAD_ACCEPT = `image/*,.docx,${DOCX_MIME_TYPE}`;
+export const PDF_MIME_TYPE = 'application/pdf';
+
+export const STUDENT_UPLOAD_ACCEPT = `image/*,.docx,.pdf,${DOCX_MIME_TYPE},${PDF_MIME_TYPE}`;
 
 export interface ParsedDocxResult {
   fileName: string;
@@ -27,6 +29,12 @@ export function isDocxFile(file: File): boolean {
   return file.type === DOCX_MIME_TYPE || lower.endsWith('.docx');
 }
 
+export function isPdfFile(file: File): boolean {
+  if (!file) return false;
+  const lower = (file.name || '').trim().toLowerCase();
+  return file.type === PDF_MIME_TYPE || lower.endsWith('.pdf');
+}
+
 export function isSupportedImageFile(file: File): boolean {
   if (!file) return false;
   const lower = (file.name || '').trim().toLowerCase();
@@ -46,7 +54,7 @@ export function isSupportedImageFile(file: File): boolean {
  */
 export function isSupportedExamFile(file: File): boolean {
   if (!file) return false;
-  return isSupportedImageFile(file) || isDocxFile(file);
+  return isSupportedImageFile(file) || isDocxFile(file) || isPdfFile(file);
 }
 
 export interface ParsedBatchExamItem {

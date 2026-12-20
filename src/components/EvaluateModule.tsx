@@ -7,7 +7,6 @@ import {
   ChevronUp,
   Users,
   FileText,
-  Images,
   ImagePlus,
   Camera,
   X,
@@ -2898,65 +2897,6 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                     : 'Guardar prueba sin fotos (subir después)'}
                 </span>
               </button>
-
-              {groupStudents.length > 0 && (!isNonLanguage || subjectEvalMode === 'ai_rubric') && (
-                <div className="inline-flex flex-wrap items-center gap-1 rounded-full bg-[#F2F4F7] p-1">
-                  <button
-                    type="button"
-                    onClick={() => setInputMode('photo_batch')}
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-extrabold transition ${
-                      inputMode === 'photo_batch'
-                        ? 'bg-[#111A21] text-white shadow-2xs'
-                        : 'text-slate-600 hover:text-[#111A21]'
-                    }`}
-                  >
-                    <Images
-                      className={`h-3.5 w-3.5 ${inputMode === 'photo_batch' ? 'text-[#00D09C]' : ''}`}
-                    />
-                    <span>{t.evaluate.inputModePhotoBatch}</span>
-                    {batchPhotos.length > 0 && (
-                      <span
-                        className={`rounded-full px-1.5 text-[10px] font-extrabold tabular-nums ${
-                          inputMode === 'photo_batch'
-                            ? 'bg-[#00D09C] text-[#0B1F1A]'
-                            : 'bg-[#111A21] text-white'
-                        }`}
-                      >
-                        {batchPhotos.length}
-                      </span>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setInputMode('text')}
-                    className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold transition ${
-                      inputMode === 'text'
-                        ? 'bg-white text-[#111A21] shadow-2xs'
-                        : 'text-slate-600 hover:text-[#111A21]'
-                    }`}
-                  >
-                    <FileText className="h-3 w-3" />
-                    {t.evaluate.inputModeText}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setInputMode('image')}
-                    className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold transition ${
-                      inputMode === 'image'
-                        ? 'bg-white text-[#111A21] shadow-2xs'
-                        : 'text-slate-600 hover:text-[#111A21]'
-                    }`}
-                  >
-                    <Camera className="h-3 w-3" />
-                    {t.evaluate.inputModePhoto}
-                    {(images.length > 0 || individualDocx) && (
-                      <span className="rounded-full bg-[#00D09C] px-1.5 text-[10px] font-extrabold text-[#0B1F1A]">
-                        {individualDocx ? 'DOCX' : images.length}
-                      </span>
-                    )}
-                  </button>
-                </div>
-              )}
             </div>
           </div>
 
@@ -3005,8 +2945,11 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                     ) : (
                       <ImagePlus className="h-3 w-3 text-[#00D09C]" />
                     )}
-                    <span className="hidden sm:inline">{t.evaluate.uploadRefPhotosBtn}</span>
-                    <span className="sm:hidden">Irudia</span>
+                    <span>
+                      {lang === 'eu'
+                        ? 'Igo argazkia / .docx / .pdf'
+                        : 'Subir foto / .docx / .pdf'}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -3209,7 +3152,11 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                   </button>
                   <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-full bg-white border border-[#111A21]/10 px-3.5 py-2 text-xs font-bold text-[#111A21] shadow-2xs hover:border-[#00D09C] transition min-h-[36px]">
                     <ImagePlus className="h-3.5 w-3.5 text-[#00A87E]" />
-                    <span>{t.evaluate.batchPhotos.selectBtn}</span>
+                    <span>
+                      {lang === 'eu'
+                        ? 'Igo argazkia / .docx / .pdf'
+                        : 'Subir foto / .docx / .pdf'}
+                    </span>
                     <input
                       type="file"
                       accept={STUDENT_UPLOAD_ACCEPT}

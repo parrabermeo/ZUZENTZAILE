@@ -130,7 +130,7 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
   onSaveAllValidated,
   onOpenSettings,
   onOpenContinuousCamera,
-  highlightUpload = false,
+  highlightUpload: _highlightUpload = false,
   highlightEvaluate = false,
   testTitle,
   onNotify,
@@ -243,79 +243,12 @@ export const BatchPhotosReviewPanel: React.FC<BatchPhotosReviewPanelProps> = ({
         />
 
         {safePhotos.length === 0 ? (
-          <div className="space-y-2.5">
-            <div
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => {
-                e.preventDefault();
-                if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-                  onAddPhotos(e.dataTransfer.files);
-                }
-              }}
-              onClick={() => fileInputRef.current?.click()}
-              className={`cursor-pointer rounded-2xl border-2 border-dashed px-4 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 transition-all duration-300 ${
-                highlightUpload
-                  ? 'border-[#00D09C] bg-[#00D09C]/[0.06] ring-2 ring-[#00D09C]/25'
-                  : 'border-[#111A21]/15 bg-[#F2F4F7]/70 hover:border-[#00D09C] hover:bg-[#00D09C]/[0.05]'
-              }`}
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#111A21] text-[#00D09C] shadow-xs">
-                  <Images className="h-4 w-4" />
-                </div>
-                <p className="text-xs font-extrabold text-[#111A21] truncate">
-                  {t.evaluate.batchPhotos.dropTitle}
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (onOpenContinuousCamera) {
-                      onOpenContinuousCamera();
-                    } else {
-                      setInternalCameraOpen(true);
-                    }
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[#111A21] px-4 py-2 text-xs font-bold text-white shadow-2xs hover:bg-[#18222B] transition min-h-[38px]"
-                >
-                  <Camera className="h-3.5 w-3.5 text-[#00D09C]" />
-                  {t.evaluate.takePhotoBtn}
-                </button>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white border border-[#111A21]/10 px-4 py-2 text-xs font-bold text-[#111A21] shadow-2xs hover:bg-[#F2F4F7] transition min-h-[38px]">
-                  <ImagePlus className="h-3.5 w-3.5 text-[#00A87E]" />
-                  {t.evaluate.batchPhotos.selectBtn}
-                </span>
-                <button
-                  type="button"
-                  disabled
-                  onClick={(e) => e.stopPropagation()}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-slate-200 px-4 py-2 text-xs font-bold text-slate-500 cursor-not-allowed min-h-[38px]"
-                >
-                  {executionMode === 'batch' ? (
-                    <>
-                      <Layers className="h-3.5 w-3.5" />
-                      Batch API
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="h-3.5 w-3.5" />
-                      {t.evaluate.batchPhotos.processBtn}
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-
-            <GoogleDriveLinkInput
-              disabled={processing}
-              onImageLoaded={(file) => onAddPhotos([file])}
-              t={t}
-              compact
-            />
-          </div>
+          <GoogleDriveLinkInput
+            disabled={processing}
+            onImageLoaded={(file) => onAddPhotos([file])}
+            t={t}
+            compact
+          />
         ) : (
           <div
             onDragOver={(e) => e.preventDefault()}
