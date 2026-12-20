@@ -747,7 +747,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                 <ResponsiveContainer width="100%" height={210}>
                   <AreaChart
                     data={classEvolutionPoints}
-                    margin={{ top: 12, right: 18, left: -16, bottom: 20 }}
+                    margin={{ top: 12, right: 28, left: 4, bottom: 8 }}
                   >
                     <defs>
                       <linearGradient id="reportMintAreaFill" x1="0" y1="0" x2="0" y2="1">
@@ -762,10 +762,11 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                     <CartesianGrid strokeDasharray="3 3" stroke="#E7ECF0" vertical={false} />
                     <XAxis
                       dataKey="xLabel"
+                      padding={{ left: 24, right: 24 }}
                       interval={0}
-                      angle={classEvolutionPoints.length > 4 ? -22 : 0}
+                      angle={classEvolutionPoints.length > 4 ? -20 : 0}
                       textAnchor={classEvolutionPoints.length > 4 ? 'end' : 'middle'}
-                      height={classEvolutionPoints.length > 4 ? 48 : 28}
+                      height={classEvolutionPoints.length > 4 ? 50 : 28}
                       tick={{ fontSize: 10, fill: '#64748b', fontWeight: 600 }}
                       axisLine={{ stroke: '#E7ECF0' }}
                       tickLine={false}
@@ -777,6 +778,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                       tick={{ fontSize: 11, fill: '#64748b' }}
                       axisLine={false}
                       tickLine={false}
+                      width={28}
                     />
                     <Tooltip
                       content={
@@ -787,47 +789,51 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                         />
                       }
                     />
-                    <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '2px' }} />
-                    {!isLangSubj ? (
+                    <Legend
+                      align="center"
+                      wrapperStyle={{ fontSize: '12px', paddingTop: '6px' }}
+                    />
+                    {!isLangSubj && (
                       <Area
                         type="monotone"
                         dataKey="classAvg"
                         name={activeSubjectLabel}
                         stroke="#00D09C"
-                        strokeWidth={3}
+                        strokeWidth={2.5}
                         fill="url(#reportMintAreaFill)"
-                        connectNulls
+                        connectNulls={true}
                         isAnimationActive={false}
-                        dot={{ r: 5, fill: '#111A21', strokeWidth: 2.5, stroke: '#00D09C' }}
-                        activeDot={{ r: 7, fill: '#00D09C', stroke: '#111A21', strokeWidth: 2 }}
+                        dot={{ r: 4, fill: '#111A21', strokeWidth: 2, stroke: '#00D09C' }}
+                        activeDot={{ r: 6, fill: '#00D09C', stroke: '#111A21', strokeWidth: 2 }}
                       />
-                    ) : (
-                      <>
-                        <Area
-                          type="monotone"
-                          dataKey="readingAvg"
-                          name={t.reports.readingSeries}
-                          stroke="#111A21"
-                          strokeWidth={2.5}
-                          fill="url(#reportCharcoalAreaFill)"
-                          connectNulls
-                          isAnimationActive={false}
-                          dot={{ r: 5, fill: '#111A21', strokeWidth: 2.5, stroke: '#ffffff' }}
-                          activeDot={{ r: 7, fill: '#111A21', stroke: '#00D09C', strokeWidth: 2 }}
-                        />
-                        <Area
-                          type="monotone"
-                          dataKey="writingAvg"
-                          name={t.reports.writingSeries}
-                          stroke="#00D09C"
-                          strokeWidth={3}
-                          fill="url(#reportMintAreaFill)"
-                          connectNulls
-                          isAnimationActive={false}
-                          dot={{ r: 5, fill: '#00D09C', strokeWidth: 2.5, stroke: '#ffffff' }}
-                          activeDot={{ r: 7, fill: '#00D09C', stroke: '#111A21', strokeWidth: 2 }}
-                        />
-                      </>
+                    )}
+                    {isLangSubj && (
+                      <Area
+                        type="monotone"
+                        dataKey="readingAvg"
+                        name={t.reports.readingSeries}
+                        stroke="#111A21"
+                        strokeWidth={2.5}
+                        fill="url(#reportCharcoalAreaFill)"
+                        connectNulls={true}
+                        isAnimationActive={false}
+                        dot={{ r: 4, fill: '#111A21', strokeWidth: 2, stroke: '#ffffff' }}
+                        activeDot={{ r: 6, fill: '#111A21', stroke: '#00D09C', strokeWidth: 2 }}
+                      />
+                    )}
+                    {isLangSubj && (
+                      <Area
+                        type="monotone"
+                        dataKey="writingAvg"
+                        name={t.reports.writingSeries}
+                        stroke="#00D09C"
+                        strokeWidth={2.5}
+                        fill="url(#reportMintAreaFill)"
+                        connectNulls={true}
+                        isAnimationActive={false}
+                        dot={{ r: 4, fill: '#00D09C', strokeWidth: 2, stroke: '#ffffff' }}
+                        activeDot={{ r: 6, fill: '#00D09C', stroke: '#111A21', strokeWidth: 2 }}
+                      />
                     )}
                   </AreaChart>
                 </ResponsiveContainer>
