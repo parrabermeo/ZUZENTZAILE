@@ -11,7 +11,6 @@ import {
   Search,
   AlertTriangle,
   Award,
-  ClipboardCheck,
   Sparkles,
   X,
   ZoomIn,
@@ -641,24 +640,6 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
     });
   }, [allSessions, groupFilter, subjectFilter, modalityFilter, termFilter, searchQuery]);
 
-  const totalSubmissions = useMemo(
-    () => filteredSessions.reduce((acc, s) => acc + s.entries.length, 0),
-    [filteredSessions]
-  );
-
-  const globalAvg = useMemo(() => {
-    let sum = 0;
-    let count = 0;
-    for (const s of filteredSessions) {
-      for (const e of s.entries) {
-        if (e.evaluation.isUngraded) continue;
-        sum += Number(e.evaluation.overallScore) || 0;
-        count += 1;
-      }
-    }
-    return count > 0 ? Number((sum / count).toFixed(1)) : null;
-  }, [filteredSessions]);
-
   const toggleSubjectExpanded = (subject: SubjectId) => {
     setExpandedSubjectIds((prev) => ({
       ...prev,
@@ -1061,52 +1042,6 @@ export const TestHistoryModule: React.FC<TestHistoryModuleProps> = ({
           </div>
         </div>
       )}
-
-      {/* Dark Charcoal & White Summary KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-        <div className="rounded-3xl bg-[#111A21] p-5 text-white shadow-md shadow-[#111A21]/10">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-            <span>{t.history.statsTests}</span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#18222B] text-[#00D09C]">
-              <History className="h-4 w-4" />
-            </span>
-          </div>
-          <p className="mt-2.5 text-3xl font-extrabold text-white tabular-nums">
-            {filteredSessions.length}
-          </p>
-        </div>
-
-        <div className="rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05]">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-            <span>{t.history.statsSubmissions}</span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#F2F4F7] text-[#111A21]">
-              <ClipboardCheck className="h-4 w-4" />
-            </span>
-          </div>
-          <p className="mt-2.5 text-3xl font-extrabold text-[#111A21] tabular-nums">
-            {totalSubmissions}
-          </p>
-        </div>
-
-        <div className="rounded-3xl bg-white p-5 shadow-[0_2px_14px_rgba(17,26,33,0.05)] border border-[#111A21]/[0.05]">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-            <span>{t.history.statsGlobalAvg}</span>
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#00D09C]/15 text-[#00A87E]">
-              <Award className="h-4 w-4" />
-            </span>
-          </div>
-          <p className="mt-2.5 text-3xl font-extrabold text-[#111A21] tabular-nums">
-            {globalAvg !== null ? (
-              <>
-                {globalAvg.toFixed(1)}
-                <span className="text-sm font-bold text-slate-400 ml-1">/ 10</span>
-              </>
-            ) : (
-              '—'
-            )}
-          </p>
-        </div>
-      </div>
 
       {/* Filters Toolbar */}
       {allSessions.length > 0 && (

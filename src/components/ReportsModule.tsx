@@ -13,9 +13,6 @@ import {
   ResponsiveContainer,
   AreaChart,
   Area,
-  BarChart,
-  Bar,
-  Cell,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -98,10 +95,10 @@ interface ClassEvolutionPoint {
   xLabel: string;
   title: string;
   topic?: string;
-  skill?: 'reading' | 'writing';
-  skillLabel?: string;
   termShort: string;
-  classAvg: number;
+  classAvg: number | null;
+  readingAvg: number | null;
+  writingAvg: number | null;
   evaluatedCount: number;
   isEquivalentScale: boolean;
 }
@@ -120,14 +117,16 @@ function formatIsoToDisplayDate(iso: string): string {
 
 interface CustomClassTooltipProps {
   active?: boolean;
-  payload?: Array<{ payload: ClassEvolutionPoint }>;
+  payload?: Array<{
+    name?: string;
+    value?: number;
+    color?: string;
+    payload: ClassEvolutionPoint;
+  }>;
   subjectLabel: string;
   lang: Language;
   t: Translations;
 }
-
-const READING_BAR_COLOR = '#38BDF8';
-const WRITING_BAR_COLOR = '#00D09C';
 
 const CustomClassEvolutionTooltip: React.FC<CustomClassTooltipProps> = ({
   active,
@@ -138,56 +137,47 @@ const CustomClassEvolutionTooltip: React.FC<CustomClassTooltipProps> = ({
 }) => {
   if (!active || !payload || payload.length === 0) return null;
   const point = payload[0].payload;
-  const accentColor =
-    point.skill === 'reading' ? READING_BAR_COLOR : WRITING_BAR_COLOR;
+  const validEntries = payload.filter(
+    (entry) => typeof entry.value === 'number' && Number.isFinite(entry.value)
+  );
   return (
-    <div className="rounded-2xl bg-[#111A21] p-3 shadow-xl text-xs max-w-xs text-white border border-white/10 space-y-1.5">
+    <div className="rounded-2xl bg-[#111A21] p-3.5 shadow-xl text-xs max-w-xs text-white border border-white/10">
       <div className="flex items-center justify-between gap-3">
-        <span className="font-mono text-[10px] font-bold tabular-nums" style={{ color: accentColor }}>
+        <p className="font-mono text-[10px] font-bold text-[#00D09C] tabular-nums">
           {point.displayDate}
-        </span>
+        </p>
         <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-extrabold text-slate-200">
           {point.termShort}
         </span>
       </div>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9.5px] font-bold text-slate-200">
+      <p className="mt-0.5 font-extrabold text-white leading-snug">{point.title}</p>
+      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+        <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-bold text-slate-200">
           {subjectLabel}
         </span>
-        {point.skillLabel && (
-          <span
-            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-extrabold"
-            style={{
-              backgroundColor:
-                point.skill === 'reading'
-                  ? 'rgba(56, 189, 248, 0.18)'
-                  : 'rgba(0, 208, 156, 0.18)',
-              color: accentColor,
-            }}
-          >
-            <span
-              className="h-1.5 w-1.5 rounded-full"
-              style={{ backgroundColor: accentColor }}
-            />
-            {point.skillLabel}
+        {point.topic && (
+          <span className="rounded-full bg-[#00D09C]/15 border border-[#00D09C]/30 px-2.5 py-0.5 text-[10px] font-bold text-[#00D09C]">
+            {point.topic}
           </span>
         )}
       </div>
-      <p className="font-extrabold text-white leading-snug">{point.title}</p>
-      {point.topic && (
-        <span className="inline-block rounded-full bg-[#00D09C]/15 border border-[#00D09C]/30 px-2.5 py-0.5 text-[10px] font-bold text-[#00D09C]">
-          {point.topic}
-        </span>
-      )}
-      <div className="pt-1.5 border-t border-white/10 flex items-center justify-between gap-4">
-        <span className="text-slate-300 font-semibold">
-          {lang === 'eu' ? 'Gelaren batez bestekoa' : 'Media de clase'}
-        </span>
-        <span className="text-sm font-extrabold tabular-nums" style={{ color: accentColor }}>
-          {point.classAvg.toFixed(2)} / 10
-        </span>
+      <div className="mt-2.5 space-y-1.5 border-t border-white/10 pt-2">
+        {validEntries.map((entry) => (
+          <div key={entry.name} className="flex items-center justify-between gap-4 font-bold">
+            <span className="flex items-center gap-1.5 text-slate-200">
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: entry.color || '#00D09C' }}
+              />
+              {entry.name}
+            </span>
+            <span className="text-white tabular-nums">
+              {Number(entry.value).toFixed(1)} / 10
+            </span>
+          </div>
+        ))}
       </div>
-      <div className="flex items-center justify-between gap-3 text-[10px] text-slate-400">
+      <div className="mt-2 flex items-center justify-between gap-3 text-[10px] text-slate-400">
         <span>{t.students.studentCount(point.evaluatedCount)}</span>
         {point.isEquivalentScale && (
           <span>{lang === 'eu' ? 'Eskala baliokidea' : 'Escala equivalente'}</span>
@@ -450,9 +440,9 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
         date: string;
         title: string;
         topic?: string;
-        skill?: 'reading' | 'writing';
-        skillLabel?: string;
         scores: number[];
+        readingScores: number[];
+        writingScores: number[];
         isEquivalentScale: boolean;
       }
     >();
@@ -464,15 +454,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
         if (termFilter !== 'all' && getEvaluationTermByDate(ev.date) !== termFilter) continue;
 
         const normTitle = ev.title.trim().toLowerCase();
-        const isEvLang = isLanguageSubject(selectedSubject);
-        const evSkill: 'reading' | 'writing' | undefined = isEvLang
-          ? ev.type === 'reading'
-            ? 'reading'
-            : 'writing'
-          : undefined;
-        const key = evSkill
-          ? `${ev.date}::${evSkill}::${normTitle}`
-          : `${ev.date}::${normTitle}`;
+        const key = `${ev.date}::${normTitle}`;
         let bucket = bucketMap.get(key);
         if (!bucket) {
           let topic: string | undefined;
@@ -492,14 +474,9 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
             date: ev.date,
             title: ev.title.trim(),
             topic,
-            skill: evSkill,
-            skillLabel:
-              evSkill === 'reading'
-                ? t.reports.readingSeries
-                : evSkill === 'writing'
-                  ? t.reports.writingSeries
-                  : undefined,
             scores: [],
+            readingScores: [],
+            writingScores: [],
             isEquivalentScale: ev.source === 'official_term_grade',
           };
           bucketMap.set(key, bucket);
@@ -508,9 +485,18 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
         const score = Number(ev.overallScore);
         if (Number.isFinite(score)) {
           bucket.scores.push(score);
+          if (isLanguageSubject(selectedSubject)) {
+            if (ev.type === 'reading') bucket.readingScores.push(score);
+            else bucket.writingScores.push(score);
+          }
         }
       }
     }
+
+    const avg = (vals: number[]): number | null =>
+      vals.length > 0
+        ? Number((vals.reduce((acc, v) => acc + v, 0) / vals.length).toFixed(2))
+        : null;
 
     return Array.from(bucketMap.values())
       .filter((b) => b.scores.length > 0)
@@ -519,9 +505,6 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
         return d !== 0 ? d : a.title.localeCompare(b.title);
       })
       .map((b) => {
-        const avgVal = Number(
-          (b.scores.reduce((acc, v) => acc + v, 0) / b.scores.length).toFixed(2)
-        );
         const shortTitle = b.title.length > 14 ? `${b.title.slice(0, 13)}…` : b.title;
         const term = getEvaluationTermByDate(b.date);
         return {
@@ -531,15 +514,15 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
           xLabel: `${formatIsoToShortDate(b.date)} · ${shortTitle}`,
           title: b.title,
           topic: b.topic,
-          skill: b.skill,
-          skillLabel: b.skillLabel,
           termShort: getTermLabel(term, lang, true),
-          classAvg: avgVal,
+          classAvg: avg(b.scores),
+          readingAvg: avg(b.readingScores),
+          writingAvg: avg(b.writingScores),
           evaluatedCount: b.scores.length,
           isEquivalentScale: b.isEquivalentScale,
         };
       });
-  }, [matrix.rows, selectedSubject, termFilter, lang, t]);
+  }, [matrix.rows, selectedSubject, termFilter, lang]);
 
   const activeGroupLabel =
     effectiveGroupId === 'all'
@@ -742,129 +725,56 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
       {/* Compact Chart + Integrated Right Controls Card (NO duplicate filter row, NO top 4 KPI cards) */}
       <div className="rounded-2xl bg-white p-3 sm:p-3.5 shadow-[0_1px_10px_rgba(17,26,33,0.04)] border border-[#111A21]/[0.05]">
         <div className="flex flex-col lg:flex-row gap-3 lg:gap-4 items-stretch">
-          {/* LEFT: Compact Chronological Chart */}
+          {/* LEFT: Compact Chronological Area Chart (exact StudentDossierView visual style) */}
           <div className="flex-1 min-w-0 flex flex-col">
             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <h3 className="text-xs sm:text-sm font-extrabold text-[#111A21] truncate">
-                  {lang === 'eu'
-                    ? `${activeSubjectLabel} · ${activeGroupLabel}`
-                    : `${activeSubjectLabel} · ${activeGroupLabel}`}
+                  {t.dossier.evolutionLineTitle} · {activeSubjectLabel} · {activeGroupLabel}
                 </h3>
                 <span className="rounded-full bg-[#111A21] px-2 py-0.5 text-[10px] font-extrabold text-[#00D09C] shrink-0">
                   {activeTermLabel}
                 </span>
               </div>
-
-              {/* Compact Top Legend for Language Subjects (Idazmena vs Irakurmena) */}
-              {isLangSubj && (
-                <div className="flex items-center gap-3 text-[10.5px] font-bold text-slate-600 shrink-0">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span
-                      className="h-2.5 w-2.5 rounded-xs shrink-0"
-                      style={{ backgroundColor: WRITING_BAR_COLOR }}
-                    />
-                    {t.reports.writingSeries}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span
-                      className="h-2.5 w-2.5 rounded-xs shrink-0"
-                      style={{ backgroundColor: READING_BAR_COLOR }}
-                    />
-                    {t.reports.readingSeries}
-                  </span>
-                </div>
-              )}
             </div>
 
             {classEvolutionPoints.length === 0 ? (
-              <div className="flex h-[155px] items-center justify-center rounded-xl bg-[#F2F4F7] text-xs text-slate-500 px-4 text-center">
+              <div className="flex h-[180px] items-center justify-center rounded-xl bg-[#F2F4F7] text-xs text-slate-500 px-4 text-center">
                 {t.reports.chartEmpty}
               </div>
-            ) : isLangSubj ? (
-              <div className="w-full h-[175px] min-h-[175px] max-h-[175px] overflow-hidden relative">
-                <ResponsiveContainer width="100%" height={175}>
-                  <BarChart
-                    data={classEvolutionPoints}
-                    margin={{ top: 6, right: 12, left: -20, bottom: 8 }}
-                    barCategoryGap="24%"
-                  >
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E7ECF0" vertical={false} />
-                    <XAxis
-                      dataKey="xLabel"
-                      interval={0}
-                      angle={classEvolutionPoints.length > 4 ? -16 : 0}
-                      textAnchor={classEvolutionPoints.length > 4 ? 'end' : 'middle'}
-                      height={classEvolutionPoints.length > 4 ? 42 : 24}
-                      tick={{ fontSize: 10, fill: '#64748b', fontWeight: 600 }}
-                      axisLine={{ stroke: '#E7ECF0' }}
-                      tickLine={false}
-                      tickMargin={4}
-                    />
-                    <YAxis
-                      domain={[0, 10]}
-                      ticks={[0, 2, 4, 6, 8, 10]}
-                      tick={{ fontSize: 10, fill: '#64748b' }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip
-                      cursor={{ fill: 'rgba(17, 26, 33, 0.04)' }}
-                      content={
-                        <CustomClassEvolutionTooltip
-                          subjectLabel={activeSubjectLabel}
-                          lang={lang}
-                          t={t}
-                        />
-                      }
-                    />
-                    <Bar
-                      dataKey="classAvg"
-                      radius={[6, 6, 0, 0]}
-                      maxBarSize={36}
-                      isAnimationActive={false}
-                    >
-                      {classEvolutionPoints.map((entry) => (
-                        <Cell
-                          key={entry.key}
-                          fill={
-                            entry.skill === 'reading' ? READING_BAR_COLOR : WRITING_BAR_COLOR
-                          }
-                        />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
             ) : (
-              <div className="w-full h-[175px] min-h-[175px] max-h-[175px] overflow-hidden relative">
-                <ResponsiveContainer width="100%" height={175}>
+              <div className="w-full h-[210px] min-h-[210px] max-h-[210px] overflow-hidden relative">
+                <ResponsiveContainer width="100%" height={210}>
                   <AreaChart
                     data={classEvolutionPoints}
-                    margin={{ top: 6, right: 12, left: -20, bottom: 8 }}
+                    margin={{ top: 12, right: 18, left: -16, bottom: 20 }}
                   >
                     <defs>
-                      <linearGradient id="reportMintFill" x1="0" y1="0" x2="0" y2="1">
+                      <linearGradient id="reportMintAreaFill" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="5%" stopColor="#00D09C" stopOpacity={0.34} />
-                        <stop offset="95%" stopColor="#00D09C" stopOpacity={0.02} />
+                        <stop offset="95%" stopColor="#00D09C" stopOpacity={0.01} />
+                      </linearGradient>
+                      <linearGradient id="reportCharcoalAreaFill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#111A21" stopOpacity={0.16} />
+                        <stop offset="95%" stopColor="#111A21" stopOpacity={0.01} />
                       </linearGradient>
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="#E7ECF0" vertical={false} />
                     <XAxis
                       dataKey="xLabel"
                       interval={0}
-                      angle={classEvolutionPoints.length > 4 ? -16 : 0}
+                      angle={classEvolutionPoints.length > 4 ? -22 : 0}
                       textAnchor={classEvolutionPoints.length > 4 ? 'end' : 'middle'}
-                      height={classEvolutionPoints.length > 4 ? 42 : 24}
+                      height={classEvolutionPoints.length > 4 ? 48 : 28}
                       tick={{ fontSize: 10, fill: '#64748b', fontWeight: 600 }}
                       axisLine={{ stroke: '#E7ECF0' }}
                       tickLine={false}
-                      tickMargin={4}
+                      tickMargin={6}
                     />
                     <YAxis
                       domain={[0, 10]}
                       ticks={[0, 2, 4, 6, 8, 10]}
-                      tick={{ fontSize: 10, fill: '#64748b' }}
+                      tick={{ fontSize: 11, fill: '#64748b' }}
                       axisLine={false}
                       tickLine={false}
                     />
@@ -877,23 +787,48 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                         />
                       }
                     />
-                    <Legend wrapperStyle={{ fontSize: '10.5px', paddingTop: '0px' }} />
-                    <Area
-                      type="monotone"
-                      dataKey="classAvg"
-                      name={
-                        lang === 'eu'
-                          ? `Gelaren batez bestekoa (${activeSubjectLabel})`
-                          : `Media de clase (${activeSubjectLabel})`
-                      }
-                      stroke="#00D09C"
-                      strokeWidth={2.5}
-                      fill="url(#reportMintFill)"
-                      connectNulls
-                      isAnimationActive={false}
-                      dot={{ r: 4, fill: '#111A21', stroke: '#00D09C', strokeWidth: 2 }}
-                      activeDot={{ r: 6, fill: '#00D09C', stroke: '#111A21', strokeWidth: 2 }}
-                    />
+                    <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '2px' }} />
+                    {!isLangSubj ? (
+                      <Area
+                        type="monotone"
+                        dataKey="classAvg"
+                        name={activeSubjectLabel}
+                        stroke="#00D09C"
+                        strokeWidth={3}
+                        fill="url(#reportMintAreaFill)"
+                        connectNulls
+                        isAnimationActive={false}
+                        dot={{ r: 5, fill: '#111A21', strokeWidth: 2.5, stroke: '#00D09C' }}
+                        activeDot={{ r: 7, fill: '#00D09C', stroke: '#111A21', strokeWidth: 2 }}
+                      />
+                    ) : (
+                      <>
+                        <Area
+                          type="monotone"
+                          dataKey="readingAvg"
+                          name={t.reports.readingSeries}
+                          stroke="#111A21"
+                          strokeWidth={2.5}
+                          fill="url(#reportCharcoalAreaFill)"
+                          connectNulls
+                          isAnimationActive={false}
+                          dot={{ r: 5, fill: '#111A21', strokeWidth: 2.5, stroke: '#ffffff' }}
+                          activeDot={{ r: 7, fill: '#111A21', stroke: '#00D09C', strokeWidth: 2 }}
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey="writingAvg"
+                          name={t.reports.writingSeries}
+                          stroke="#00D09C"
+                          strokeWidth={3}
+                          fill="url(#reportMintAreaFill)"
+                          connectNulls
+                          isAnimationActive={false}
+                          dot={{ r: 5, fill: '#00D09C', strokeWidth: 2.5, stroke: '#ffffff' }}
+                          activeDot={{ r: 7, fill: '#00D09C', stroke: '#111A21', strokeWidth: 2 }}
+                        />
+                      </>
+                    )}
                   </AreaChart>
                 </ResponsiveContainer>
               </div>
@@ -1048,11 +983,11 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
           <div className="p-8 text-center text-xs text-slate-500">{t.reports.noStudents}</div>
         ) : isLangSubj ? (
           /* EUSKARA & CASTELLANO COMPACT TABLE */
-          <div className="overflow-x-auto">
+          <div className="max-h-[70vh] overflow-auto">
             <table className="w-full text-left border-collapse">
-              <thead className="bg-[#F2F4F7] text-[9.5px] font-extrabold uppercase tracking-wider text-slate-500">
+              <thead className="sticky top-0 z-20 bg-[#F2F4F7] text-[9.5px] font-extrabold uppercase tracking-wider text-slate-500 shadow-[0_1px_0_0_rgba(17,26,33,0.08)]">
                 <tr>
-                  <th className="sticky left-0 z-10 bg-[#F2F4F7] py-2 pl-3.5 pr-2.5">
+                  <th className="sticky left-0 top-0 z-30 bg-[#F2F4F7] py-2 pl-3.5 pr-2.5">
                     <button
                       type="button"
                       onClick={() => handleSort('name')}
@@ -1216,11 +1151,11 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
           </div>
         ) : (
           /* INGURUNE (OJ, OJE, Globala + Tests) & MATEMATIKA (ENE, PE, ZE, Globala + Tests) COMPACT TABLE */
-          <div className="overflow-x-auto">
+          <div className="max-h-[70vh] overflow-auto">
             <table className="w-full text-left border-collapse">
-              <thead className="bg-[#F2F4F7] text-[9.5px] font-extrabold uppercase tracking-wider text-slate-500">
+              <thead className="sticky top-0 z-20 bg-[#F2F4F7] text-[9.5px] font-extrabold uppercase tracking-wider text-slate-500 shadow-[0_1px_0_0_rgba(17,26,33,0.08)]">
                 <tr>
-                  <th className="sticky left-0 z-10 bg-[#F2F4F7] py-2 pl-3.5 pr-3 border-r border-slate-200/70 shadow-[2px_0_6px_-4px_rgba(17,26,33,0.12)]">
+                  <th className="sticky left-0 top-0 z-30 bg-[#F2F4F7] py-2 pl-3.5 pr-3 border-r border-slate-200/70 shadow-[2px_0_6px_-4px_rgba(17,26,33,0.12)]">
                     <button
                       type="button"
                       onClick={() => handleSort('name')}

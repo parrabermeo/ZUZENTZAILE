@@ -2903,11 +2903,11 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
           {/* Optional Reference Prompt / Enunciado Accordion (visible for Language subjects or AI Rubric mode) */}
           {(!isNonLanguage || subjectEvalMode === 'ai_rubric') && (
             <div className="rounded-2xl border border-[#111A21]/[0.06] bg-[#F4F6F8]/70 overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+              <div className="flex flex-col items-stretch gap-2 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
                 <button
                   type="button"
                   onClick={() => setContextOpen((v) => !v)}
-                  className="flex items-center gap-2 text-left min-w-0 flex-1"
+                  className="flex flex-wrap items-center gap-2 text-left min-w-0 sm:flex-1"
                 >
                   <FileText className="h-3.5 w-3.5 text-[#00A87E] shrink-0" />
                   <span className="text-xs font-extrabold text-[#111A21]">
@@ -2924,12 +2924,12 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                   )}
                 </button>
 
-                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:shrink-0">
                   <button
                     type="button"
                     disabled={optimizingRefPhotos}
                     onClick={() => setCameraModalTarget('reference')}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[#111A21] px-3.5 py-2 text-xs font-bold text-white shadow-2xs hover:bg-[#18222B] transition disabled:opacity-50 min-h-[36px]"
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#111A21] px-3.5 py-2 text-xs font-bold text-white shadow-2xs hover:bg-[#18222B] transition disabled:opacity-50 min-h-[36px]"
                   >
                     <Camera className="h-3.5 w-3.5 text-[#00D09C]" />
                     <span>{t.evaluate.takePhotoBtn}</span>
@@ -2938,7 +2938,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                     type="button"
                     disabled={optimizingRefPhotos}
                     onClick={() => refPhotoInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-white border border-[#111A21]/10 px-3.5 py-2 text-xs font-bold text-[#111A21] shadow-2xs hover:border-[#00D09C] transition disabled:opacity-50 min-h-[36px]"
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white border border-[#111A21]/10 px-3.5 py-2 text-xs font-bold text-[#111A21] shadow-2xs hover:border-[#00D09C] transition disabled:opacity-50 min-h-[36px]"
                   >
                     {optimizingRefPhotos ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin text-[#00A87E]" />
@@ -2954,7 +2954,7 @@ export const EvaluateModule: React.FC<EvaluateModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => setContextOpen((v) => !v)}
-                    className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-2 text-xs font-bold text-[#111A21] hover:bg-[#E7ECF0] transition min-h-[36px]"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white border border-[#111A21]/10 px-3 py-2 text-xs font-bold text-[#111A21] hover:bg-[#E7ECF0] transition min-h-[36px]"
                   >
                     {contextOpen ? t.evaluate.compactCloseAction : t.evaluate.compactOpenAction}
                     {contextOpen ? (
